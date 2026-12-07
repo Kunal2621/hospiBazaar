@@ -9,6 +9,7 @@ const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
 const config = require('../config');
 const { sendMail } = require('../services/mailer');
+const { sendResetLink, hashToken } = require('../services/passwordReset');
 const notify = require('../services/notify');
 const { attachPrivate } = require('../services/fileAccess');
 const { signToken, loadContext, authenticate } = require('../middleware/auth');
@@ -297,28 +298,13 @@ router.post('/login', asyncHandler(async (req, res) => {
 
 // ------------------------------------------------------------ Password reset
 
-const RESET_MINUTES = 60;
-const hashToken = (t) => crypto.createHash('sha256').update(t).digest('hex');
+
 
 // Always answers the same way, so nobody can use this to find out which emails are registered.
 router.post('/forgot-password', asyncHandler(async (req, res) => {
   const { email: em } = z.object({ email }).parse(req.body);
-  const [[u]] = await pool.query(`SELECT id, full_name, status FROM users WHERE email = ?`, [em]);
-  if (u && u.status === 'active') {
-    const token = crypto.randomBytes(32).toString('hex');
-    await pool.query(`UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL`, [u.id]);
-    await pool.query(
-      `INSERT INTO password_resets (user_id, token_hash, expires_at, requested_ip) VALUES (?, ?, DATE_ADD(NOW(), INTERVAL ? MINUTE), ?)`,
-      [u.id, hashToken(token), RESET_MINUTES, req.ip]
-    );
-    const link = `${config.clientOrigin}/reset-password?token=${token}`;
-    try {
-      await sendMail({
-        to: em, subject: 'Reset your Hospi Bazaar password',
-        text: `Hello ${u.full_name},\n\nUse this link to choose a new password. It works once and expires in ${RESET_MINUTES} minutes:\n\n${link}\n\nIf you did not ask for this, ignore this email. Your password stays the same.`,
-      });
-    } catch (e) { console.error('Password reset email failed:', e.message); }
-  }
+  const [[u]] = await pool.query(`SELECT id, email, full_name, status FROM users WHERE email = ?`, [em]);
+  if (u && u.status === 'active') await sendResetLink(pool, u, { ip: req.ip });
   res.json({ ok: true });
 }));
 
@@ -337,5 +323,42 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
 }));
 
 router.get('/me', authenticate, (req, res) => res.json({ user: req.user }));
+
+// ------------------------------------------------------------ Profile / change password
+
+const profileSchema = z.object({ full_name: userSchema.shape.full_name, mobile: userSchema.shape.mobile });
+
+// The email address is not editable here: changing it needs its own confirmation step.
+router.patch('/profile', authenticate, asyncHandler(async (req, res) => {
+  const d = profileSchema.parse(req.body);
+  await withTransaction(async (conn) => {
+    await conn.query(`UPDATE users SET full_name = ?, mobile = ? WHERE id = ?`, [d.full_name, d.mobile, req.user.id]);
+    await conn.query(`UPDATE hospital_users SET full_name = ?, mobile = ? WHERE user_id = ?`, [d.full_name, d.mobile, req.user.id]);
+    await audit(conn, { actorId: req.user.id, action: 'auth.profile_updated', entityType: 'user', entityId: req.user.id, oldValues: { full_name: req.user.fullName, mobile: req.user.mobile }, newValues: d, ip: req.ip });
+  });
+  res.json({ user: await loadContext(req.user.id) });
+}));
+
+const changePasswordSchema = z.object({ current_password: z.string().min(1, 'Enter your current password').max(100), new_password: passwordRule });
+
+// Signs out every other session (password_changed_at) and hands back a fresh token for this one.
+router.post('/change-password', authenticate, asyncHandler(async (req, res) => {
+  const d = changePasswordSchema.parse(req.body);
+  const [[row]] = await pool.query(`SELECT password_hash FROM users WHERE id = ?`, [req.user.id]);
+  if (!(await bcrypt.compare(d.current_password, row.password_hash))) {
+    throw new ApiError(400, 'Your current password is not correct');
+  }
+  if (d.current_password === d.new_password) throw new ApiError(400, 'Choose a password you have not used just now');
+  const hash = await bcrypt.hash(d.new_password, 12);
+  await withTransaction(async (conn) => {
+    await conn.query(`UPDATE users SET password_hash = ?, password_changed_at = NOW() WHERE id = ?`, [hash, req.user.id]);
+    await conn.query(`UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL`, [req.user.id]);
+    await audit(conn, { actorId: req.user.id, action: 'auth.password_changed', entityType: 'user', entityId: req.user.id, ip: req.ip });
+  });
+  try {
+    await sendMail({ to: req.user.email, subject: 'Your Hospi Bazaar password was changed', text: `Hello ${req.user.fullName},\n\nYour password was just changed and other devices were signed out.\n\nIf this was not you, use "Forgot password" on the sign-in page right away and contact support.` });
+  } catch (e) { console.error('Password change email failed:', e.message); }
+  res.json({ token: signToken(req.user.id), user: await loadContext(req.user.id) });
+}));
 
 module.exports = router;

@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
-import { PublicLayout, RequireType } from './components/layouts.jsx';
+import { PublicLayout, RequireType, RequireUser } from './components/layouts.jsx';
 import Landing from './pages/Landing.jsx';
 import Login from './pages/Login.jsx';
 import { ForgotPassword, ResetPassword } from './pages/PasswordReset.jsx';
@@ -18,6 +18,8 @@ import { SupplierRfqDetail, SupplierRfqList } from './pages/supplier/Rfqs.jsx';
 import { OrderDetail, OrdersList } from './pages/shared/Orders.jsx';
 import { NegotiationDetail, NegotiationsList } from './pages/shared/Negotiations.jsx';
 import { ServiceDetail, ServiceList, ServiceNew, WarrantyList } from './pages/shared/Service.jsx';
+import Account from './pages/Account.jsx';
+import Users from './pages/admin/Users.jsx';
 import { AdminHome, Disputes, ManualOrders, Payouts, PlatformSettings, ProductApproval } from './pages/admin/Admin.jsx';
 
 export default function App() {
@@ -34,6 +36,10 @@ export default function App() {
         <Route path="/products/:slug" element={<ProductPage />} />
         <Route path="/register/hospital" element={<RegisterHospital />} />
         <Route path="/register/supplier" element={<RegisterSupplier />} />
+      </Route>
+
+            <Route element={<RequireUser />}>
+        <Route path="/account" element={<Account />} />
       </Route>
 
       <Route element={<RequireType type="hospital_user" />}>
@@ -76,6 +82,7 @@ export default function App() {
         <Route path="/admin/manual" element={<ManualOrders />} />
         <Route path="/admin/payouts" element={<Payouts />} />
         <Route path="/admin/disputes" element={<Disputes />} />
+         <Route path="/admin/users" element={<Users />} />
         <Route path="/admin/settings" element={<PlatformSettings />} />
         <Route path="/admin/:kind" element={<AdminQueue />} />
       </Route>

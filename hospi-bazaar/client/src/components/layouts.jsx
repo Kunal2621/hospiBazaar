@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, Wallet, Wrench, X,
+  Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, Users, Wallet, Wrench, X,
 } from 'lucide-react';
 import { useAuth, homeFor } from '../auth.jsx';
 import { Alert, Loading, useToast } from './ui.jsx';
@@ -114,6 +114,7 @@ const NAV = {
       { to: '/admin/manual', label: 'Manual orders', icon: ClipboardList },
       { to: '/admin/payouts', label: 'Supplier payouts', icon: Wallet },
       { to: '/admin/disputes', label: 'Disputes', icon: Scale },
+      { to: '/admin/users', label: 'Users', icon: Users, superOnly: true },
       { to: '/admin/settings', label: 'Settings', icon: Settings },
     ],
   },
@@ -131,6 +132,14 @@ export function RequireType({ type }) {
   if (loading) return <div className="wrap" style={{ paddingBlock: '3rem' }}><Loading /></div>;
   if (!user) return <Navigate to="/login" replace />;
   if (user.type !== type) return <Navigate to={homeFor(user)} replace />;
+  return <AppShell />;
+}
+
+/** Pages every signed-in person can open, whatever their type (for example Account). */
+export function RequireUser() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="wrap" style={{ paddingBlock: '3rem' }}><Loading /></div>;
+  if (!user) return <Navigate to="/login" replace />;
   return <AppShell />;
 }
 
@@ -180,7 +189,7 @@ function AppShell() {
         <Brand to={homeFor(user)} />
         <nav className="shell__nav" aria-label={nav.title}>
           <span className="shell__heading">{nav.title}</span>
-          {nav.items.map((item) => {
+          {nav.items.filter((item) => !item.superOnly || user.adminRole === 'super_admin').map((item) => {
             const Icon = item.icon;
             if (!item.to) {
               return (
@@ -202,6 +211,9 @@ function AppShell() {
             <div className="shell__user-name">{user.fullName}</div>
             <div className="muted small">{ROLE_TEXT[role] || ''}</div>
           </div>
+                    <NavLink to="/account" className={({ isActive }) => `shell__link${isActive ? ' is-active' : ''}`}>
+            <UserCog size={18} aria-hidden /> Account
+          </NavLink>
           <button className="btn btn--quiet btn--small" onClick={() => { signOut(); navigate('/'); }}>
             <LogOut size={16} aria-hidden /> Sign out
           </button>
