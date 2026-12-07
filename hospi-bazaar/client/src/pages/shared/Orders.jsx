@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { api, ApiError } from '../../api.js';
+import { api, ApiError,openPdf } from '../../api.js';
 import { dateText, dateTimeText, inr, label, useLoad } from '../../lib.js';
 import { Alert, Dialog, Loading, SelectField, TextField, Timeline, useToast } from '../../components/ui.jsx';
 import { Empty, Facts, FileField,FileLink, PageHead, ReasonDialog, StateBadge } from '../../components/common.jsx';
@@ -184,6 +184,9 @@ export function OrderDetail({ base }) {
             <div className="doc-list">{payments.map((p) => <div key={p.id} className="doc-list__item"><span>{inr(p.amount)} <span className="muted small">{label(p.method || 'online')} · {dateText(p.captured_at || p.created_at)}</span></span><StateBadge status={p.status} /></div>)}</div>
           )}
           {o.status !== 'cancelled' && balance > 0 && payments.some((p) => p.status === 'captured') && <p className="small">Balance due {inr(balance)}</p>}
+                    {['paid', 'dispatched', 'delivered', 'installed', 'completed'].includes(o.status) && (
+            <button type="button" className="btn btn--quiet" style={{ marginTop: '0.75rem' }} onClick={() => openPdf(`/orders/${o.id}/invoice`).catch((e) => toast(e.message, 'bad'))}>Download invoice</button>
+          )}
           {payout && (
             <Facts rows={[['Platform fee', `${inr(payout.platform_fee)} (${payout.platform_fee_rate}% of goods)`], [side === 'supplier' ? 'Your payout' : 'Supplier payout', `${inr(payout.net_amount)}, ${label(payout.status).toLowerCase()}`], ['Bank reference', payout.bank_reference]]} />
           )}
