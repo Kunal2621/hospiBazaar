@@ -20,6 +20,7 @@ if (config.env !== 'test') {
     app.use('/api/auth/forgot-password', rateLimit({ windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many requests. Try again in a few minutes.' } }));
   // Slow down password guessing and registration spam.
     app.use('/api/uploads/registration', rateLimit({ windowMs: 60 * 60 * 1000, limit: 30, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many uploads. Try again in an hour.' } }));
+      app.use('/api/auth/change-password', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Try again in a few minutes.' } }));
   app.use('/api/auth', rateLimit({ windowMs: 15 * 60 * 1000, limit: 100, standardHeaders: true, legacyHeaders: false }));
 }
 
@@ -29,6 +30,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api', require('./routes/catalog'));
 app.use('/api/suppliers', require('./routes/suppliers'));
 app.use('/api/hospitals', require('./routes/hospitals'));
+app.use('/api/admin/users', require('./routes/adminUsers'));
 app.use('/api/admin', require('./routes/adminOps'));
 app.use('/api/admin', require('./routes/admin'));
 
