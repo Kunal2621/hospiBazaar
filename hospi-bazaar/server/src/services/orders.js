@@ -95,7 +95,7 @@ async function settleIfPaid(conn, orderId, byUserId = null) {
   await setStatus(conn, orderId, 'paid', { by: byUserId, note: 'Payment received' });
   await ensurePayout(conn, order);
   await notify.toSupplier(conn, order.supplier_id, { event: 'order_paid', title: `${order.order_number} is paid`, body: 'You can dispatch the goods now.', entityType: 'order', entityId: orderId });
-  await notify.toHospital(conn, order.hospital_id, { event: 'order_paid', title: `Payment received for ${order.order_number}`, entityType: 'order', entityId: orderId });
+  await notify.toHospital(conn, order.hospital_id, { event: 'order_paid', title: `Payment received for ${order.order_number}`, body: 'Thank you. The supplier will now dispatch your order. We will tell you when it ships.', entityType: 'order', entityId: orderId });
   return true;
 }
 

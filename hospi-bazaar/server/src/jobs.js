@@ -7,6 +7,7 @@ const { pool, withTransaction } = require('./db');
 const orders = require('./services/orders');
 const notify = require('./services/notify');
 const { sweepExpired } = require('./routes/negotiations');
+const { invoiceForOrder } = require('./services/invoiceData');
 
 async function expireQuotations() {
   const [rows] = await pool.query(`SELECT id FROM quotations WHERE status = 'submitted' AND valid_until < CURDATE()`);
@@ -46,12 +47,23 @@ async function sendBatch() {
     host: config.smtp.host, port: config.smtp.port, secure: config.smtp.port === 465,
     auth: config.smtp.user ? { user: config.smtp.user, pass: config.smtp.pass } : undefined,
   });
-  const [rows] = await pool.query(
-    `SELECT n.id, n.title, n.body, u.email FROM notifications n JOIN users u ON u.id = n.user_id
+    const [rows] = await pool.query(
+    `SELECT n.id, n.title, n.body, n.event_type, n.entity_type, n.entity_id, u.email FROM notifications n JOIN users u ON u.id = n.user_id
       WHERE n.channel = 'email' AND n.status = 'pending' ORDER BY n.id LIMIT 50`);
   for (const r of rows) {
     try {
-      await transport.sendMail({ from: config.smtp.from, to: r.email, subject: r.title, text: r.body || r.title });
+      let text = r.body || r.title;
+      let attachments;
+      // The payment email carries the invoice. If it cannot be built, the email still goes without it.
+      if (r.event_type === 'order_paid' && r.entity_type === 'order') {
+        try {
+          const [[order]] = await pool.query('SELECT * FROM orders WHERE id = ?', [r.entity_id]);
+          const { number, pdf } = await invoiceForOrder(pool, order);
+          attachments = [{ filename: `${number}.pdf`, content: pdf, contentType: 'application/pdf' }];
+          text += `\n\nYour invoice ${number} is attached to this email.`;
+        } catch (e) { console.error('Invoice for email failed', r.entity_id, e.message); }
+      }
+      await transport.sendMail({ from: config.smtp.from, to: r.email, subject: r.title, text, attachments });
       await pool.query(`UPDATE notifications SET status = 'sent', sent_at = NOW() WHERE id = ?`, [r.id]);
     } catch (e) {
       console.error('Email failed', r.id, e.message);

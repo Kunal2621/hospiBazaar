@@ -11,6 +11,7 @@ const { audit } = require('../utils/audit');
 const settings = require('../services/settings');
 const notify = require('../services/notify');
 const { attachPrivate } = require('../services/fileAccess');
+const { invoiceForOrder, INVOICE_STATUSES } = require('../services/invoiceData');
 const orders = require('../services/orders');
 const payments = require('../services/payments');
 const { authenticate } = require('../middleware/auth');
@@ -111,6 +112,15 @@ router.get('/:id', asyncHandler(async (req, res) => {
   });
 }));
 
+// The invoice PDF, for the hospital, the supplier and admins, once the order is paid.
+router.get('/:id/invoice', asyncHandler(async (req, res) => {
+  const { o } = await loadOrder(pool, req);
+  if (!INVOICE_STATUSES.includes(o.status)) throw new ApiError(409, 'The invoice is available once the order is paid.');
+  const { number, pdf } = await invoiceForOrder(pool, o);
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${number}.pdf"`, 'Cache-Control': 'private, no-store' });
+  res.send(pdf);
+}));
+
 // ------------------------------------------------------------------ Supplier actions
 
 router.post('/:id/confirm', asyncHandler(async (req, res) => {
@@ -121,6 +131,7 @@ router.post('/:id/confirm', asyncHandler(async (req, res) => {
     if (body.payment_terms) await conn.query('UPDATE orders SET payment_terms = ? WHERE id = ?', [body.payment_terms, o.id]);
     await orders.setStatus(conn, o.id, 'payment_pending', { by: req.user.id, note: 'Supplier confirmed the order' });
     await notify.toHospital(conn, o.hospital_id, { event: 'order_confirmed', title: `${o.order_number} confirmed`, body: o.created_via === 'manual_admin' ? 'Pay by bank transfer. Our team will record it.' : 'You can pay now.', entityType: 'order', entityId: o.id });
+    await notify.toSupplier(conn, o.supplier_id, { event: 'order_confirmed', title: `You confirmed ${o.order_number}`, body: 'We have asked the hospital to pay. You will get a message as soon as the payment is in, and then you can dispatch.', entityType: 'order', entityId: o.id });
     await audit(conn, { actorId: req.user.id, action: 'order.confirmed', entityType: 'order', entityId: o.id, ip: req.ip });
   });
   res.json({ status: 'payment_pending' });

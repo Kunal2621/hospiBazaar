@@ -49,3 +49,18 @@ export async function uploadFile(file, { visibility = 'private', registration = 
   if (!res.ok) throw new ApiError(res.status, data);
   return data;
 }
+
+
+/** Opens a PDF from the API (needs the sign-in token, so it is fetched and shown from memory) in a new tab. */
+export async function openPdf(path) {
+  const tab = window.open('', '_blank'); // opened first, so the browser does not block it
+  try {
+    const res = await fetch(`/api${path}`, { headers: { Authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}));
+      throw new Error(body.error || 'Could not open the file');
+    }
+    const url = URL.createObjectURL(await res.blob());
+    if (tab) tab.location.href = url; else window.location.href = url;
+  } catch (err) { tab?.close(); throw err; }
+}
