@@ -10,6 +10,7 @@ const { z, optionalStr } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
 const settings = require('../services/settings');
+const { assertNoContact } = require('../utils/contactGuard');
 const notify = require('../services/notify');
 const { authenticate } = require('../middleware/auth');
 const { BUYER_ROLES, idParam } = require('../middleware/guards');
@@ -54,6 +55,7 @@ router.post('/', asyncHandler(async (req, res) => {
   const u = req.user;
   if (u.type !== 'hospital_user' || !BUYER_ROLES.includes(u.hospitalRole)) throw new ApiError(403, 'Your role cannot start a negotiation');
   const d = startSchema.parse(req.body);
+    assertNoContact(d.note);
   const min = await settings.num('negotiation_min_unit_price', 5000);
 
   const out = await withTransaction(async (conn) => {
@@ -145,6 +147,7 @@ const msgSchema = z.object({
 
 router.post('/:id/messages', asyncHandler(async (req, res) => {
   const d = msgSchema.parse(req.body);
+    assertNoContact(d.note);
   const u = req.user;
   const out = await withTransaction(async (conn) => {
     const { n, side } = await loadFor(conn, req, { lock: true });

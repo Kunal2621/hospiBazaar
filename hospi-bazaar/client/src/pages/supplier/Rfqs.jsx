@@ -120,7 +120,7 @@ function QuoteForm({ rfqId, items, existing, onDone, onDecline, canDecline }) {
         </div>
         <TextField label="Payment terms" optional value={f.payment_terms} onChange={set('payment_terms')} />
         <AreaField label="Service terms" optional value={f.service_terms} onChange={set('service_terms')} />
-        <AreaField label="Notes for the hospital" optional value={f.notes} onChange={set('notes')} />
+        <AreaField label="Notes for the hospital" optional hint="Please do not share phone numbers, emails or links. Contact details are shared after the order." value={f.notes} onChange={set('notes')} />
       </section>
       <div className="totals num">
         <div className="totals__row"><span>Goods</span><span>{inr(goods)}</span></div>

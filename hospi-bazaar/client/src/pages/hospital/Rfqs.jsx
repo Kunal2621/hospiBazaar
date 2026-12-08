@@ -92,7 +92,7 @@ export function RfqNew() {
             <TextField label="Quotes due in (days)" optional inputMode="numeric" value={f.quotes_due_days} onChange={set('quotes_due_days')} error={errs.quotes_due_days} hint="Default is 7 days" />
           </div>
           <CheckField checked={f.installation_required} onChange={(e) => setF({ ...f, installation_required: e.target.checked })}>Installation needed</CheckField>
-          <AreaField label="Notes for suppliers" optional value={f.notes} onChange={set('notes')} />
+          <AreaField label="Notes for suppliers" optional hint="Please do not share phone numbers, emails or links. Contact details are shared after the order." value={f.notes} onChange={set('notes')} />
         </section>
         <div><button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send RFQ to suppliers'}</button></div>
       </form>

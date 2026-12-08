@@ -95,7 +95,7 @@ export function NegotiationDetail({ base }) {
           {n.can_accept && <div><button className="btn" onClick={() => post({ accept: true }, 'Offer accepted')} disabled={busy}>Accept the latest offer</button></div>}
           <form className="stack" onSubmit={(e) => { e.preventDefault(); post({ offer_amount: offer || undefined, note: note || undefined }, 'Sent'); }}>
             <TextField label="Counter offer per unit" optional inputMode="decimal" value={offer} onChange={(e) => setOffer(e.target.value)} error={fieldErr} />
-            <AreaField label="Message" optional value={note} onChange={(e) => setNote(e.target.value)} />
+          <AreaField label="Message" optional hint="Please do not share phone numbers, emails or links. Contact details are shared after the order." value={note} onChange={(e) => setNote(e.target.value)} />
             <div className="row"><button className="btn" disabled={busy || (!offer && !note)}>Send</button><button type="button" className="btn btn--quiet" onClick={close} disabled={busy}>Walk away</button></div>
           </form>
         </section>

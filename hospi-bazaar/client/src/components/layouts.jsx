@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, Users, Wallet, Wrench, X,
+ BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, Users, Wallet, Wrench, X,
 } from 'lucide-react';
 import { useAuth, homeFor } from '../auth.jsx';
 import { Alert, Loading, useToast } from './ui.jsx';
@@ -87,6 +87,7 @@ const NAV = {
       { to: '/hospital/rfqs', label: 'RFQs and quotations', icon: FileText },
       { to: '/hospital/negotiations', label: 'Negotiations', icon: MessagesSquare },
       { to: '/hospital/orders', label: 'Orders', icon: ReceiptText },
+     { to: '/hospital/reports', label: 'Reports', icon: BarChart3 },
       { to: '/hospital/warranty', label: 'Warranty', icon: ShieldCheck },
       { to: '/hospital/service', label: 'Service requests', icon: Wrench },
     ],
@@ -99,6 +100,7 @@ const NAV = {
       { to: '/supplier/rfqs', label: 'RFQs and quotations', icon: FileText },
       { to: '/supplier/negotiations', label: 'Negotiations', icon: MessagesSquare },
       { to: '/supplier/orders', label: 'Orders', icon: ReceiptText },
+      { to: '/supplier/reports', label: 'Reports', icon: BarChart3 },
       { to: '/supplier/warranty', label: 'Warranty', icon: ShieldCheck },
       { to: '/supplier/service', label: 'Service requests', icon: Wrench },
     ],
@@ -111,6 +113,7 @@ const NAV = {
       { to: '/admin/hospitals', label: 'Hospitals', icon: Building2 },
       { to: '/admin/products', label: 'Product approval', icon: Package },
       { to: '/admin/orders', label: 'Orders', icon: ReceiptText },
+      { to: '/admin/reports', label: 'Reports', icon: BarChart3 },
       { to: '/admin/manual', label: 'Manual orders', icon: ClipboardList },
       { to: '/admin/payouts', label: 'Supplier payouts', icon: Wallet },
       { to: '/admin/disputes', label: 'Disputes', icon: Scale },

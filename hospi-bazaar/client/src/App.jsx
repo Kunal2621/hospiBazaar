@@ -19,6 +19,7 @@ import { OrderDetail, OrdersList } from './pages/shared/Orders.jsx';
 import { NegotiationDetail, NegotiationsList } from './pages/shared/Negotiations.jsx';
 import { ServiceDetail, ServiceList, ServiceNew, WarrantyList } from './pages/shared/Service.jsx';
 import Account from './pages/Account.jsx';
+import Reports from './pages/shared/Reports.jsx';
 import Users from './pages/admin/Users.jsx';
 import { AdminHome, Disputes, ManualOrders, Payouts, PlatformSettings, ProductApproval } from './pages/admin/Admin.jsx';
 
@@ -50,6 +51,7 @@ export default function App() {
         <Route path="/hospital/rfqs/:id" element={<RfqDetail />} />
         <Route path="/hospital/negotiations" element={<NegotiationsList base="/hospital" party="hospital" />} />
         <Route path="/hospital/negotiations/:id" element={<NegotiationDetail base="/hospital" />} />
+                <Route path="/hospital/reports" element={<Reports />} />
         <Route path="/hospital/orders" element={<OrdersList base="/hospital" party="hospital" />} />
         <Route path="/hospital/orders/:id" element={<OrderDetail base="/hospital" />} />
         <Route path="/hospital/warranty" element={<WarrantyList base="/hospital" party="hospital" />} />
@@ -67,6 +69,7 @@ export default function App() {
         <Route path="/supplier/rfqs/:id" element={<SupplierRfqDetail />} />
         <Route path="/supplier/negotiations" element={<NegotiationsList base="/supplier" party="supplier" />} />
         <Route path="/supplier/negotiations/:id" element={<NegotiationDetail base="/supplier" />} />
+          <Route path="/supplier/reports" element={<Reports />} />
         <Route path="/supplier/orders" element={<OrdersList base="/supplier" party="supplier" />} />
         <Route path="/supplier/orders/:id" element={<OrderDetail base="/supplier" />} />
         <Route path="/supplier/warranty" element={<WarrantyList base="/supplier" party="supplier" />} />
@@ -79,6 +82,7 @@ export default function App() {
         <Route path="/admin/products" element={<ProductApproval />} />
         <Route path="/admin/orders" element={<OrdersList base="/admin" party="admin" />} />
         <Route path="/admin/orders/:id" element={<OrderDetail base="/admin" />} />
+                <Route path="/admin/reports" element={<Reports />} />
         <Route path="/admin/manual" element={<ManualOrders />} />
         <Route path="/admin/payouts" element={<Payouts />} />
         <Route path="/admin/disputes" element={<Disputes />} />
