@@ -7,6 +7,7 @@ const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
 const { priceLines, round2 } = require('../services/money');
 const settings = require('../services/settings');
+const { assertNoContact } = require('../utils/contactGuard');
 const notify = require('../services/notify');
 const orders = require('../services/orders');
 const { authenticate } = require('../middleware/auth');
@@ -72,6 +73,7 @@ hospital.use(authenticate, hospitalMember);
 
 hospital.post('/', hospitalBuyer, asyncHandler(async (req, res) => {
   const d = rfqSchema.parse(req.body);
+    assertNoContact(d.notes);
   const days = d.quotes_due_days || await settings.num('rfq_default_quote_days', 7);
 
   const result = await withTransaction(async (conn) => {
@@ -261,6 +263,7 @@ supplier.get('/:id', asyncHandler(async (req, res) => {
 
 supplier.post('/:id/quote', verifiedSupplier, asyncHandler(async (req, res) => {
   const d = quoteSchema.parse(req.body);
+    assertNoContact(d.notes, d.service_terms);
   const out = await withTransaction(async (conn) => {
     const rfqId = idParam(req);
     const rfq = await recipientOr404(conn, rfqId, req.user.supplierId);
