@@ -30,6 +30,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api', require('./routes/catalog'));
 app.use('/api/suppliers', require('./routes/suppliers'));
 app.use('/api/hospitals', require('./routes/hospitals'));
+app.use('/api/reports', require('./routes/reports'));
 app.use('/api/admin/users', require('./routes/adminUsers'));
 app.use('/api/admin', require('./routes/adminOps'));
 app.use('/api/admin', require('./routes/admin'));

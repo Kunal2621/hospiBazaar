@@ -233,3 +233,13 @@
   .utab { flex: none; min-width: 8.5rem; }
 }
 @media (max-width: 30rem) { .ugrid { grid-template-columns: 1fr; } }
+
+
+/* ---------- Reports ---------- */
+.rbars { display: flex; gap: 0.4rem; align-items: stretch; height: 14rem; overflow-x: auto; padding-top: 0.5rem; }
+.rbar { flex: 1 0 2.6rem; display: grid; grid-template-rows: 1.2rem 1fr 1.4rem; justify-items: center; align-items: end; min-width: 2.6rem; }
+.rbar__col { width: min(2.2rem, 70%); background: var(--scrub); border-radius: 3px 3px 0 0; min-height: 0; }
+.rbar__value { font-size: 0.72rem; color: var(--ink-2); white-space: nowrap; align-self: end; }
+.rbar__label { font-size: 0.78rem; color: var(--ink-3); white-space: nowrap; align-self: center; }
+.rbar:hover .rbar__col { background: var(--scrub-dark); }
+.rgrid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; }
