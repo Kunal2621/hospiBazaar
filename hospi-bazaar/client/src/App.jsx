@@ -20,6 +20,7 @@ import { NegotiationDetail, NegotiationsList } from './pages/shared/Negotiations
 import { ServiceDetail, ServiceList, ServiceNew, WarrantyList } from './pages/shared/Service.jsx';
 import Account from './pages/Account.jsx';
 import Reports from './pages/shared/Reports.jsx';
+import Team from './pages/hospital/Team.jsx';
 import Users from './pages/admin/Users.jsx';
 import { AdminHome, Disputes, ManualOrders, Payouts, PlatformSettings, ProductApproval } from './pages/admin/Admin.jsx';
 
@@ -52,6 +53,7 @@ export default function App() {
         <Route path="/hospital/negotiations" element={<NegotiationsList base="/hospital" party="hospital" />} />
         <Route path="/hospital/negotiations/:id" element={<NegotiationDetail base="/hospital" />} />
                 <Route path="/hospital/reports" element={<Reports />} />
+                        <Route path="/hospital/team" element={<Team />} />
         <Route path="/hospital/orders" element={<OrdersList base="/hospital" party="hospital" />} />
         <Route path="/hospital/orders/:id" element={<OrderDetail base="/hospital" />} />
         <Route path="/hospital/warranty" element={<WarrantyList base="/hospital" party="hospital" />} />

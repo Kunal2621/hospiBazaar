@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
- BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, Users, Wallet, Wrench, X,
+ BarChart3, Building2, ClipboardList, FileText, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, UserPlus, Users, Wallet, Wrench, X,
 } from 'lucide-react';
 import { useAuth, homeFor } from '../auth.jsx';
 import { Alert, Loading, useToast } from './ui.jsx';
@@ -88,6 +88,7 @@ const NAV = {
       { to: '/hospital/negotiations', label: 'Negotiations', icon: MessagesSquare },
       { to: '/hospital/orders', label: 'Orders', icon: ReceiptText },
      { to: '/hospital/reports', label: 'Reports', icon: BarChart3 },
+     { to: '/hospital/team', label: 'Team', icon: UserPlus, hospitalRoles: ['hospital_admin'] },
       { to: '/hospital/warranty', label: 'Warranty', icon: ShieldCheck },
       { to: '/hospital/service', label: 'Service requests', icon: Wrench },
     ],
@@ -192,7 +193,7 @@ function AppShell() {
         <Brand to={homeFor(user)} />
         <nav className="shell__nav" aria-label={nav.title}>
           <span className="shell__heading">{nav.title}</span>
-          {nav.items.filter((item) => !item.superOnly || user.adminRole === 'super_admin').map((item) => {
+          {nav.items.filter((item) => (!item.superOnly || user.adminRole === 'super_admin') && (!item.hospitalRoles || item.hospitalRoles.includes(user.hospitalRole))).map((item) => {
             const Icon = item.icon;
             if (!item.to) {
               return (

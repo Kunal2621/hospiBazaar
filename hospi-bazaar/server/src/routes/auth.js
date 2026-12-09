@@ -289,10 +289,12 @@ router.post('/login', asyncHandler(async (req, res) => {
   // Same message for unknown email and wrong password (no account enumeration).
   const ok = row && (await bcrypt.compare(password, row.password_hash));
   if (!ok) throw new ApiError(401, 'Incorrect email or password');
+    if (row.status === 'invited') throw new ApiError(403, 'Open the invitation link in your email to choose a password first');
   if (row.status !== 'active') throw new ApiError(403, 'This account is not active');
 
-  await pool.query(`UPDATE users SET last_login_at = NOW() WHERE id = ?`, [row.id]);
   const user = await loadContext(row.id);
+  if (user.status !== 'active') throw new ApiError(403, 'This account is not active');
+  await pool.query(`UPDATE users SET last_login_at = NOW() WHERE id = ?`, [row.id]);
   res.json({ token: signToken(row.id), user });
 }));
 
@@ -304,7 +306,8 @@ router.post('/login', asyncHandler(async (req, res) => {
 router.post('/forgot-password', asyncHandler(async (req, res) => {
   const { email: em } = z.object({ email }).parse(req.body);
   const [[u]] = await pool.query(`SELECT id, email, full_name, status FROM users WHERE email = ?`, [em]);
-  if (u && u.status === 'active') await sendResetLink(pool, u, { ip: req.ip });
+    // Invited team members may use this too, if their invitation link expired.
+  if (u && (u.status === 'active' || u.status === 'invited')) await sendResetLink(pool, u, { ip: req.ip });
   res.json({ ok: true });
 }));
 
@@ -316,6 +319,9 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
       `SELECT id, user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > NOW() FOR UPDATE`, [hashToken(d.token)]);
     if (!r) throw new ApiError(400, 'This reset link is invalid or has expired. Ask for a new one.');
     await conn.query(`UPDATE users SET password_hash = ?, password_changed_at = NOW(), email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = ?`, [hash, r.user_id]);
+        // An invited team member becomes active the first time they choose a password.
+    await conn.query(`UPDATE users SET status = 'active' WHERE id = ? AND status = 'invited'`, [r.user_id]);
+    await conn.query(`UPDATE hospital_users SET status = 'active' WHERE user_id = ? AND status = 'invited'`, [r.user_id]);
     await conn.query(`UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL`, [r.user_id]);
     await audit(conn, { actorId: r.user_id, action: 'auth.password_reset', entityType: 'user', entityId: r.user_id, ip: req.ip });
   });

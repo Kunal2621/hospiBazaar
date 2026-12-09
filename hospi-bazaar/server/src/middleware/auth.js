@@ -33,11 +33,12 @@ async function loadContext(userId) {
   };
 
   if (user.user_type === 'hospital_user') {
-    const [[m]] = await pool.query(
-      `SELECT hospital_id, role FROM hospital_users WHERE user_id = ? AND status = 'active' LIMIT 1`,
+        const [[m]] = await pool.query(
+      `SELECT hospital_id, role, status FROM hospital_users WHERE user_id = ? ORDER BY (status = 'active') DESC LIMIT 1`,
       [userId]
     );
-    if (m) { ctx.hospitalId = m.hospital_id; ctx.hospitalRole = m.role; }
+    if (m && m.status === 'active') { ctx.hospitalId = m.hospital_id; ctx.hospitalRole = m.role; }
+    else if (m) ctx.status = 'suspended'; // taken off the hospital's team: no access until added back
   } else if (user.user_type === 'supplier_user') {
     const [[m]] = await pool.query(
       `SELECT supplier_id, role FROM supplier_users WHERE user_id = ? AND status = 'active' LIMIT 1`,
