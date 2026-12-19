@@ -60,7 +60,7 @@ export function ReportDownload({ filter, data }) {
   </button>;
 }
 
-const COLORS = ['#177568', '#315ba0', '#a35b16', '#754d91', '#ab4665', '#50712b', '#435870', '#946d03'];
+const COLORS = ['#aa4c00', '#315ba0', '#a35b16', '#754d91', '#ab4665', '#50712b', '#435870', '#946d03'];
 const shortINR = new Intl.NumberFormat('en-IN', { notation: 'compact', maximumFractionDigits: 1, style: 'currency', currency: 'INR' });
 const bucketLabel = (bucket, grain) => {
   if (grain === 'hour') return bucket.slice(-5);

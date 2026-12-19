@@ -683,7 +683,7 @@ router.get('/suppliers/performance.xlsx', ops, asyncHandler(async (req, res) => 
     { header: 'Live products', key: 'live_products', width: 13 },
   ];
   ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B5D4F' } };
+  ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4A4A4A' } };
   ws.views = [{ state: 'frozen', ySplit: 1 }];
   for (const s of suppliers) ws.addRow(s);
 
