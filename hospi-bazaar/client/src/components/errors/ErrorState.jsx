@@ -74,9 +74,9 @@ export function ErrorState({
     <Container className={`hb-error${compact ? ' hb-error--compact' : ''}${fullPage ? ' hb-error--page' : ''}`}
       aria-labelledby={id} role={compact ? 'alert' : undefined}>
       <div className="hb-error__body">
+        {fullPage && <img src="/hospi-logo.png" alt="Hospi Bazaar" width="136" />}
         <div className="hb-error__code">
           <Icon size={22} aria-hidden="true" />
-          {fullPage && <span>HospiBazaar</span>}
           {statusCode && <strong>Error {statusCode}</strong>}
         </div>
         <Heading id={id} ref={target} tabIndex={compact ? undefined : -1} aria-describedby={id + '-detail'}>{name}</Heading>

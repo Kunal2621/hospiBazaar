@@ -75,9 +75,7 @@
 /* ================= Sign in ================= */
 .auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr); }
 .auth__aside { background: var(--scrub); color: #fff; padding: clamp(2rem, 5vw, 4rem); display: flex; flex-direction: column; justify-content: space-between; gap: 2rem; }
-.auth__aside .brand, .auth__aside .brand:hover { color: #fff; }
-
-.auth__aside .brand__tail { color: #ffb777; }
+.auth__aside .brand { align-self: flex-start; width: 11rem; padding: .6rem; background: white; border-radius: var(--r-md); }
 .auth__pitch { display: grid; gap: 1.25rem; max-width: 26rem; }
 .auth__pitch h2 { color: #fff; font-size: clamp(1.7rem, 3vw, 2.4rem); }
 .auth__pitch p { color: #e6e6e6; }
@@ -86,7 +84,10 @@
 .auth__form .text-link { font-weight: 600; }
 @media (max-width: 860px) {
   .auth { grid-template-columns: 1fr; }
-  .auth__aside { display: none; }
+  .auth { grid-template-rows: auto 1fr; }
+  .auth__aside { background: var(--surface); padding: .75rem var(--gutter); border-bottom: 1px solid var(--line); }
+  .auth__aside .brand { width: 8rem; padding: 0; }
+  .auth__aside > :not(.brand) { display: none; }
 }
 
 /* ================= Registration wizard ================= */

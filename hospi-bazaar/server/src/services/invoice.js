@@ -3,6 +3,12 @@
 // Builds the invoice PDF for an order. Pure drawing: it takes the data and returns a Buffer.
 // Uses the built-in Helvetica font, which has no rupee sign, so amounts are written as "Rs.".
 const PDFDocument = require('pdfkit');
+const path = require('node:path');
+const fs = require('node:fs');
+
+const client = path.resolve(__dirname, '../../../client');
+const sourceLogo = path.join(client, 'public/hospi-logo.png');
+const logo = fs.existsSync(sourceLogo) ? sourceLogo : path.join(client, 'dist/hospi-logo.png');
 
 const inr = (n) => `Rs. ${Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const num = (n) => Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -28,7 +34,7 @@ function amountInWords(amount) {
   return `${r ? `${r} ${r === 'One' ? 'Rupee' : 'Rupees'}` : ''}${r && p ? ' and ' : ''}${p ? `${below100(p)} Paise` : ''} Only`;
 }
 
-const INK = '#16231f'; const MUTED = '#5d6b66'; const LINE = '#cfd8d4'; const BRAND = '#0f5c4a'; const TINT = '#eef4f1';
+const INK = '#16231f'; const MUTED = '#5d6b66'; const LINE = '#cfd8d4'; const BRAND = '#4A4A4A'; const TINT = '#eef4f1';
 
 /**
  * d: { number, date, order, supplier, hospital, items, payment, notes[] }
@@ -46,8 +52,10 @@ function buildInvoice(d) {
 
     // ---- header
     doc.rect(L, 40, W, 54).fill(BRAND);
-    doc.fillColor('#ffffff').font('Helvetica-Bold').fontSize(18).text('Hospi Bazaar', L + 14, 52);
-    doc.font('Helvetica').fontSize(9).text('Hospital furniture and medical equipment', L + 14, 74);
+    doc.roundedRect(L + 6, 44, 124, 46, 4).fill('#ffffff');
+    doc.image(logo, L + 13, 47, { width: 110 });
+    doc.fillColor('#ffffff').font('Helvetica').fontSize(9)
+      .text('Hospital furniture and medical equipment', L + 144, 62, { width: 180 });
     doc.font('Helvetica-Bold').fontSize(15).text('TAX INVOICE', L, 55, { width: W - 14, align: 'right' });
     doc.font('Helvetica').fontSize(8.5).text('Issued on behalf of the supplier', L, 76, { width: W - 14, align: 'right' });
 
