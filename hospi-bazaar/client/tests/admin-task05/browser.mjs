@@ -132,14 +132,12 @@ try {
   await sa.page.getByText(/Owner email is not verified/i).waitFor();
   await sa.page.getByRole('button', { name: 'Done' }).click();
 
-  // 6. Bulk hospital verify
+  // 6. Hospitals require per-facility evidence before approval
   await sa.page.goto('/admin/hospitals', { waitUntil: 'domcontentloaded' });
   await sa.page.getByLabel(`Select ${seedData.reviewHospitalName}`).check();
-  await sa.page.getByRole('button', { name: 'Verify selected' }).click();
-  await sa.page.getByRole('dialog', { name: /Verify selected/i }).getByRole('button', { name: 'Verify selected' }).click();
-  await sa.page.getByRole('dialog', { name: 'Bulk action summary' }).waitFor();
-  await sa.page.getByRole('dialog', { name: 'Bulk action summary' }).getByText(/1 updated/).waitFor();
-  await sa.page.getByRole('button', { name: 'Done' }).click();
+  assert.equal(await sa.page.getByRole('button', { name: 'Verify selected' }).count(), 0);
+  await sa.page.getByRole('button', { name: new RegExp(seedData.reviewHospitalName) }).click();
+  await sa.page.getByText('Facility evidence is missing.').waitFor();
 
   // 7. Sub-role UI restrictions & 403 screens
   await ver.page.goto('/admin', { waitUntil: 'domcontentloaded' });

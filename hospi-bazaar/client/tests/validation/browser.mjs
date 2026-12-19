@@ -573,9 +573,13 @@ try {
       const root='/admin/'+kind;
       const row={id:1,supplier_type:'manufacturer',hospital_type:'private',business_proof_type:'udyam',verification_status:'under_review'};
       reply(root,{[kind]:[row]});
-      reply(root+'/1',{hospital:row,supplier:row,verification:{verification_status:'under_verification'},required_checks:[{key:'test',label:'Test check'}],bank_accounts:[],terms_acceptances:[],documents:[],categories:[],brands:[]});
+      reply(root+'/1',{hospital:row,supplier:row,evidence:{evidence_type:'facility_registration',issuing_authority:'Test authority',certificate_url:'/files/'+'a'.repeat(32)+'.pdf'},verification:{verification_status:'under_verification'},required_checks:[{key:'test',label:'Test check'}],bank_accounts:[],terms_acceptances:[],documents:[],categories:[],brands:[]});
       await go(root,admin);await page.locator('.queue__item').first().click();
       if(kind==='suppliers')await page.getByText('Test check').click();
+      else {
+        await page.getByLabel('Test check').check();
+        await page.getByLabel('Registry reference or confirmation details').fill('Test registry record');
+      }
       await click('Reject');
       await by('reason').fill('bad');await by('reason').blur();await show('[aria-invalid=true]');
       await by('reason').fill('Example reason');
@@ -853,10 +857,14 @@ try {
   });
   test('E14 dashboard requests and pending review',async()=>{
     for(const status of ['unverified','rejected']){
-      reply('/hospitals/me',{hospital:{hospital_name:'Test hospital',verification_status:status},role:'hospital_admin'});
+      reply('/hospitals/me',{hospital:{hospital_name:'Test hospital',verification_status:status},role:'hospital_admin',
+        evidence:{evidence_type:'facility_registration',issuing_authority:'Test authority',certificate_url:'/files/'+'a'.repeat(32)+'.pdf'}});
+      reply('/hospitals/me/verification-evidence',{ok:true});
       reply('/hospitals/me/request-verification',{ok:true});
       await go('/hospital',hospital);
-      await once('/hospitals/me/request-verification',()=>click(status==='rejected'?'Request verification again':'Request verification'));
+      await click('Submit for verification');
+      await page.getByText('Verification requested',{exact:true}).waitFor();
+      assert.deepEqual(calls.splice(0).map(c=>c.path),['/hospitals/me/verification-evidence','/hospitals/me/request-verification']);
     }
     reply('/suppliers/me',{supplier:{company_name:'Test supplier',supplier_type:'manufacturer'},verification:{verification_status:'rejected'},documents:[],categories:[],brands:[],service_locations:[]});
     reply('/suppliers/me/checklist',{checks:[]});
