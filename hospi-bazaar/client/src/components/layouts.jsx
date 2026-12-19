@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
- Activity, BarChart3, Building2, ClipboardList, FileText, FolderTree, History, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, UserPlus, Users, Wallet, Wrench, X,
+ Activity, BarChart3, Building2, ClipboardList, FileText, FolderTree, Heart, History, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, UserPlus, Users, Wallet, Wrench, X,
 } from 'lucide-react';
 import { useAuth, homeFor } from '../auth.jsx';
 import { Alert, Loading, useToast } from './ui.jsx';
@@ -190,6 +190,7 @@ const NAV = {
     items: [
       { to: '/hospital', label: 'Overview', icon: LayoutDashboard, end: true },
       { to: '/marketplace', label: 'Marketplace', icon: Store },
+      { to: '/hospital/favorites', label: 'Favorites', icon: Heart },
       { to: '/hospital/cart', label: 'Cart', icon: ShoppingCart, hospitalRoles: HOSPITAL_BUYERS },
       { to: '/hospital/rfqs', label: 'RFQs and quotations', icon: FileText },
       { to: '/hospital/negotiations', label: 'Negotiations', icon: MessagesSquare, hospitalRoles: HOSPITAL_BUYERS },

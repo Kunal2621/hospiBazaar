@@ -113,6 +113,7 @@ app.use('/api/suppliers', require('./routes/suppliers'));
 app.use('/api/hospitals', require('./routes/hospitals'));
 app.use('/api/team', require('./routes/team'));
 app.use('/api/reports', require('./routes/reports'));
+app.use('/api/favorites', require('./routes/favorites'));
 app.use('/api/admin/users', require('./routes/adminUsers'));
 app.use('/api/admin', require('./routes/adminAnalytics'));
 app.use('/api/admin', require('./routes/adminOps'));

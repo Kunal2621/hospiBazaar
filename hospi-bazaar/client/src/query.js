@@ -67,6 +67,7 @@ export function staleTimeFor(path) {
 const ORDER_PAYMENT_PREFIXES = ['/orders', '/summary', '/admin/stats', '/admin/payouts', '/reports/summary'];
 
 const INVALIDATION_RULES = [
+  [/^\/favorites(?:\/|$)/, ['/favorites']],
   [/^\/cart(?:\/|$)/, ['/cart', '/summary', '/orders', '/admin/manual-requests', '/admin/stats', '/negotiations']],
   [/^\/orders\/\d+\/pay$/, (data) => (data?.status === 'captured' ? ORDER_PAYMENT_PREFIXES : [])],
   [/^\/orders\/\d+\/payment-status$/, ORDER_PAYMENT_PREFIXES],
