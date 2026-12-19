@@ -14,12 +14,7 @@ import { ErrorState } from './errors/ErrorState.jsx';
 export function Brand({ to = '/' }) {
   return (
     <Link to={to} className="brand" aria-label="Hospi Bazaar home">
-      <span className="brand__mark" aria-hidden>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round">
-          <path d="M12 4v16M4 12h16" />
-        </svg>
-      </span>
-      <span>Hospi<span className="brand__tail"> Bazaar</span></span>
+      <img src="/hospi-logo.png" alt="Hospi Bazaar" width="720" height="262" />
     </Link>
   );
 }
