@@ -140,7 +140,7 @@ function OrderView({ base, id }) {
       if (!current()) return;
       const opts = {
         key: p.key_id, amount: p.amount_paise, currency: p.currency, order_id: p.razorpay_order_id, name: 'Hospi Bazaar', description: p.order_number, prefill: p.prefill,
-        theme: { color: '#0b5d4f' },
+        theme: { color: '#4A4A4A' },
         handler, modal: { ondismiss: dismiss },
       };
       if (preferEmi && p.emi_eligible) {

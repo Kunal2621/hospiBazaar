@@ -18,10 +18,10 @@
 .rfq__table { font-size: 0.92rem; }
 .rfq__table th, .rfq__table td { padding: 0.62rem 1.25rem 0.62rem 0; border-bottom: 1px solid var(--line); text-align: right; }
 .rfq__table th:first-child, .rfq__table td:first-child { text-align: left; padding-left: 1.25rem; color: var(--ink-2); font-weight: 400; }
-.rfq__table thead th { font-weight: 650; padding-block: 0.8rem; vertical-align: bottom; background: #f7f9f8; color: var(--ink); }
+.rfq__table thead th { font-weight: 650; padding-block: 0.8rem; vertical-align: bottom; background: #f8f8f8; color: var(--ink); }
 .rfq__who { display: block; font-weight: 400; font-size: 0.8rem; color: var(--ink-3); }
 .rfq__table tr:last-child td { border-bottom: 0; }
-.rfq__row--total th, .rfq__row--total td { font-weight: 650; background: #f7f9f8; color: var(--ink); }
+.rfq__row--total th, .rfq__row--total td { font-weight: 650; background: #f8f8f8; color: var(--ink); }
 
 @media (prefers-reduced-motion: no-preference) {
   .rfq__row { animation: rfq-row 0.5s ease-out both; animation-delay: calc(var(--i) * 90ms + 250ms); }
@@ -57,9 +57,9 @@
 .band { background: var(--ink); color: #fff; }
 .band__inner { padding-block: clamp(2rem, 5vw, 3.25rem); display: flex; justify-content: space-between; align-items: center; gap: 1.5rem 3rem; flex-wrap: wrap; }
 .band__line { font-family: var(--font-display); font-size: clamp(1.5rem, 3.4vw, 2.2rem); font-weight: 650; letter-spacing: -0.02em; }
-.band__sub { color: #b9c9c4; max-width: 32rem; margin-top: 0.4rem; }
+.band__sub { color: #dedede; max-width: 32rem; margin-top: 0.4rem; }
 .band .btn { background: var(--marigold); border-color: var(--marigold); color: var(--ink); }
-.band .btn:hover { background: #f0b445; border-color: #f0b445; color: var(--ink); }
+.band .btn:hover { background: #ff9740; border-color: #ff9740; color: var(--ink); }
 
 @media (max-width: 960px) {
   .hero__grid { grid-template-columns: 1fr; }
@@ -76,11 +76,11 @@
 .auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr); }
 .auth__aside { background: var(--scrub); color: #fff; padding: clamp(2rem, 5vw, 4rem); display: flex; flex-direction: column; justify-content: space-between; gap: 2rem; }
 .auth__aside .brand, .auth__aside .brand:hover { color: #fff; }
-.auth__aside .brand__mark { background: #fff; color: var(--scrub); }
-.auth__aside .brand__tail { color: var(--marigold); }
+
+.auth__aside .brand__tail { color: #ffb777; }
 .auth__pitch { display: grid; gap: 1.25rem; max-width: 26rem; }
 .auth__pitch h2 { color: #fff; font-size: clamp(1.7rem, 3vw, 2.4rem); }
-.auth__pitch p { color: #cfe3dc; }
+.auth__pitch p { color: #e6e6e6; }
 .auth__main { display: grid; place-items: center; padding: 2rem var(--gutter); }
 .auth__form { width: min(26rem, 100%); display: grid; gap: 1.25rem; }
 .auth__form .text-link { font-weight: 600; }
@@ -151,7 +151,7 @@
 .doc-list__link { display: inline-flex; gap: 0.5rem; align-items: center; font-weight: 500; }
 
 .tag-list { display: flex; flex-wrap: wrap; gap: 0.4rem; }
-.tag { padding: 0.15rem 0.65rem; border-radius: var(--r-sm); background: #e8edeb; font-size: 0.88rem; }
+.tag { padding: 0.15rem 0.65rem; border-radius: var(--r-sm); background: #ececec; font-size: 0.88rem; }
 
 /* ================= Admin: queue + review ================= */
 .queue { display: grid; grid-template-columns: minmax(16rem, 22rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
@@ -162,7 +162,7 @@
   background: transparent; cursor: pointer;
 }
 .queue__item:last-child { border-bottom: 0; }
-.queue__item:hover { background: #f3f6f5; }
+.queue__item:hover { background: #f7f7f7; }
 .queue__item[aria-current='true'] { background: var(--scrub-tint); box-shadow: inset 3px 0 0 var(--scrub); }
 .queue__name { font-weight: 650; }
 .queue__meta { color: var(--ink-3); font-size: 0.88rem; }
@@ -262,7 +262,7 @@
 .report-rank .row { align-items: baseline; gap: .5rem; }
 .report-rank .row span { overflow-wrap: anywhere; }
 .report-rank strong { white-space: nowrap; }
-.report-rank-bar { display: block; height: .4rem; border-radius: .25rem; background: #177568; margin-top: .3rem; }
+.report-rank-bar { display: block; height: .4rem; border-radius: .25rem; background: #aa4c00; margin-top: .3rem; }
 
 /* ---------- Admin Task 05: bulk queues, funnel & audit ---------- */
 .bulkbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 0.9rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); }

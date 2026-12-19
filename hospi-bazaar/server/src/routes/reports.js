@@ -140,7 +140,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   const money = '#,##0.00';
   const header = (ws) => {
     ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B5D4F' } };
+    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4A4A4A' } };
     ws.getRow(1).alignment = { vertical: 'middle' };
     ws.views = [{ state: 'frozen', ySplit: 1 }];
   };

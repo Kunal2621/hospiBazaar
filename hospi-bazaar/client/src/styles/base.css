@@ -1,23 +1,26 @@
 /* Tokens, reset and typography. Everything else builds on these. */
 
 :root {
-  --paper: #f3f6f5;
+  --brand-orange: #FF7A00;
+  --brand-charcoal: #4A4A4A;
+
+  --paper: #f7f7f7;
   --surface: #ffffff;
-  --ink: #12231f;
-  --ink-2: #44564f;
-  --ink-3: #5c6d68;
-  --line: #dce3e0;
-  --line-strong: #c0cbc6;
+  --ink: #292929;
+  --ink-2: var(--brand-charcoal);
+  --ink-3: #616161;
+  --line: #dedede;
+  --line-strong: #c6c6c6;
 
-  --scrub: #0b5d4f;
-  --scrub-dark: #084a3f;
-  --scrub-tint: #e2f0eb;
+  --scrub: var(--brand-charcoal);
+  --scrub-dark: #303030;
+  --scrub-tint: #fff0e4;
 
-  --marigold: #e5a024;
-  --marigold-tint: #fcf1d8;
-  --marigold-ink: #6e4700;
+  --marigold: var(--brand-orange);
+  --marigold-tint: #fff1e4;
+  --marigold-ink: #773800;
 
-  --focus-ring: #0b5d4f;
+  --focus-ring: var(--brand-charcoal);
 
   --danger: #b42318;
   --danger-tint: #fdecea;
@@ -29,7 +32,7 @@
   --r-md: 8px;
   --r-lg: 14px;
 
-  --shadow-lift: 0 22px 44px -22px rgba(18, 35, 31, 0.4), 0 2px 6px rgba(18, 35, 31, 0.08);
+  --shadow-lift: 0 22px 44px -22px rgba(48, 48, 48, 0.4), 0 2px 6px rgba(48, 48, 48, 0.08);
 
   --gutter: clamp(1rem, 4vw, 2rem);
   --header-h: 64px;
@@ -82,7 +85,7 @@ table { border-collapse: collapse; width: 100%; }
 .audience__col--hospital :focus-visible,
 .band :focus-visible,
 .auth__aside :focus-visible {
-  outline-color: #f5c563;
+  outline-color: #ffa958;
 }
 
 .skip-link {
@@ -103,7 +106,7 @@ table { border-collapse: collapse; width: 100%; }
 .skip-link:focus-visible {
   transform: translateY(0);
   color: #fff;
-  outline: 3px solid #f5c563;
+  outline: 3px solid #ffa958;
   outline-offset: 2px;
 }
 
