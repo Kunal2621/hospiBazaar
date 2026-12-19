@@ -17,6 +17,8 @@
   --marigold-tint: #fcf1d8;
   --marigold-ink: #6e4700;
 
+  --focus-ring: #0b5d4f;
+
   --danger: #b42318;
   --danger-tint: #fdecea;
 
@@ -72,9 +74,37 @@ button, input, select, textarea { font: inherit; color: inherit; }
 table { border-collapse: collapse; width: 100%; }
 
 :focus-visible {
-  outline: 3px solid var(--marigold);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: var(--r-sm);
+}
+
+.audience__col--hospital :focus-visible,
+.band :focus-visible,
+.auth__aside :focus-visible {
+  outline-color: #f5c563;
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  border-radius: var(--r-md);
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform 0.12s ease-out;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  color: #fff;
+  outline: 3px solid #f5c563;
+  outline-offset: 2px;
 }
 
 .sr-only {

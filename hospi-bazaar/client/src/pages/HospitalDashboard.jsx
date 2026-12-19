@@ -1,9 +1,10 @@
+import { ReadError } from '../components/errors/ReadError.jsx';
 import { useEffect, useState } from 'react';
 import { api, ApiError } from '../api.js';
 import { Link } from 'react-router-dom';
 import { Alert, Loading, StatusBadge, Timeline, useToast } from '../components/ui.jsx';
 import { Stat } from '../components/common.jsx';
-import { useAutoRefresh, useLoad } from '../lib.js';
+import { useLoad } from '../lib.js';
 
 const STATUS_COPY = {
   unverified: 'You can browse, request quotes and negotiate now. Ask for verification before you place your first order.',
@@ -22,15 +23,14 @@ function timeline(status) {
 }
 
 export default function HospitalDashboard() {
-  const [data, setData] = useState(null);
+  const profile = useLoad('/hospitals/me');
+  const data = profile.data;
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   const { data: summary } = useLoad('/summary');
 
-  const load = () => api('/hospitals/me').then(setData).catch((e) => setError(e.message));
-  useEffect(() => { load(); }, []);
-  useAutoRefresh(load);
+  const load = profile.reload;
 
   async function requestVerification() {
     setBusy(true); setError('');
@@ -42,8 +42,9 @@ export default function HospitalDashboard() {
     finally { setBusy(false); }
   }
 
-  if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
+  if (!data) return profile.failure ? <ReadError {...profile} /> : <Loading />;
   const h = data.hospital;
+  const isBuyer = ['hospital_admin', 'purchase_manager', 'purchase_executive'].includes(data.role);
   const canAsk = ['unverified', 'rejected'].includes(h.verification_status) && ['hospital_admin', 'purchase_manager'].includes(data.role);
 
   return (
@@ -56,6 +57,7 @@ export default function HospitalDashboard() {
         <p className="page-head__sub">{h.city}, {h.state}</p>
       </header>
 
+      <ReadError compact {...profile} />
       <Alert>{error}</Alert>
 
       <section className="panel" aria-labelledby="verif">
@@ -77,15 +79,15 @@ export default function HospitalDashboard() {
           <h2 id="today" style={{ fontSize: '1.2rem' }}>Where things stand</h2>
           <div className="stats">
             <Stat to="/hospital/orders" value={summary.orders_need_action} label="Orders needing you" hot />
-            <Stat to="/hospital/negotiations" value={summary.negotiations_awaiting_you} label="Offers waiting for your reply" hot />
+            {isBuyer && <Stat to="/hospital/negotiations" value={summary.negotiations_awaiting_you} label="Offers waiting for your reply" hot />}
             <Stat to="/hospital/rfqs" value={summary.new_quotations} label="Quotations to compare" hot />
             <Stat to="/hospital/rfqs" value={summary.open_rfqs} label="Open RFQs" />
             <Stat to="/hospital/orders" value={summary.orders_in_progress} label="Orders in progress" />
-            <Stat to="/hospital/cart" value={summary.cart_items} label="Items in your cart" />
+            {isBuyer && <Stat to="/hospital/cart" value={summary.cart_items} label="Items in your cart" />}
             <Stat to="/hospital/warranty" value={summary.warranties_expiring} label="Warranties ending in 60 days" />
             <Stat to="/hospital/service" value={summary.open_tickets} label="Open service requests" />
           </div>
-          <div className="row"><Link className="btn" to="/marketplace">Browse products</Link><Link className="btn btn--quiet" to="/hospital/rfqs/new">New RFQ</Link></div>
+          <div className="row"><Link className="btn" to="/marketplace">Browse products</Link>{isBuyer && <Link className="btn btn--quiet" to="/hospital/rfqs/new">New RFQ</Link>}</div>
         </section>
       )}
     </>

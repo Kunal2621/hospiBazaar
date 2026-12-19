@@ -255,12 +255,17 @@ test('order above the online cap becomes a manual order with offline payments', 
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const id = made.body.orders[0].id;
   const o = await api('get', `/api/orders/${id}`, T.h);
-  assert.equal(o.body.order.status, 'payment_pending');
+  assert.equal(o.body.order.status, 'pending_supplier_confirmation');
   assert.equal(o.body.order.created_via, 'manual_admin');
   assert.equal(o.body.order.total_amount, 562000, '5 x 100,000 + 12% GST + 2,000 freight');
   assert.ok(!o.body.actions.includes('pay'), 'manual orders are not paid online');
   assert.equal((await api('post', `/api/orders/${id}/pay`, T.h)).status, 409);
   assert.equal((await api('post', '/api/admin/orders', T.admin).send({ manual_request_id: reqId })).status, 409, 'request converts once');
+
+  // Cannot record offline payments before supplier confirms (§17)
+  assert.equal((await api('post', `/api/admin/orders/${id}/payments`, T.admin).send({ amount: 300000, reference: 'EARLY-1' })).status, 409);
+  assert.equal((await api('post', `/api/orders/${id}/confirm`, T.s1).send({})).status, 200);
+  assert.equal((await api('get', `/api/orders/${id}`, T.h)).body.order.status, 'payment_pending');
 
   // staged offline payments
   const p1 = await api('post', `/api/admin/orders/${id}/payments`, T.admin).send({ amount: 300000, reference: 'NEFT-1' });

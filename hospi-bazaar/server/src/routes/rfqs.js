@@ -4,11 +4,13 @@ const express = require('express');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr, pincode } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
+const { parsePagination, pageMeta } = require('../utils/pagination');
 const { audit } = require('../utils/audit');
 const { priceLines, round2 } = require('../services/money');
 const settings = require('../services/settings');
 const { assertNoContact } = require('../utils/contactGuard');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const orders = require('../services/orders');
 const { authenticate } = require('../middleware/auth');
 const { hospitalMember, hospitalBuyer, verifiedHospital, supplierMember, verifiedSupplier, idParam } = require('../middleware/guards');
@@ -119,21 +121,25 @@ hospital.post('/', hospitalBuyer, asyncHandler(async (req, res) => {
       await notify.toSupplier(conn, sid, { event: 'rfq_received', title: `New RFQ ${number}: ${d.title}`, body: `Deliver to ${d.delivery_city}. Send your quotation.`, entityType: 'rfq', entityId: rfqId });
     }
     await audit(conn, { actorId: req.user.id, action: 'rfq.created', entityType: 'rfq', entityId: rfqId, newValues: { recipients: ids.size }, ip: req.ip });
-    return { id: rfqId, rfq_number: number, recipients: ids.size };
+    return { id: rfqId, rfq_number: number, recipients: ids.size, supplierIds: [...ids] };
   });
-  res.status(201).json(result);
+  realtime.rfqChanged({ hospitalId: req.user.hospitalId, supplierIds: result.supplierIds });
+  const { supplierIds: _supplierIds, ...response } = result;
+  res.status(201).json(response);
 }));
 
 hospital.get('/', asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
+  const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM rfqs r WHERE r.hospital_id = ?', [req.user.hospitalId]);
   const [rows] = await pool.query(
     `SELECT r.id, r.rfq_number, r.title, r.status, r.delivery_city, r.quotes_due_by, r.created_at,
             (SELECT COUNT(*) FROM rfq_items WHERE rfq_id = r.id) AS item_count,
             (SELECT COUNT(*) FROM rfq_recipients WHERE rfq_id = r.id) AS recipient_count,
             (SELECT COUNT(*) FROM quotations WHERE rfq_id = r.id AND status IN ('submitted','accepted')) AS quotation_count
-       FROM rfqs r WHERE r.hospital_id = ? ORDER BY r.id DESC LIMIT 200`,
-    [req.user.hospitalId]
+       FROM rfqs r WHERE r.hospital_id = ? ORDER BY r.id DESC LIMIT ? OFFSET ?`,
+    [req.user.hospitalId, limit, offset]
   );
-  res.json({ rfqs: rows });
+  res.json({ rfqs: rows, ...pageMeta(total, page, limit) });
 }));
 
 hospital.get('/:id', asyncHandler(async (req, res) => {
@@ -152,7 +158,7 @@ hospital.get('/:id', asyncHandler(async (req, res) => {
   for (const q of quotations) {
     const [qi] = await pool.query('SELECT * FROM quotation_items WHERE quotation_id = ?', [q.id]);
     q.items = qi;
-    q.expired = q.status === 'submitted' && new Date(q.valid_until) < new Date(new Date().toDateString());
+    q.expired = q.status === 'submitted' && ymdOf(q.valid_until) < utcTodayYmd();
   }
   const [[order]] = await pool.query('SELECT id, order_number, status FROM orders WHERE rfq_id = ? AND status <> \'cancelled\' LIMIT 1', [id]);
   const [[manual]] = await pool.query(`SELECT id, status FROM manual_order_requests WHERE rfq_id = ? AND status IN ('new','contacted') LIMIT 1`, [id]);
@@ -163,7 +169,7 @@ hospital.get('/:id', asyncHandler(async (req, res) => {
 }));
 
 hospital.post('/:id/cancel', hospitalBuyer, asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const supplierIds = await withTransaction(async (conn) => {
     const [[rfq]] = await conn.query('SELECT * FROM rfqs WHERE id = ? AND hospital_id = ? FOR UPDATE', [idParam(req), req.user.hospitalId]);
     if (!rfq) throw new ApiError(404, 'RFQ not found');
     if (!['open', 'quotes_received'].includes(rfq.status)) throw new ApiError(409, 'This RFQ can no longer be cancelled');
@@ -171,7 +177,9 @@ hospital.post('/:id/cancel', hospitalBuyer, asyncHandler(async (req, res) => {
     const [recips] = await conn.query('SELECT supplier_id FROM rfq_recipients WHERE rfq_id = ?', [rfq.id]);
     for (const r of recips) await notify.toSupplier(conn, r.supplier_id, { event: 'rfq_cancelled', title: `${rfq.rfq_number} was cancelled`, entityType: 'rfq', entityId: rfq.id });
     await audit(conn, { actorId: req.user.id, action: 'rfq.cancelled', entityType: 'rfq', entityId: rfq.id, ip: req.ip });
+    return recips.map((r) => r.supplier_id);
   });
+  realtime.rfqChanged({ hospitalId: req.user.hospitalId, supplierIds });
   res.json({ status: 'cancelled' });
 }));
 
@@ -186,7 +194,7 @@ hospital.post('/:id/accept', hospitalBuyer, verifiedHospital, asyncHandler(async
     if (!['open', 'quotes_received'].includes(rfq.status)) throw new ApiError(409, 'This RFQ is no longer open');
     const [[q]] = await conn.query('SELECT * FROM quotations WHERE id = ? AND rfq_id = ? FOR UPDATE', [quotation_id, rfq.id]);
     if (!q || q.status !== 'submitted') throw new ApiError(409, 'This quotation is not available');
-    if (new Date(q.valid_until) < new Date(new Date().toDateString())) throw new ApiError(409, 'This quotation has expired. Ask the supplier to send a new one.');
+    if (ymdOf(q.valid_until) < utcTodayYmd()) throw new ApiError(409, 'This quotation has expired. Ask the supplier to send a new one.');
 
     if (q.total_amount > cap) {
       const [[dup]] = await conn.query(`SELECT id FROM manual_order_requests WHERE rfq_id = ? AND status IN ('new','contacted')`, [rfq.id]);
@@ -200,9 +208,17 @@ hospital.post('/:id/accept', hospitalBuyer, verifiedHospital, asyncHandler(async
       return { manual: true, manual_request_id: r.insertId, message: await settings.get('online_cap_message') };
     }
     const order = await awardQuotation(conn, rfq, q, { placedBy: req.user.id });
-    return { manual: false, order };
+    const [recips] = await conn.query('SELECT supplier_id FROM rfq_recipients WHERE rfq_id = ?', [rfq.id]);
+    return { manual: false, order, supplierId: q.supplier_id, recipientIds: recips.map((x) => x.supplier_id) };
   });
-  res.status(out.manual ? 202 : 201).json(out);
+  if (out.manual) {
+    realtime.manualRequestChanged({ hospitalId: req.user.hospitalId });
+  } else {
+    realtime.rfqChanged({ hospitalId: req.user.hospitalId, supplierIds: out.recipientIds });
+    realtime.orderChanged({ hospitalId: req.user.hospitalId, supplierId: out.supplierId });
+  }
+  const { supplierId: _sid, recipientIds: _rids, ...response } = out;
+  res.status(response.manual ? 202 : 201).json(response);
 }));
 
 // ------------------------------------------------------------------ Supplier side
@@ -229,35 +245,50 @@ const quoteSchema = z.object({
   })).min(1),
 });
 
-async function recipientOr404(conn, rfqId, supplierId) {
+async function recipientOr404(conn, rfqId, supplierId, { lock = false } = {}) {
   const [[row]] = await conn.query(
-    `SELECT rr.status AS my_status, r.* FROM rfq_recipients rr JOIN rfqs r ON r.id = rr.rfq_id WHERE rr.rfq_id = ? AND rr.supplier_id = ?`, [rfqId, supplierId]);
+    `SELECT rr.status AS my_status, r.*,
+            (r.status IN ('open','quotes_received') AND (r.quotes_due_by IS NULL OR r.quotes_due_by >= NOW())) AS quote_open,
+            (r.quotes_due_by IS NULL OR r.quotes_due_by >= NOW()) AS deadline_open
+       FROM rfq_recipients rr JOIN rfqs r ON r.id = rr.rfq_id WHERE rr.rfq_id = ? AND rr.supplier_id = ?${lock ? ' FOR UPDATE' : ''}`, [rfqId, supplierId]);
   if (!row) throw new ApiError(404, 'RFQ not found');
+  row.quote_open = Boolean(row.quote_open);
+  row.deadline_open = Boolean(row.deadline_open);
   return row;
 }
 
+const ymdOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10));
+const utcTodayYmd = () => new Date().toISOString().slice(0, 10);
+
 supplier.get('/', asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
+  const from = `FROM rfq_recipients rr JOIN rfqs r ON r.id = rr.rfq_id JOIN hospitals h ON h.id = r.hospital_id
+       LEFT JOIN quotations q ON q.rfq_id = r.id AND q.supplier_id = rr.supplier_id`;
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} WHERE rr.supplier_id = ?`, [req.user.supplierId]);
   const [rows] = await pool.query(
     `SELECT r.id, r.rfq_number, r.title, r.status, r.delivery_city, r.delivery_state, r.quotes_due_by, r.required_within_days, r.created_at,
             h.hospital_name, rr.status AS my_status, q.id AS quotation_id, q.status AS quotation_status, q.total_amount,
+            (r.status IN ('open','quotes_received') AND (r.quotes_due_by IS NULL OR r.quotes_due_by >= NOW())) AS quote_open,
             (SELECT COUNT(*) FROM rfq_items WHERE rfq_id = r.id) AS item_count
-       FROM rfq_recipients rr JOIN rfqs r ON r.id = rr.rfq_id JOIN hospitals h ON h.id = r.hospital_id
-       LEFT JOIN quotations q ON q.rfq_id = r.id AND q.supplier_id = rr.supplier_id
-      WHERE rr.supplier_id = ? ORDER BY r.id DESC LIMIT 200`,
-    [req.user.supplierId]
+       ${from}
+      WHERE rr.supplier_id = ? ORDER BY r.id DESC LIMIT ? OFFSET ?`,
+    [req.user.supplierId, limit, offset]
   );
-  res.json({ rfqs: rows });
+  res.json({ rfqs: rows.map((r) => ({ ...r, quote_open: Boolean(r.quote_open) })), ...pageMeta(total, page, limit) });
 }));
 
 supplier.get('/:id', asyncHandler(async (req, res) => {
   const id = idParam(req);
   const row = await recipientOr404(pool, id, req.user.supplierId);
-  if (row.my_status === 'sent') await pool.query(`UPDATE rfq_recipients SET status = 'viewed' WHERE rfq_id = ? AND supplier_id = ?`, [id, req.user.supplierId]);
+  if (row.my_status === 'sent') {
+    await pool.query(`UPDATE rfq_recipients SET status = 'viewed' WHERE rfq_id = ? AND supplier_id = ?`, [id, req.user.supplierId]);
+    realtime.rfqChanged({ hospitalId: row.hospital_id, supplierIds: [req.user.supplierId] });
+  }
   const [[h]] = await pool.query('SELECT hospital_name, hospital_type FROM hospitals WHERE id = ?', [row.hospital_id]);
   const [items] = await pool.query(`SELECT ri.*, c.name AS category_name FROM rfq_items ri JOIN categories c ON c.id = ri.category_id WHERE ri.rfq_id = ? ORDER BY ri.id`, [id]);
   const [[q]] = await pool.query('SELECT * FROM quotations WHERE rfq_id = ? AND supplier_id = ?', [id, req.user.supplierId]);
   if (q) [q.items] = await pool.query('SELECT * FROM quotation_items WHERE quotation_id = ?', [q.id]);
-  const { hospital_id, created_by, ...rfq } = row;
+  const { hospital_id, created_by, deadline_open, ...rfq } = row;
   res.json({ rfq: { ...rfq, hospital_name: h.hospital_name, hospital_type: h.hospital_type }, items, quotation: q || null });
 }));
 
@@ -266,10 +297,10 @@ supplier.post('/:id/quote', verifiedSupplier, asyncHandler(async (req, res) => {
     assertNoContact(d.notes, d.service_terms);
   const out = await withTransaction(async (conn) => {
     const rfqId = idParam(req);
-    const rfq = await recipientOr404(conn, rfqId, req.user.supplierId);
+    const rfq = await recipientOr404(conn, rfqId, req.user.supplierId, { lock: true });
     if (!['open', 'quotes_received'].includes(rfq.status)) throw new ApiError(409, 'This RFQ is no longer open for quotations');
-    if (rfq.quotes_due_by && new Date(rfq.quotes_due_by) < new Date()) throw new ApiError(409, 'The deadline for quotations has passed');
-    if (new Date(d.valid_until) < new Date(new Date().toDateString())) throw new ApiError(400, 'Valid-until date cannot be in the past');
+    if (!rfq.deadline_open) throw new ApiError(409, 'The deadline for quotations has passed');
+    if (d.valid_until < utcTodayYmd()) throw new ApiError(400, 'Valid-until date cannot be in the past');
 
     const [rfqItems] = await conn.query('SELECT id, quantity FROM rfq_items WHERE rfq_id = ?', [rfqId]);
     const byId = new Map(rfqItems.map((i) => [i.id, i.quantity]));
@@ -314,30 +345,39 @@ supplier.post('/:id/quote', verifiedSupplier, asyncHandler(async (req, res) => {
     const [[s]] = await conn.query('SELECT company_name FROM suppliers WHERE id = ?', [req.user.supplierId]);
     await notify.toHospital(conn, rfq.hospital_id, { event: 'quotation_received', title: `New quotation for ${rfq.rfq_number}`, body: `${s.company_name} sent a quotation.`, entityType: 'rfq', entityId: rfqId });
     await audit(conn, { actorId: req.user.id, action: existing ? 'quotation.updated' : 'quotation.submitted', entityType: 'quotation', entityId: qid, newValues: { total }, ip: req.ip });
-    return { id: qid, total_amount: total };
+    return { id: qid, total_amount: total, hospitalId: rfq.hospital_id };
   });
-  res.status(201).json(out);
+  realtime.rfqChanged({ hospitalId: out.hospitalId, supplierIds: [req.user.supplierId] });
+  res.status(201).json({ id: out.id, total_amount: out.total_amount });
 }));
 
 supplier.post('/:id/decline', asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const hospitalId = await withTransaction(async (conn) => {
     const rfqId = idParam(req);
-    await recipientOr404(conn, rfqId, req.user.supplierId);
+    const rfq = await recipientOr404(conn, rfqId, req.user.supplierId, { lock: true });
+    if (!['open', 'quotes_received'].includes(rfq.status)) throw new ApiError(409, 'This RFQ is no longer open');
     const [[q]] = await conn.query(`SELECT id FROM quotations WHERE rfq_id = ? AND supplier_id = ? AND status IN ('submitted','accepted')`, [rfqId, req.user.supplierId]);
     if (q) throw new ApiError(409, 'Withdraw your quotation before declining');
     await conn.query(`UPDATE rfq_recipients SET status = 'declined', responded_at = NOW() WHERE rfq_id = ? AND supplier_id = ?`, [rfqId, req.user.supplierId]);
+    return rfq.hospital_id;
   });
+  realtime.rfqChanged({ hospitalId, supplierIds: [req.user.supplierId] });
   res.json({ status: 'declined' });
 }));
 
 supplier.post('/:id/withdraw', asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const hospitalId = await withTransaction(async (conn) => {
     const rfqId = idParam(req);
     const [[q]] = await conn.query(`SELECT id, status FROM quotations WHERE rfq_id = ? AND supplier_id = ? FOR UPDATE`, [rfqId, req.user.supplierId]);
     if (!q || q.status !== 'submitted') throw new ApiError(409, 'There is no open quotation to withdraw');
+    const [[man]] = await conn.query(`SELECT id FROM manual_order_requests WHERE quotation_id = ? AND status IN ('new','contacted') LIMIT 1 FOR UPDATE`, [q.id]);
+    if (man) throw new ApiError(409, 'Our team is arranging a manual order from this quotation. Contact support to withdraw it.');
+    const [[rfq]] = await conn.query('SELECT hospital_id FROM rfqs WHERE id = ?', [rfqId]);
     await conn.query(`UPDATE quotations SET status = 'withdrawn' WHERE id = ?`, [q.id]);
     await conn.query(`UPDATE rfq_recipients SET status = 'viewed' WHERE rfq_id = ? AND supplier_id = ?`, [rfqId, req.user.supplierId]);
+    return rfq?.hospital_id || null;
   });
+  realtime.rfqChanged({ hospitalId, supplierIds: [req.user.supplierId] });
   res.json({ status: 'withdrawn' });
 }));
 

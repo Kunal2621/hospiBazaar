@@ -1,9 +1,11 @@
+import { ReadError } from '../components/errors/ReadError.jsx';
+import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FileText, ImageOff } from 'lucide-react';
 import { api, ApiError } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { inr, label, useLoad } from '../lib.js';
+import { inr, label, parseSpecs, useLoad } from '../lib.js';
 import { Alert, AreaField, Dialog, Loading, TextField, useToast } from '../components/ui.jsx';
 import { Facts } from '../components/common.jsx';
 
@@ -11,33 +13,40 @@ const BUYERS = ['hospital_admin', 'purchase_manager', 'purchase_executive'];
 
 export default function ProductPage() {
   const { slug } = useParams();
-  const { data, error } = useLoad(`/products/${slug}`);
+  const { data, error, failure, reload } = useLoad(`/products/${slug}`);
   const { user } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
   const [img, setImg] = useState(0);
   const [qty, setQty] = useState(1);
   const [busy, setBusy] = useState(false);
+  const [quantityTouched, setQuantityTouched] = useState(false);
   const [problem, setProblem] = useState('');
   const [offerOpen, setOfferOpen] = useState(false);
   const [offer, setOffer] = useState({ amount: '', note: '' });
   const [offerError, setOfferError] = useState({});
 
-  if (error) return <div className="wrap" style={{ paddingBlock: '2rem' }}><Alert>{error}</Alert><p style={{ marginTop: '1rem' }}><Link to="/marketplace">Back to the marketplace</Link></p></div>;
+  if (failure && !data) return <ReadError failure={failure} reload={reload} detail back={{ label: "Back to the marketplace", to: "/marketplace" }} />;
   if (!data) return <div className="wrap" style={{ paddingBlock: '2rem' }}><Loading /></div>;
   const p = data.product;
+  const specs = parseSpecs(p.specifications);
   const isBuyer = user?.type === 'hospital_user' && BUYERS.includes(user.hospitalRole);
   const minQty = p.min_order_qty || 1;
-  const q = Math.max(minQty, Number(qty) || minQty);
+  const parsedQty = Number(qty);
+  const qtyInvalid = !Number.isInteger(parsedQty) || parsedQty < minQty || parsedQty > 100000;
+  const q = Math.min(100000, Math.max(minQty, Math.floor(parsedQty || minQty)));
   const out = p.stock_status === 'out_of_stock';
 
   async function addToCart() {
+    if (qtyInvalid) { setProblem(`Quantity must be a whole number between ${minQty} and 100,000.`); return; }
     setBusy(true); setProblem('');
     try { await api('/cart/items', { method: 'POST', body: { product_id: p.id, quantity: q } }); toast('Added to your cart'); navigate('/hospital/cart'); }
     catch (e) { setProblem(e.message); } finally { setBusy(false); }
   }
   async function negotiate(e) {
-    e.preventDefault(); setOfferError({}); setBusy(true);
+    e.preventDefault();
+    if (qtyInvalid) { setOfferError({ form: `Quantity must be a whole number between ${minQty} and 100,000.` }); return; }
+    setOfferError({}); setBusy(true);
     try {
       const r = await api('/negotiations', { method: 'POST', body: { product_id: p.id, quantity: q, offer_amount: offer.amount, note: offer.note } });
       toast('Offer sent to the supplier'); navigate(`/hospital/negotiations/${r.id}`);
@@ -74,14 +83,15 @@ export default function ProductPage() {
             <>
               <div className="qty">
                 <label htmlFor="qty" className="field__label">Quantity</label>
-                <input id="qty" className="input" type="number" min={minQty} value={qty} onChange={(e) => setQty(e.target.value)} />
+                <input aria-invalid={quantityTouched && qtyInvalid} aria-describedby="quantity-error" onBlur={() => setQuantityTouched(true)} id="qty" className="input" type="number" min={minQty} max={100000} value={qty} onChange={(e) => setQty(e.target.value)} />
                 {minQty > 1 && <span className="muted small">Minimum {minQty}</span>}
               </div>
-              <p className="num">Subtotal {inr(q * p.unit_price)} <span className="muted small">before GST</span></p>
+              <span id="quantity-error" role="status" className="field__error">{quantityTouched && qtyInvalid && `Enter a whole number from ${minQty} to 100000.`}</span>
+              <p className="num">Subtotal {qtyInvalid ? '—' : inr(q * p.unit_price)} <span className="muted small">before GST</span></p>
               <div className="row">
                 <button className="btn" onClick={addToCart} disabled={busy || out}>Add to cart</button>
-                {p.negotiable && <button className="btn btn--quiet" onClick={() => { setOffer({ amount: '', note: '' }); setOfferError({}); setOfferOpen(true); }} disabled={out}>Make an offer</button>}
-                <Link className="btn btn--quiet" to={`/hospital/rfqs/new?product=${p.id}&category=${p.category_id}&name=${encodeURIComponent(p.name)}&qty=${q}`}>Request a quote</Link>
+                {p.negotiable && <button className="btn btn--quiet" onClick={() => { if (qtyInvalid) { setProblem(`Quantity must be a whole number between ${minQty} and 100,000.`); return; } setProblem(''); setOffer({ amount: '', note: '' }); setOfferError({}); setOfferOpen(true); }} disabled={out}>Make an offer</button>}
+                <Link className="btn btn--quiet" to={`/hospital/rfqs/new?product=${p.id}&category=${p.category_id}&name=${encodeURIComponent(p.name)}&qty=${q}`} onClick={(e) => { if (qtyInvalid) { e.preventDefault(); setProblem(`Quantity must be a whole number between ${minQty} and 100,000.`); } }}>Request a quote</Link>
               </div>
               {p.negotiable && <p className="muted small">Items priced above {inr(p.negotiation_min_unit_price)} can be negotiated. The agreed price is held in your cart for a limited time.</p>}
             </>
@@ -98,11 +108,11 @@ export default function ProductPage() {
 
       <div style={{ gridColumn: '1 / -1' }} className="stack stack--lg">
         {p.description && <section><h2 style={{ fontSize: '1.3rem', marginBottom: '0.6rem' }}>About this product</h2><p style={{ whiteSpace: 'pre-line', maxWidth: '70ch' }}>{p.description}</p></section>}
-        {p.specifications && Object.keys(p.specifications).length > 0 && (
+        {Object.keys(specs).length > 0 && (
           <section>
             <h2 style={{ fontSize: '1.3rem', marginBottom: '0.6rem' }}>Specifications</h2>
             <div className="table-wrap"><table className="table spec-table"><tbody>
-              {Object.entries(p.specifications).map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}
+              {Object.entries(specs).map(([k, v]) => <tr key={k}><th scope="row">{k}</th><td>{v}</td></tr>)}
             </tbody></table></div>
           </section>
         )}
@@ -115,13 +125,13 @@ export default function ProductPage() {
       </div>
 
       <Dialog open={offerOpen} onClose={() => setOfferOpen(false)} title="Make an offer">
-        <form onSubmit={negotiate} className="stack">
+        <ValidatedForm onSubmit={negotiate} className="stack">
           <Alert>{offerError.form}</Alert>
           <p className="muted">Listed price {inr(p.unit_price)} per unit for {q} {q === 1 ? 'unit' : 'units'}. The quantity stays fixed during the negotiation.</p>
-          <TextField label="Your price per unit (before GST)" inputMode="decimal" value={offer.amount} onChange={(e) => setOffer({ ...offer, amount: e.target.value })} error={offerError.amount} autoFocus />
-          <AreaField label="Note to the supplier" optional value={offer.note} onChange={(e) => setOffer({ ...offer, note: e.target.value })} />
+          <TextField rule="initial" field="offer_amount" data-listed={p.unit_price} label="Your price per unit (before GST)" inputMode="decimal" value={offer.amount} onChange={(e) => setOffer({ ...offer, amount: e.target.value })} error={offerError.amount} autoFocus />
+          <AreaField rule="note" field="note" label="Note to the supplier" optional value={offer.note} onChange={(e) => setOffer({ ...offer, note: e.target.value })} />
           <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setOfferOpen(false)}>Cancel</button><button className="btn" disabled={busy}>Send offer</button></div>
-        </form>
+        </ValidatedForm>
       </Dialog>
     </div>
   );

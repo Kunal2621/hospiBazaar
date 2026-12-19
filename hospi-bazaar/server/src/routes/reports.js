@@ -100,10 +100,19 @@ router.get('/summary', asyncHandler(async (req, res) => {
   let money = null;
   if (scope.party !== 'hospital') {
     const [p] = await q(
-      `SELECT SUM(IF(sp.status <> 'reversed', sp.gross_amount, 0)) AS gross, SUM(IF(sp.status <> 'reversed', sp.platform_fee, 0)) AS fee,
-              SUM(IF(sp.status IN ('held','eligible'), sp.net_amount, 0)) AS to_be_paid, SUM(IF(sp.status = 'released', sp.net_amount, 0)) AS paid_out
+      `SELECT SUM(IF(sp.status <> 'reversed', sp.gross_amount, 0)) AS gross,
+              SUM(IF(o.status = 'completed' AND sp.status IN ('eligible','released'), sp.platform_fee, 0)) AS fee,
+              SUM(IF(o.status <> 'cancelled' AND sp.status = 'held', sp.platform_fee, 0)) AS pending_fee,
+              SUM(IF(sp.status IN ('held','eligible'), sp.net_amount, 0)) AS to_be_paid,
+              SUM(IF(sp.status = 'released', sp.net_amount, 0)) AS paid_out
          FROM supplier_payouts sp JOIN orders o ON o.id = sp.order_id WHERE ${W.sql}`);
-    money = { gross: num(p.gross), platform_fee: num(p.fee), to_be_paid: num(p.to_be_paid), paid_out: num(p.paid_out) };
+    money = {
+      gross: num(p.gross),
+      platform_fee: num(p.fee),
+      platform_fee_pending: num(p.pending_fee),
+      to_be_paid: num(p.to_be_paid),
+      paid_out: num(p.paid_out),
+    };
   }
 
   res.json({ party: scope.party, range, totals, months: series, statuses, parties, products, money });
@@ -119,8 +128,9 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
 
   const [orders] = await pool.query(
     `SELECT o.id, o.order_number, o.po_number, DATE_FORMAT(o.created_at, '%Y-%m-%d') AS placed_on, o.status, o.source, o.created_via,
-            h.hospital_name, s.company_name, o.subtotal, o.gst_total, o.freight_charge, o.installation_charge, o.total_amount,
-            (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.order_id = o.id AND p.status = 'captured') AS paid,
+            h.hospital_name, s.company_name, o.subtotal, o.gst_total, o.freight_charge, o.installation_charge, o.service_charge, o.total_amount,
+            (SELECT COALESCE(SUM(p.amount - (SELECT COALESCE(SUM(r.amount),0) FROM refunds r WHERE r.payment_id=p.id AND r.status='processed')), 0)
+             FROM payments p WHERE p.order_id = o.id AND p.status IN ('captured','partially_refunded')) AS paid,
             o.delivery_city, o.delivery_state, sp.platform_fee, sp.net_amount, sp.status AS payout_status
        FROM orders o
        JOIN hospitals h ON h.id = o.hospital_id
@@ -157,6 +167,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
     { header: 'Source', key: 'source', width: 10 }, { header: 'Arranged', key: 'created_via', width: 18 },
     { header: 'Subtotal', key: 'subtotal', width: 14, style: { numFmt: money } }, { header: 'GST', key: 'gst_total', width: 13, style: { numFmt: money } },
     { header: 'Freight', key: 'freight_charge', width: 12, style: { numFmt: money } }, { header: 'Installation', key: 'installation_charge', width: 13, style: { numFmt: money } },
+    { header: 'Service', key: 'service_charge', width: 12, style: { numFmt: money } },
     { header: 'Total', key: 'total_amount', width: 15, style: { numFmt: money } }, { header: 'Paid', key: 'paid', width: 15, style: { numFmt: money } },
     { header: 'Delivery city', key: 'delivery_city', width: 16 }, { header: 'Delivery state', key: 'delivery_state', width: 18 },
   );
@@ -179,7 +190,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   if (orders.length) {
     const totalRow = ws.addRow({});
     totalRow.getCell(1).value = 'Total (all rows)';
-    for (const key of ['subtotal', 'gst_total', 'freight_charge', 'installation_charge', 'total_amount', 'paid']) {
+    for (const key of ['subtotal', 'gst_total', 'freight_charge', 'installation_charge', 'service_charge', 'total_amount', 'paid']) {
       const L = colLetter(key);
       totalRow.getCell(key).value = { formula: `SUM(${L}2:${L}${last})`, result: orders.reduce((a, o) => a + num(o[key]), 0) };
     }
@@ -219,6 +230,16 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
     ['GST in that value', { formula: `SUMIFS(Orders!${gst}2:${gst}${last},Orders!${status}2:${status}${last},"<>Cancelled")`, result: sum(live, 'gst_total') }, money],
     ['Completed orders value', { formula: `SUMIFS(Orders!${total}2:${total}${last},Orders!${status}2:${status}${last},"Completed")`, result: sum(orders.filter((o) => o.status === 'completed'), 'total_amount') }, money],
   ];
+  if (party !== 'hospital' && orders.length) {
+    const feeCol = colLetter('platform_fee');
+    const payoutCol = colLetter('payout_status');
+    const earned = orders.filter((o) => o.status === 'completed' && ['eligible', 'released'].includes(o.payout_status));
+    const pending = orders.filter((o) => o.status !== 'cancelled' && o.payout_status === 'held');
+    lines.push(
+      ['Platform fee earned (completed)', { formula: `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"Completed",Orders!${payoutCol}2:${payoutCol}${last},"Eligible")+SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"Completed",Orders!${payoutCol}2:${payoutCol}${last},"Released")`, result: sum(earned, 'platform_fee') }, money],
+      ['Platform fee pending (held)', { formula: `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"<>Cancelled",Orders!${payoutCol}2:${payoutCol}${last},"Held")`, result: sum(pending, 'platform_fee') }, money]
+    );
+  }
   for (const [k, v, fmt] of lines) { const r = wsum.addRow([k, v]); r.getCell(2).numFmt = fmt; r.getCell(2).alignment = { horizontal: 'right' }; }
   wsum.addRow([]);
   wsum.addRow(['Amounts are in Indian rupees. Order status and totals are as of the time of download.']).font = { italic: true, color: { argb: 'FF5C6D68' } };
@@ -228,6 +249,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'Content-Disposition': `attachment; filename="hospi-bazaar-orders-${range.from}-to-${range.to}.xlsx"`,
+    'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, no-store',
   });
   res.send(Buffer.from(buf));

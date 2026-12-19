@@ -1,3 +1,4 @@
+import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useState } from 'react';
 import { api, ApiError } from '../api.js';
 import { useAuth } from '../auth.jsx';
@@ -42,17 +43,17 @@ function ProfileForm() {
   }
 
   return (
-    <form onSubmit={submit} className="stack" noValidate>
+    <ValidatedForm serverErrors={errors} onSubmit={submit} className="stack" noValidate>
       <h2 style={{ fontSize: '1.2rem' }}>Your details</h2>
       <Alert>{error}</Alert>
       <Facts rows={[['Email', `${user.email}${user.emailVerified ? '' : ' (not confirmed)'}`], ['Role', roleText(user)]]} />
       <div className="form-grid">
-        <TextField label="Full name" autoComplete="name" error={errors.full_name} {...bind('full_name')} />
-        <TextField label="Mobile" inputMode="numeric" autoComplete="tel" error={errors.mobile} {...bind('mobile')} />
+        <TextField rule="full_name" field="full_name" label="Full name" autoComplete="name" error={errors.full_name} {...bind('full_name')} />
+        <TextField rule="mobile" field="mobile" label="Mobile" inputMode="numeric" autoComplete="tel" error={errors.mobile} {...bind('mobile')} />
       </div>
       <p className="muted small">To change your email address, contact support.</p>
       <div><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save details'}</button></div>
-    </form>
+    </ValidatedForm>
   );
 }
 
@@ -79,15 +80,15 @@ function PasswordForm() {
   }
 
   return (
-    <form onSubmit={submit} className="stack" noValidate>
+    <ValidatedForm serverErrors={errors} onSubmit={submit} className="stack" noValidate>
       <h2 style={{ fontSize: '1.2rem' }}>Change password</h2>
       <Alert>{error}</Alert>
-      <TextField label="Current password" type="password" autoComplete="current-password" error={errors.current_password} {...bind('current_password')} />
+      <TextField rule="current_password" field="current_password" label="Current password" type="password" autoComplete="current-password" error={errors.current_password} {...bind('current_password')} />
       <div className="form-grid">
-        <TextField label="New password" type="password" autoComplete="new-password" hint="At least 8 characters, with a letter and a number" error={errors.new_password} {...bind('new_password')} />
-        <TextField label="Repeat new password" type="password" autoComplete="new-password" error={errors.confirm} {...bind('confirm')} />
+        <TextField rule="new_password" field="new_password" label="New password" type="password" autoComplete="new-password" hint="At least 8 characters, with a letter and a number" error={errors.new_password} {...bind('new_password')} />
+        <TextField rule="confirm" field="confirm" label="Repeat new password" type="password" autoComplete="new-password" error={errors.confirm} {...bind('confirm')} />
       </div>
       <div><button className="btn" disabled={busy}>{busy ? 'Changing…' : 'Change password'}</button></div>
-    </form>
+    </ValidatedForm>
   );
 }

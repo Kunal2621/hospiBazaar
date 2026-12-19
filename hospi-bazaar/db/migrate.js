@@ -13,12 +13,14 @@ try { require('dotenv').config({ path: path.join(__dirname, '..', '.env') }); } 
 
 const MIGRATIONS_DIR = path.join(__dirname, 'migrations');
 
+const dbSsl = process.env.DB_SSL === 'true' || process.env.DB_SSL === '1';
 const cfg = {
   host: process.env.DB_HOST || '127.0.0.1',
   port: Number(process.env.DB_PORT || 3306),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASSWORD || '',
   database: process.env.DB_NAME || 'hospi_bazaar',
+  ...(dbSsl ? { ssl: { rejectUnauthorized: true } } : {}),
 };
 
 async function main() {
@@ -27,6 +29,7 @@ async function main() {
   // Connect without a database first so we can create it.
   const admin = await mysql.createConnection({
     host: cfg.host, port: cfg.port, user: cfg.user, password: cfg.password,
+    ...(dbSsl ? { ssl: { rejectUnauthorized: true } } : {}),
   });
 
   if (args.has('--fresh')) {

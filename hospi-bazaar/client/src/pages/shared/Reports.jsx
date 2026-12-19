@@ -1,3 +1,5 @@
+import { validate } from '../../validation.js';
+import { ReadError } from '../../components/errors/ReadError.jsx';
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { downloadFile } from '../../api.js';
@@ -35,7 +37,9 @@ export default function Reports() {
   const [preset, setPreset] = useState('12m');
   const [range, setRange] = useState({ from: list[3].from, to: list[3].to });
   const [busy, setBusy] = useState(false);
-  const { data, error } = useLoad(`/reports/summary?from=${range.from}&to=${range.to}`);
+  const invalid = validate('from', range.from) || validate('to', range.to) ||
+    (range.from > range.to ? 'Choose an end date on or after the start date.' : '');
+  const { data, error, failure, reload } = useLoad(invalid ? null : `/reports/summary?from=${range.from}&to=${range.to}`);
 
   const pick = (p) => { setPreset(p.key); setRange({ from: p.from, to: p.to }); };
   const custom = (k) => (e) => { setPreset('custom'); setRange((r) => ({ ...r, [k]: e.target.value })); };
@@ -52,19 +56,19 @@ export default function Reports() {
   return (
     <>
       <PageHead title="Reports" sub={intro}>
-        <button className="btn btn--small" onClick={download} disabled={busy || !data}><Download size={16} aria-hidden /> {busy ? 'Preparing…' : 'Download Excel'}</button>
+        <button className="btn btn--small" onClick={download} disabled={busy || !data || !!invalid}><Download size={16} aria-hidden /> {busy ? 'Preparing…' : 'Download Excel'}</button>
       </PageHead>
 
       <div className="toolbar" style={{ marginBottom: '1.25rem' }}>
         <div className="segmented" role="group" aria-label="Period">
           {list.map((p) => <button key={p.key} className="segmented__item" aria-pressed={preset === p.key} onClick={() => pick(p)}>{p.text}</button>)}
         </div>
-        <TextField label="From" type="date" value={range.from} max={range.to} onChange={custom('from')} />
-        <TextField label="To" type="date" value={range.to} min={range.from} onChange={custom('to')} />
+        <TextField rule="from" field="from" error={!range.from ? invalid : undefined} label="From" type="date" value={range.from} max={range.to} onChange={custom('from')} />
+        <TextField rule="to" field="to" error={range.from ? invalid : undefined} label="To" type="date" value={range.to} min={range.from} onChange={custom('to')} />
       </div>
 
-      <Alert>{error}</Alert>
-      {!data && !error && <Loading />}
+      <ReadError compact failure={failure} reload={reload} />
+      {!invalid && !data && !error && <Loading />}
       {data && t.orders === 0 && <Empty title="No orders in this period">Pick a longer period to see more.</Empty>}
       {data && t.orders > 0 && (
         <div className="stack stack--lg">
@@ -76,6 +80,7 @@ export default function Reports() {
             {data.money && <Stat value={inr(data.money.to_be_paid)} label="Supplier payouts pending" />}
             {data.money && <Stat value={inr(data.money.paid_out)} label="Supplier payouts released" />}
             {data.party === 'admin' && data.money && <Stat value={inr(data.money.platform_fee)} label="Platform fee earned" />}
+            {data.party === 'admin' && data.money && <Stat value={inr(data.money.platform_fee_pending)} label="Platform fee pending" />}
           </div>
 
           <section className="panel" aria-label="Order value by month">
@@ -95,7 +100,7 @@ export default function Reports() {
             <section className="panel">
               <h2 style={{ fontSize: '1.1rem' }}>Orders by status</h2>
               <div className="table-wrap"><table className="table">
-                <thead><tr><th>Status</th><th className="is-num">Orders</th><th className="is-num">Value</th></tr></thead>
+                <thead><tr><th scope="col">Status</th><th scope="col" className="is-num">Orders</th><th scope="col" className="is-num">Value</th></tr></thead>
                 <tbody>{data.statuses.map((s) => <tr key={s.status}><td><StateBadge status={s.status} /></td><td className="is-num">{s.orders}</td><td className="is-num">{inr(s.value)}</td></tr>)}</tbody>
               </table></div>
             </section>
@@ -103,7 +108,7 @@ export default function Reports() {
               <section key={p.title} className="panel">
                 <h2 style={{ fontSize: '1.1rem' }}>{p.title}</h2>
                 <div className="table-wrap"><table className="table">
-                  <thead><tr><th>Name</th><th className="is-num">Orders</th><th className="is-num">Value</th></tr></thead>
+                  <thead><tr><th scope="col">Name</th><th scope="col" className="is-num">Orders</th><th scope="col" className="is-num">Value</th></tr></thead>
                   <tbody>{p.rows.map((r) => <tr key={r.name}><td>{r.name}</td><td className="is-num">{r.orders}</td><td className="is-num">{inr(r.value)}</td></tr>)}</tbody>
                 </table></div>
               </section>
@@ -111,7 +116,7 @@ export default function Reports() {
             <section className="panel">
               <h2 style={{ fontSize: '1.1rem' }}>Top items</h2>
               <div className="table-wrap"><table className="table">
-                <thead><tr><th>Item</th><th className="is-num">Units</th><th className="is-num">Value before GST</th></tr></thead>
+                <thead><tr><th scope="col">Item</th><th scope="col" className="is-num">Units</th><th scope="col" className="is-num">Value before GST</th></tr></thead>
                 <tbody>{data.products.map((r) => <tr key={r.name}><td>{r.name}</td><td className="is-num">{r.quantity}</td><td className="is-num">{inr(r.value)}</td></tr>)}</tbody>
               </table></div>
             </section>

@@ -1,3 +1,5 @@
+import { registrationErrors } from '../validation.js';
+import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api.js';
@@ -16,11 +18,6 @@ const STEP_FIELDS = {
   contact: ['contact_person_name', 'contact_person_designation', 'contact_person_mobile', 'contact_person_email'],
   account: ['full_name', 'user_email', 'user_mobile', 'password', 'terms_accepted'],
 };
-const REQUIRED = {
-  hospital: ['hospital_name', 'registration_number', 'gstin', 'pan', 'phone', 'email', 'registered_address', 'city', 'state', 'pincode'],
-  contact: ['contact_person_name', 'contact_person_designation', 'contact_person_mobile', 'contact_person_email'],
-  account: ['full_name', 'user_email', 'user_mobile', 'password'],
-};
 const stepOf = (field) => Object.keys(STEP_FIELDS).find((s) => STEP_FIELDS[s].includes(field));
 
 const INITIAL = {
@@ -35,7 +32,7 @@ const SERVER_KEY = { 'user.full_name': 'full_name', 'user.email': 'user_email', 
 export default function RegisterHospital() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
-  const { values, bind } = useFields(INITIAL);
+  const { values, bind: originalBind } = useFields(INITIAL);
   const [step, setStep] = useState('hospital');
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
@@ -44,27 +41,60 @@ export default function RegisterHospital() {
 
   useEffect(() => { api('/terms/buyer').then((d) => setTerms(d.terms)).catch(() => {}); }, []);
 
-  const errorSteps = useMemo(() => new Set(Object.keys(errors).map(stepOf).filter(Boolean)), [errors]);
+  const errorSteps = useMemo(() => new Set(Object.keys(errors).filter(k => errors[k]).map(stepOf).filter(Boolean)), [errors]);
   const idx = STEPS.findIndex((s) => s.id === step);
   const err = (name) => errors[name];
 
-  function checkStep(id) {
-    const missing = {};
-    for (const f of REQUIRED[id]) if (!String(values[f]).trim()) missing[f] = 'Required';
-    setErrors((e) => {
-      const next = { ...e };
-      for (const f of STEP_FIELDS[id]) delete next[f];
-      return { ...next, ...missing };
-    });
-    if (Object.keys(missing).length) focusFirstError();
-    return Object.keys(missing).length === 0;
+  function bind(name) {
+    const field = originalBind(name);
+    return {
+      ...field,
+      onBlur: () => {
+        const problem = registrationErrors(values, [name])[name];
+        setErrors(old => ({ ...old, [name]: problem }));
+      },
+      onChange: event => {
+        field.onChange(event);
+        const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+        const next = { ...values, [name]: value };
+        setErrors(old => {
+          const updated = { ...old };
+          if (old[name]) updated[name] = registrationErrors(next, [name])[name];
+          if (name === 'supplier_type' || name === 'has_own_factory') {
+            delete updated.factory_address;
+            delete updated.trademark_number;
+            delete updated.documents;
+          }
+          return updated;
+        });
+      },
+    };
   }
-  const next = () => { if (checkStep(step)) setStep(STEPS[idx + 1].id); };
+
+  function checkStep(id) {
+    const missing = registrationErrors(values, STEP_FIELDS[id]);
+    setErrors(old => {
+      const updated = { ...old };
+      for (const key of STEP_FIELDS[id]) delete updated[key];
+      return { ...updated, ...missing };
+    });
+    if (!Object.keys(missing).length) return true;
+    setStep(id);
+    setFormError('Check the highlighted fields before continuing.');
+    focusFirstError();
+    return false;
+  }
+  const next = () => {
+    if (checkStep(step)) {
+      setFormError('');
+      setStep(STEPS[idx + 1].id);
+    }
+  };
 
   async function submit(e) {
     e.preventDefault();
-    if (!checkStep('account')) return;
-    if (!values.terms_accepted) { setErrors((x) => ({ ...x, terms_accepted: 'Accept the Terms & Conditions to continue' })); focusFirstError(); return; }
+    if (step !== 'account') return next();
+    for (const { id } of STEPS) if (!checkStep(id)) return;
     setBusy(true); setFormError('');
     const v = values;
     const body = {
@@ -98,11 +128,11 @@ export default function RegisterHospital() {
   const t = (label, name, extra = {}) => <TextField label={label} error={err(name)} {...bind(name)} {...extra} />;
 
   return (
-    <form onSubmit={submit} noValidate>
+    <ValidatedForm onSubmit={submit} noValidate>
       <Wizard
         title="Register your hospital"
         intro="You can browse, request quotes and negotiate straight away. We verify your hospital before your first order."
-        steps={STEPS} current={step} onGo={setStep} errorSteps={errorSteps}
+        steps={STEPS} current={step} onGo={id => { if (STEPS.findIndex(s => s.id === id) < idx || checkStep(step)) setStep(id); }} errorSteps={errorSteps}
       >
         <div style={{ display: 'grid', gap: '1rem' }}>
           <Alert>{formError}</Alert>
@@ -119,8 +149,8 @@ export default function RegisterHospital() {
                   <option value="nursing_home">Nursing home</option>
                 </SelectField>
                 {t('Registration number', 'registration_number', { hint: 'Clinical establishment or hospital licence number' })}
-                {t('GSTIN', 'gstin', { maxLength: 15, placeholder: '23ABCDE1234F1Z5' })}
-                {t('PAN', 'pan', { maxLength: 10, placeholder: 'ABCDE1234F' })}
+                {t('GSTIN', 'gstin', { placeholder: '23ABCDE1234F1Z5' })}
+                {t('PAN', 'pan', { placeholder: 'ABCDE1234F' })}
                 {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}
                 {t('Hospital email', 'email', { type: 'email' })}
                 {t('Website', 'website', { optional: true, placeholder: 'https://' })}
@@ -131,7 +161,7 @@ export default function RegisterHospital() {
               <div className="form-grid">
                 {t('City', 'city')}
                 {t('State', 'state')}
-                {t('Pincode', 'pincode', { maxLength: 6, inputMode: 'numeric' })}
+                {t('Pincode', 'pincode', { inputMode: 'numeric' })}
               </div>
             </StepPanel>
           )}
@@ -141,7 +171,7 @@ export default function RegisterHospital() {
               <div className="form-grid">
                 {t('Name', 'contact_person_name')}
                 {t('Designation', 'contact_person_designation')}
-                {t('Mobile', 'contact_person_mobile', { maxLength: 10, inputMode: 'numeric', hint: '10-digit Indian mobile number' })}
+                {t('Mobile', 'contact_person_mobile', { inputMode: 'numeric', hint: '10-digit Indian mobile number' })}
                 {t('Email', 'contact_person_email', { type: 'email' })}
               </div>
             </StepPanel>
@@ -152,7 +182,7 @@ export default function RegisterHospital() {
               <div className="form-grid">
                 {t('Your full name', 'full_name', { autoComplete: 'name' })}
                 {t('Your email', 'user_email', { type: 'email', autoComplete: 'email' })}
-                {t('Your mobile', 'user_mobile', { maxLength: 10, inputMode: 'numeric', autoComplete: 'tel-national' })}
+                {t('Your mobile', 'user_mobile', { inputMode: 'numeric', autoComplete: 'tel-national' })}
                 {t('Password', 'password', { type: 'password', autoComplete: 'new-password', hint: 'At least 8 characters with a letter and a number' })}
               </div>
               <CheckField error={err('terms_accepted')} {...bind('terms_accepted')} checked={values.terms_accepted}>
@@ -164,6 +194,6 @@ export default function RegisterHospital() {
           <p className="muted small">Already registered? <Link to="/login">Sign in</Link></p>
         </div>
       </Wizard>
-    </form>
+    </ValidatedForm>
   );
 }

@@ -28,6 +28,9 @@ async function store(req, res, { owner, visibility }) {
   const f = req.file;
   if (!f) throw new ApiError(400, 'Choose a file to upload');
   if (!storage.isAllowed(f.mimetype)) throw new ApiError(415, 'Upload a PDF, JPG, PNG or WebP file');
+  if (!storage.matchesMime(f.buffer, f.mimetype)) {
+    throw new ApiError(415, 'File content does not match the declared file type. Upload a valid PDF, JPG, PNG or WebP file.');
+  }
   const saved = await storage.save(f.buffer, f.mimetype, visibility);
   await pool.query(
     `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility) VALUES (?, ?, ?, ?, ?, ?)`,

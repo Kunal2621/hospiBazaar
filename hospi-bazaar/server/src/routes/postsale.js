@@ -5,8 +5,10 @@ const express = require('express');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
+const { parsePagination, pageMeta } = require('../utils/pagination');
 const { audit } = require('../utils/audit');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const { authenticate } = require('../middleware/auth');
 const { BUYER_ROLES, idParam } = require('../middleware/guards');
 
@@ -40,11 +42,13 @@ router.get('/notifications/unread-count', asyncHandler(async (req, res) => {
 
 router.post('/notifications/read-all', asyncHandler(async (req, res) => {
   await pool.query(`UPDATE notifications SET status = 'read', read_at = NOW() WHERE user_id = ? AND channel = 'in_app' AND status <> 'read'`, [req.user.id]);
+  realtime.notifyUnreadChanged(req.user.id);
   res.json({ ok: true });
 }));
 
 router.post('/notifications/:id/read', asyncHandler(async (req, res) => {
   await pool.query(`UPDATE notifications SET status = 'read', read_at = NOW() WHERE id = ? AND user_id = ? AND channel = 'in_app'`, [idParam(req), req.user.id]);
+  realtime.notifyUnreadChanged(req.user.id);
   res.json({ ok: true });
 }));
 
@@ -52,32 +56,45 @@ router.post('/notifications/:id/read', asyncHandler(async (req, res) => {
 
 router.get('/warranties', asyncHandler(async (req, res) => {
   const sd = side(req.user);
+  const paginate = req.query.page !== undefined || req.query.limit !== undefined;
+  const from = `FROM warranties w JOIN order_items oi ON oi.id = w.order_item_id JOIN orders o ON o.id = oi.order_id
+       JOIN hospitals h ON h.id = w.hospital_id JOIN suppliers s ON s.id = w.supplier_id`;
+  const where = sd.col ? `WHERE w.${sd.col} = ?` : '';
+  const params = sd.col ? [sd.val] : [];
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} ${where}`, params);
+  const { page, limit, offset } = paginate ? parsePagination(req.query) : { page: 1, limit: 500, offset: 0 };
   const [rows] = await pool.query(
     `SELECT w.id, w.model_number, w.serial_number, w.purchase_date, w.installation_date, w.warranty_months, w.expires_on,
             oi.item_name, o.id AS order_id, o.order_number, h.hospital_name, s.company_name,
             (w.expires_on IS NOT NULL AND w.expires_on < CURDATE()) AS expired,
             (SELECT COUNT(*) FROM service_requests sr WHERE sr.warranty_id = w.id AND sr.status NOT IN ('resolved','closed')) AS open_tickets
-       FROM warranties w JOIN order_items oi ON oi.id = w.order_item_id JOIN orders o ON o.id = oi.order_id
-       JOIN hospitals h ON h.id = w.hospital_id JOIN suppliers s ON s.id = w.supplier_id
-      ${sd.col ? `WHERE w.${sd.col} = ?` : ''} ORDER BY w.expires_on IS NULL, w.expires_on LIMIT 500`, sd.col ? [sd.val] : []);
-  res.json({ warranties: rows.map((r) => ({ ...r, expired: Boolean(r.expired) })) });
+       ${from}
+      ${where} ORDER BY w.expires_on IS NULL, w.expires_on, w.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+  res.json({
+    warranties: rows.map((r) => ({ ...r, expired: Boolean(r.expired) })),
+    ...pageMeta(total, page, limit),
+    ...(!paginate ? { truncated: Number(total) > limit } : {}),
+  });
 }));
 
 // The hospital records the serial number and the installation date. Warranty expiry follows the installation date.
 router.patch('/warranties/:id', asyncHandler(async (req, res) => {
   const sd = side(req.user);
-  if (sd.name === 'admin') throw new ApiError(403, 'Not allowed');
+  if (sd.name !== 'hospital') throw new ApiError(403, 'Only the hospital can update warranty details');
   const d = z.object({
     serial_number: optionalStr(100),
     installation_date: z.preprocess((v) => (v === '' ? undefined : v), z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date').optional()),
   }).parse(req.body);
-  const [[w]] = await pool.query(`SELECT id FROM warranties WHERE id = ? AND ${sd.col} = ?`, [idParam(req), sd.val]);
+  const [[w]] = await pool.query(`SELECT id, hospital_id, supplier_id FROM warranties WHERE id = ? AND ${sd.col} = ?`, [idParam(req), sd.val]);
   if (!w) throw new ApiError(404, 'Warranty not found');
   await pool.query(
     `UPDATE warranties SET serial_number = COALESCE(?, serial_number),
        installation_date = COALESCE(?, installation_date),
        expires_on = IF(? IS NULL, expires_on, DATE_ADD(?, INTERVAL warranty_months MONTH)) WHERE id = ?`,
     [d.serial_number ?? null, d.installation_date ?? null, d.installation_date ?? null, d.installation_date ?? null, w.id]);
+  realtime.serviceChanged({ hospitalId: w.hospital_id, supplierId: w.supplier_id });
   res.json({ ok: true });
 }));
 
@@ -87,17 +104,23 @@ const SR_STATUSES = ['acknowledged', 'in_progress', 'resolved'];
 
 router.get('/service-requests', asyncHandler(async (req, res) => {
   const sd = side(req.user);
+  const { page, limit, offset } = parsePagination(req.query);
   const status = req.query.status ? String(req.query.status) : null;
   const where = []; const params = [];
   if (sd.col) { where.push(`sr.${sd.col} = ?`); params.push(sd.val); }
   if (status) { where.push('sr.status = ?'); params.push(status); }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const from = `FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id JOIN suppliers s ON s.id = sr.supplier_id
+       LEFT JOIN warranties w ON w.id = sr.warranty_id LEFT JOIN order_items oi ON oi.id = w.order_item_id`;
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} ${clause}`, params);
   const [rows] = await pool.query(
     `SELECT sr.id, sr.ticket_number, sr.issue_summary, sr.priority, sr.status, sr.created_at, sr.updated_at,
             h.hospital_name, s.company_name, oi.item_name
-       FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id JOIN suppliers s ON s.id = sr.supplier_id
-       LEFT JOIN warranties w ON w.id = sr.warranty_id LEFT JOIN order_items oi ON oi.id = w.order_item_id
-      ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY sr.id DESC LIMIT 300`, params);
-  res.json({ requests: rows });
+       ${from}
+      ${clause} ORDER BY sr.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
+  );
+  res.json({ requests: rows, ...pageMeta(total, page, limit) });
 }));
 
 router.post('/service-requests', asyncHandler(async (req, res) => {
@@ -118,18 +141,20 @@ router.post('/service-requests', asyncHandler(async (req, res) => {
     await conn.query('UPDATE service_requests SET ticket_number = ? WHERE id = ?', [ticket, r.insertId]);
     await notify.toSupplier(conn, w.supplier_id, { event: 'service_request', title: `Service request ${ticket}`, body: d.issue_summary, entityType: 'service_request', entityId: r.insertId });
     await audit(conn, { actorId: req.user.id, action: 'service_request.created', entityType: 'service_request', entityId: r.insertId, ip: req.ip });
-    return { id: r.insertId, ticket_number: ticket, expired: w.expires_on && new Date(w.expires_on) < new Date() };
+    return { id: r.insertId, ticket_number: ticket, expired: w.expires_on && new Date(w.expires_on) < new Date(), hospitalId: w.hospital_id, supplierId: w.supplier_id };
   });
-  res.status(201).json(out);
+  realtime.serviceChanged({ hospitalId: out.hospitalId, supplierId: out.supplierId });
+  const { hospitalId: _hid, supplierId: _sid, ...response } = out;
+  res.status(201).json(response);
 }));
 
-async function loadRequest(req) {
+async function loadRequest(req, conn = pool, { lock = false } = {}) {
   const sd = side(req.user);
-  const [[sr]] = await pool.query(
+  const [[sr]] = await conn.query(
     `SELECT sr.*, h.hospital_name, s.company_name, oi.item_name, w.serial_number, w.expires_on
        FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id JOIN suppliers s ON s.id = sr.supplier_id
        LEFT JOIN warranties w ON w.id = sr.warranty_id LEFT JOIN order_items oi ON oi.id = w.order_item_id
-      WHERE sr.id = ? ${sd.col ? `AND sr.${sd.col} = ?` : ''}`, sd.col ? [idParam(req), sd.val] : [idParam(req)]);
+      WHERE sr.id = ? ${sd.col ? `AND sr.${sd.col} = ?` : ''}${lock ? ' FOR UPDATE' : ''}`, sd.col ? [idParam(req), sd.val] : [idParam(req)]);
   if (!sr) throw new ApiError(404, 'Service request not found');
   return { sr, sd };
 }
@@ -144,8 +169,8 @@ router.get('/service-requests/:id', asyncHandler(async (req, res) => {
 
 router.post('/service-requests/:id/updates', asyncHandler(async (req, res) => {
   const d = z.object({ message: z.string().trim().min(2, 'Write a message').max(2000), status: z.enum(SR_STATUSES).optional() }).parse(req.body);
-  await withTransaction(async (conn) => {
-    const { sr, sd } = await loadRequest(req);
+  const parties = await withTransaction(async (conn) => {
+    const { sr, sd } = await loadRequest(req, conn, { lock: true });
     if (sr.status === 'closed') throw new ApiError(409, 'This request is closed');
     if (sd.name === 'admin') throw new ApiError(403, 'Not allowed');
     if (d.status && sd.name !== 'supplier') throw new ApiError(403, 'Only the supplier changes the status');
@@ -158,20 +183,24 @@ router.post('/service-requests/:id/updates', asyncHandler(async (req, res) => {
     const payload = { event: 'service_update', title: `${sr.ticket_number}: ${d.status ? d.status.replace('_', ' ') : 'new message'}`, body: d.message.slice(0, 200), entityType: 'service_request', entityId: sr.id };
     if (sd.name === 'supplier') await notify.toHospital(conn, sr.hospital_id, payload);
     else await notify.toSupplier(conn, sr.supplier_id, payload);
+    return { hospitalId: sr.hospital_id, supplierId: sr.supplier_id };
   });
+  realtime.serviceChanged(parties);
   res.status(201).json({ ok: true });
 }));
 
 router.post('/service-requests/:id/close', asyncHandler(async (req, res) => {
-  const { sr, sd } = await loadRequest(req);
-  if (sd.name !== 'hospital') throw new ApiError(403, 'Only the hospital closes a request');
-  if (!BUYER_ROLES.includes(req.user.hospitalRole) && req.user.id !== sr.raised_by && req.user.hospitalRole !== 'biomedical_engineer') throw new ApiError(403, 'Your role cannot do this');
-  if (sr.status === 'closed') throw new ApiError(409, 'Already closed');
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
+    const { sr, sd } = await loadRequest(req, conn, { lock: true });
+    if (sd.name !== 'hospital') throw new ApiError(403, 'Only the hospital closes a request');
+    if (!BUYER_ROLES.includes(req.user.hospitalRole) && req.user.id !== sr.raised_by && req.user.hospitalRole !== 'biomedical_engineer') throw new ApiError(403, 'Your role cannot do this');
+    if (sr.status === 'closed') throw new ApiError(409, 'Already closed');
     await conn.query(`UPDATE service_requests SET status = 'closed' WHERE id = ?`, [sr.id]);
     await conn.query(`INSERT INTO service_request_updates (service_request_id, user_id, message, new_status) VALUES (?, ?, 'Closed by the hospital', 'closed')`, [sr.id, req.user.id]);
     await notify.toSupplier(conn, sr.supplier_id, { event: 'service_update', title: `${sr.ticket_number} was closed`, entityType: 'service_request', entityId: sr.id });
+    return { hospitalId: sr.hospital_id, supplierId: sr.supplier_id };
   });
+  realtime.serviceChanged(parties);
   res.json({ status: 'closed' });
 }));
 
@@ -183,11 +212,18 @@ router.get('/summary', asyncHandler(async (req, res) => {
   if (isHospital(u)) {
     const h = u.hospitalId;
     const [rfqs, quotes, nego, orders, toConfirm, warrantySoon, tickets, cart] = await Promise.all([
-      n(`SELECT COUNT(*) AS n FROM rfqs WHERE hospital_id = ? AND status = 'open'`, [h]),
-      n(`SELECT COUNT(*) AS n FROM quotations q JOIN rfqs r ON r.id = q.rfq_id WHERE r.hospital_id = ? AND r.status = 'open' AND q.status = 'submitted'`, [h]),
+      n(`SELECT COUNT(*) AS n FROM rfqs WHERE hospital_id = ? AND status IN ('open','quotes_received')`, [h]),
+      n(`SELECT COUNT(*) AS n FROM quotations q JOIN rfqs r ON r.id = q.rfq_id
+          WHERE r.hospital_id = ? AND r.status IN ('open','quotes_received') AND q.status = 'submitted' AND q.valid_until >= CURDATE()`, [h]),
       n(`SELECT COUNT(*) AS n FROM negotiations WHERE buyer_id = ? AND status = 'open' AND (SELECT sender FROM negotiation_messages m WHERE m.negotiation_id = negotiations.negotiation_id AND m.offer_amount IS NOT NULL ORDER BY m.message_id DESC LIMIT 1) = 'supplier'`, [h]),
       n(`SELECT COUNT(*) AS n FROM orders WHERE hospital_id = ? AND status NOT IN ('completed','cancelled')`, [h]),
-      n(`SELECT COUNT(*) AS n FROM orders WHERE hospital_id = ? AND status IN ('payment_pending','delivered','installed')`, [h]),
+      n(`SELECT COUNT(*) AS n FROM orders o LEFT JOIN deliveries d ON d.order_id=o.id
+          WHERE o.hospital_id=? AND (
+            (? AND o.status='payment_pending' AND o.created_via <> 'manual_admin') OR
+            (? AND ((o.status='delivered' AND d.order_id IS NOT NULL AND d.buyer_confirmed_at IS NULL)
+               OR o.status='installed') AND NOT EXISTS
+              (SELECT 1 FROM order_disputes x WHERE x.order_id=o.id AND x.status='open')))`,
+        [h, BUYER_ROLES.includes(u.hospitalRole), [...BUYER_ROLES, 'biomedical_engineer'].includes(u.hospitalRole)]),
       n(`SELECT COUNT(*) AS n FROM warranties WHERE hospital_id = ? AND expires_on BETWEEN CURDATE() AND DATE_ADD(CURDATE(), INTERVAL 60 DAY)`, [h]),
       n(`SELECT COUNT(*) AS n FROM service_requests WHERE hospital_id = ? AND status NOT IN ('resolved','closed')`, [h]),
       n(`SELECT COUNT(*) AS n FROM cart_items ci JOIN carts c ON c.id = ci.cart_id WHERE c.hospital_id = ? AND c.user_id = ?`, [h, u.id]),
@@ -197,7 +233,9 @@ router.get('/summary', asyncHandler(async (req, res) => {
   if (isSupplier(u)) {
     const s = u.supplierId;
     const [rfqs, nego, toConfirm, toDispatch, tickets, products, payout] = await Promise.all([
-      n(`SELECT COUNT(*) AS n FROM rfq_recipients rr JOIN rfqs r ON r.id = rr.rfq_id WHERE rr.supplier_id = ? AND r.status = 'open' AND rr.status IN ('sent','viewed')`, [s]),
+      n(`SELECT COUNT(*) AS n FROM rfq_recipients rr JOIN rfqs r ON r.id = rr.rfq_id
+          WHERE rr.supplier_id = ? AND r.status IN ('open','quotes_received') AND rr.status IN ('sent','viewed')
+            AND (r.quotes_due_by IS NULL OR r.quotes_due_by >= NOW())`, [s]),
       n(`SELECT COUNT(*) AS n FROM negotiations WHERE supplier_id = ? AND status = 'open' AND (SELECT sender FROM negotiation_messages m WHERE m.negotiation_id = negotiations.negotiation_id AND m.offer_amount IS NOT NULL ORDER BY m.message_id DESC LIMIT 1) = 'buyer'`, [s]),
       n(`SELECT COUNT(*) AS n FROM orders WHERE supplier_id = ? AND status = 'pending_supplier_confirmation'`, [s]),
       n(`SELECT COUNT(*) AS n FROM orders WHERE supplier_id = ? AND status = 'paid'`, [s]),

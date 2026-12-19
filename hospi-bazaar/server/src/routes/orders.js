@@ -7,9 +7,12 @@ const express = require('express');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
+const { parsePagination, pageMeta } = require('../utils/pagination');
 const { audit } = require('../utils/audit');
 const settings = require('../services/settings');
+const { toPaise } = require('../services/money');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const { attachPrivate } = require('../services/fileAccess');
 const { invoiceForOrder, INVOICE_STATUSES } = require('../services/invoiceData');
 const orders = require('../services/orders');
@@ -72,21 +75,57 @@ function actionsFor(o, sc, req, delivery, dispute) {
   return a;
 }
 
+const ORDER_STATUSES = ['pending_supplier_confirmation', 'confirmed', 'payment_pending', 'paid', 'dispatched', 'delivered', 'installed', 'completed', 'cancelled'];
+const dateRe = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = (s) => dateRe.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+
 router.get('/', asyncHandler(async (req, res) => {
   const sc = scopeOf(req.user);
+  const { page, limit, offset } = parsePagination(req.query);
   const status = req.query.status ? String(req.query.status) : null;
+  if (status && !ORDER_STATUSES.includes(status)) throw new ApiError(400, 'Invalid status');
+  const q = String(req.query.q || '').trim().slice(0, 100);
+  const from = req.query.from ? String(req.query.from).trim() : '';
+  const to = req.query.to ? String(req.query.to).trim() : '';
   const where = []; const params = [];
   if (sc.col) { where.push(`${sc.col} = ?`); params.push(sc.val); }
   if (status) { where.push('o.status = ?'); params.push(status); }
+  if (sc.side === 'admin' && req.query.supplier_id !== undefined && req.query.supplier_id !== '') {
+    const sid = Number(req.query.supplier_id);
+    if (!Number.isInteger(sid) || sid <= 0) throw new ApiError(400, 'Invalid supplier id');
+    where.push('o.supplier_id = ?'); params.push(sid);
+  }
+  if (sc.side === 'admin' && req.query.hospital_id !== undefined && req.query.hospital_id !== '') {
+    const hid = Number(req.query.hospital_id);
+    if (!Number.isInteger(hid) || hid <= 0) throw new ApiError(400, 'Invalid hospital id');
+    where.push('o.hospital_id = ?'); params.push(hid);
+  }
+  if (from) {
+    if (!validDate(from)) throw new ApiError(400, 'Invalid start date');
+    where.push('o.created_at >= ?'); params.push(from);
+  }
+  if (to) {
+    if (!validDate(to)) throw new ApiError(400, 'Invalid end date');
+    where.push('o.created_at < DATE_ADD(?, INTERVAL 1 DAY)'); params.push(to);
+  }
+  if (from && to && from > to) throw new ApiError(400, 'The start date must be on or before the end date');
+  if (q) {
+    where.push('(o.order_number LIKE ? OR h.hospital_name LIKE ? OR s.company_name LIKE ?)');
+    const like = `%${q}%`;
+    params.push(like, like, like);
+  }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
+  const fromSql = 'FROM orders o JOIN hospitals h ON h.id = o.hospital_id JOIN suppliers s ON s.id = o.supplier_id';
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${fromSql} ${clause}`, params);
   const [rows] = await pool.query(
     `SELECT o.id, o.order_number, o.status, o.total_amount, o.source, o.created_via, o.created_at, o.delivery_city,
             h.hospital_name, s.company_name, (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS item_count,
             (SELECT item_name FROM order_items WHERE order_id = o.id ORDER BY id LIMIT 1) AS first_item
-       FROM orders o JOIN hospitals h ON h.id = o.hospital_id JOIN suppliers s ON s.id = o.supplier_id
-      ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY o.id DESC LIMIT 300`,
-    params
+       ${fromSql}
+      ${clause} ORDER BY o.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
   );
-  res.json({ orders: rows });
+  res.json({ orders: rows, ...pageMeta(total, page, limit) });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
@@ -98,17 +137,36 @@ router.get('/:id', asyncHandler(async (req, res) => {
     `SELECT from_status, to_status, note, changed_at FROM order_status_history WHERE order_id = ? ORDER BY id`, [o.id]);
   const [[delivery]] = await pool.query('SELECT * FROM deliveries WHERE order_id = ?', [o.id]);
   const [pays] = await pool.query(
-    `SELECT id, amount, method, status, captured_at, razorpay_payment_id, created_at FROM payments WHERE order_id = ? ORDER BY id`, [o.id]);
+    `SELECT p.id, p.amount, p.method, p.is_emi, p.status, p.captured_at, p.razorpay_payment_id, p.created_at,
+        (SELECT COALESCE(SUM(r.amount),0) FROM refunds r WHERE r.payment_id=p.id AND r.status='processed') AS refunded_amount
+       FROM payments p WHERE p.order_id = ? ORDER BY p.id`, [o.id]);
   const dispute = await pool.query('SELECT * FROM order_disputes WHERE order_id = ? ORDER BY id DESC LIMIT 1', [o.id]).then(([r]) => r[0] || null);
   let payout = null;
+  let refunds = [];
   if (sc.side !== 'hospital') [[payout]] = await pool.query('SELECT status, gross_amount, platform_fee_rate, platform_fee, net_amount, eligible_at, released_at, bank_reference FROM supplier_payouts WHERE order_id = ?', [o.id]);
+  if (sc.side === 'admin') {
+    [refunds] = await pool.query(
+      `SELECT r.id, r.payment_id, r.dispute_id, r.refund_channel, r.razorpay_refund_id, r.amount, r.status, r.gateway_status, r.failure_reason, r.created_at, r.processed_at
+         FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.order_id = ? ORDER BY r.id`,
+      [o.id]
+    );
+  }
+  const cap = await settings.num('online_order_cap', 500000);
+  const duePaise = toPaise(o.total_amount) - pays.filter((p) => ['captured', 'partially_refunded', 'refunded'].includes(p.status)).reduce((s, p) => s + toPaise(p.amount), 0);
   const openD = dispute && dispute.status === 'open' ? dispute : null;
   res.json({
     order: o, hospital: h, supplier: s, items, history, delivery: delivery || null, payments: pays, payout: payout || null, dispute,
+    ...(sc.side === 'admin' ? { refunds } : {}),
     actions: actionsFor(o, sc, req, delivery, openD),
     side: sc.side,
     dispute_note: await settings.get('dispute_window_note'),
-    manual_payment_note: o.created_via === 'manual_admin' ? 'Pay this order by bank transfer. Our team will record the payment.' : null,
+    manual_payment_note: o.created_via === 'manual_admin'
+      ? (o.status === 'pending_supplier_confirmation'
+        ? 'Waiting for the supplier to confirm this order. Once confirmed, pay by bank transfer and our team will record the payment.'
+        : 'Pay this order by bank transfer. Our team will record the payment.')
+      : null,
+    emi_min_amount: 3000,
+    emi_eligible: o.created_via !== 'manual_admin' && o.status === 'payment_pending' && o.total_amount <= cap && duePaise >= 300000,
   });
 }));
 
@@ -117,7 +175,13 @@ router.get('/:id/invoice', asyncHandler(async (req, res) => {
   const { o } = await loadOrder(pool, req);
   if (!INVOICE_STATUSES.includes(o.status)) throw new ApiError(409, 'The invoice is available once the order is paid.');
   const { number, pdf } = await invoiceForOrder(pool, o);
-  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': `inline; filename="${number}.pdf"`, 'Cache-Control': 'private, no-store' });
+  const safeName = String(number || 'invoice').replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[._-]+|[._-]+$/g, '').slice(0, 60) || 'invoice';
+  res.set({
+    'Content-Type': 'application/pdf',
+    'Content-Disposition': `inline; filename="${safeName}.pdf"`,
+    'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, no-store',
+  });
   res.send(pdf);
 }));
 
@@ -125,7 +189,7 @@ router.get('/:id/invoice', asyncHandler(async (req, res) => {
 
 router.post('/:id/confirm', asyncHandler(async (req, res) => {
   const body = z.object({ payment_terms: optionalStr(500) }).parse(req.body);
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'supplier'); mustBe(o, 'pending_supplier_confirmation');
     if (body.payment_terms) await conn.query('UPDATE orders SET payment_terms = ? WHERE id = ?', [body.payment_terms, o.id]);
@@ -133,18 +197,25 @@ router.post('/:id/confirm', asyncHandler(async (req, res) => {
     await notify.toHospital(conn, o.hospital_id, { event: 'order_confirmed', title: `${o.order_number} confirmed`, body: o.created_via === 'manual_admin' ? 'Pay by bank transfer. Our team will record it.' : 'You can pay now.', entityType: 'order', entityId: o.id });
     await notify.toSupplier(conn, o.supplier_id, { event: 'order_confirmed', title: `You confirmed ${o.order_number}`, body: 'We have asked the hospital to pay. You will get a message as soon as the payment is in, and then you can dispatch.', entityType: 'order', entityId: o.id });
     await audit(conn, { actorId: req.user.id, action: 'order.confirmed', entityType: 'order', entityId: o.id, ip: req.ip });
+    return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
+  realtime.orderChanged(parties);
   res.json({ status: 'payment_pending' });
 }));
 
 router.post('/:id/reject', asyncHandler(async (req, res) => {
   const { reason } = z.object({ reason: z.string().trim().min(5, 'Give a reason').max(500) }).parse(req.body);
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'supplier'); mustBe(o, 'pending_supplier_confirmation');
     await orders.cancelOrder(conn, o.id, { by: req.user.id, reason: `Declined by the supplier: ${reason}` });
+    if (o.created_via === 'manual_admin') {
+      await notify.toAdmins(conn, { event: 'manual_order_rejected', title: `${o.order_number} declined by supplier`, body: reason, entityType: 'order', entityId: o.id }, ['super_admin', 'support']);
+    }
     await audit(conn, { actorId: req.user.id, action: 'order.rejected_by_supplier', entityType: 'order', entityId: o.id, ip: req.ip });
+    return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
+  realtime.orderChanged({ ...parties, includeReports: true });
   res.json({ status: 'cancelled' });
 }));
 
@@ -157,7 +228,7 @@ const dispatchSchema = z.object({
 
 router.post('/:id/dispatch', asyncHandler(async (req, res) => {
   const d = dispatchSchema.parse(req.body);
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'supplier'); mustBe(o, 'paid');
     await attachPrivate(conn, [d.supplier_invoice_url], req.user.id);
@@ -171,25 +242,29 @@ router.post('/:id/dispatch', asyncHandler(async (req, res) => {
     );
     await orders.setStatus(conn, o.id, 'dispatched', { by: req.user.id, note: `Dispatched with ${d.carrier_name}` });
     await notify.toHospital(conn, o.hospital_id, { event: 'order_dispatched', title: `${o.order_number} was dispatched`, body: `${d.carrier_name}${d.tracking_reference ? `, tracking ${d.tracking_reference}` : ''}`, entityType: 'order', entityId: o.id });
+    return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
+  realtime.orderChanged(parties);
   res.json({ status: 'dispatched' });
 }));
 
 router.post('/:id/mark-delivered', asyncHandler(async (req, res) => {
   const days = await settings.num('delivery_auto_confirm_days', 7);
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'supplier'); mustBe(o, 'dispatched');
     await conn.query(`UPDATE deliveries SET delivered_at = NOW(), auto_confirm_at = DATE_ADD(NOW(), INTERVAL ? DAY) WHERE order_id = ?`, [days, o.id]);
     await orders.setStatus(conn, o.id, 'delivered', { by: req.user.id, note: 'Supplier marked the order delivered' });
     await notify.toHospital(conn, o.hospital_id, { event: 'order_delivered', title: `${o.order_number} was delivered`, body: `Confirm delivery, or raise a dispute. It is confirmed automatically after ${days} days.`, entityType: 'order', entityId: o.id });
+    return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
+  realtime.orderChanged(parties);
   res.json({ status: 'delivered' });
 }));
 
 router.post('/:id/mark-installed', asyncHandler(async (req, res) => {
   const days = await settings.num('delivery_auto_confirm_days', 7);
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'supplier'); mustBe(o, 'delivered');
     const [[dl]] = await conn.query('SELECT buyer_confirmed_at FROM deliveries WHERE order_id = ?', [o.id]);
@@ -197,7 +272,9 @@ router.post('/:id/mark-installed', asyncHandler(async (req, res) => {
     await conn.query(`UPDATE deliveries SET installed_at = NOW(), auto_confirm_at = DATE_ADD(NOW(), INTERVAL ? DAY) WHERE order_id = ?`, [days, o.id]);
     await orders.setStatus(conn, o.id, 'installed', { by: req.user.id, note: 'Supplier marked the order installed' });
     await notify.toHospital(conn, o.hospital_id, { event: 'order_installed', title: `${o.order_number} was installed`, body: 'Confirm the installation to complete the order.', entityType: 'order', entityId: o.id });
+    return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
+  realtime.orderChanged(parties);
   res.json({ status: 'installed' });
 }));
 
@@ -205,37 +282,84 @@ router.post('/:id/mark-installed', asyncHandler(async (req, res) => {
 
 router.post('/:id/cancel', asyncHandler(async (req, res) => {
   const { reason } = z.object({ reason: optionalStr(500) }).parse(req.body);
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'hospital'); requireRole(req, BUYER_ROLES);
     mustBe(o, 'pending_supplier_confirmation', 'payment_pending');
-    const [[paid]] = await conn.query(`SELECT COUNT(*) AS n FROM payments WHERE order_id = ? AND status = 'captured'`, [o.id]);
+    const [[paid]] = await conn.query(`SELECT COUNT(*) AS n FROM payments WHERE order_id = ? AND status IN ('captured','partially_refunded','refunded')`, [o.id]);
     if (paid.n > 0) throw new ApiError(409, 'A payment has been received for this order. Contact support to cancel it.');
     await orders.cancelOrder(conn, o.id, { by: req.user.id, reason: reason || 'Cancelled by the hospital' });
     await audit(conn, { actorId: req.user.id, action: 'order.cancelled', entityType: 'order', entityId: o.id, ip: req.ip });
+    return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
+  realtime.orderChanged({ ...parties, includeReports: true });
   res.json({ status: 'cancelled' });
+}));
+
+// Only read the gateway. A missing browser callback must never create a second charge.
+// Fetch outside the transaction so webhook delivery can proceed during a slow lookup.
+async function checkPayment(req) {
+  const { o, sc } = await loadOrder(pool, req);
+  requireSide(sc, 'hospital'); requireRole(req, BUYER_ROLES);
+  if (o.status !== 'payment_pending') return { status: 'closed' };
+  const [[pay]] = await pool.query(
+    "SELECT * FROM payments WHERE order_id=? AND status IN ('created','failed') AND razorpay_order_id IS NOT NULL ORDER BY id DESC LIMIT 1", [o.id]);
+  if (!pay || payments.isMock()) return { status: 'empty' };
+  let attempts;
+  try { attempts = await payments.fetchOrderPayments(pay.razorpay_order_id); }
+  catch { throw new ApiError(503, 'Unable to confirm payment status. Check again later.'); }
+  if (attempts.some(p => !p?.id || p.order_id !== pay.razorpay_order_id ||
+      p.currency !== pay.currency || p.amount !== toPaise(pay.amount))) {
+    throw new ApiError(409, 'Payment details do not match the order');
+  }
+  const captured = attempts.filter(p => p.status === 'captured');
+  if (captured.length === 1) {
+    const payload = captured[0];
+    const result = await withTransaction(async conn => {
+      const r = await orders.captureGatewayPayment(conn, {
+        razorpayOrderId: pay.razorpay_order_id, razorpayPaymentId: payload.id, method: payload.method, payload,
+      });
+      if (!r.already) await audit(conn, { actorId: req.user.id, action: 'payment.captured', entityType: 'order', entityId: o.id, ip: req.ip });
+      return r;
+    });
+    if (!result.already) realtime.orderChanged({ hospitalId: o.hospital_id, supplierId: o.supplier_id, includeReports: true });
+    return { status: 'captured' };
+  }
+  if (attempts.some(p => p.status !== 'failed')) return { status: 'pending' };
+  return { status: attempts.length ? 'failed' : 'empty' };
+}
+
+router.post('/:id/payment-status', asyncHandler(async (req, res) => {
+  res.json(await checkPayment(req));
 }));
 
 // Start an online payment. Returns what the checkout needs (real Razorpay key, or mock mode).
 router.post('/:id/pay', asyncHandler(async (req, res) => {
+  const checked = await checkPayment(req);
+  if (['pending', 'captured'].includes(checked.status)) {
+    return res.status(checked.status === 'pending' ? 202 : 200).json(checked);
+  }
   const out = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'hospital'); requireRole(req, BUYER_ROLES);
     mustBe(o, 'payment_pending');
     if (o.created_via === 'manual_admin') throw new ApiError(409, 'Pay this order by bank transfer. Our team will record the payment.');
-    const [[paid]] = await conn.query(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE order_id = ? AND status = 'captured'`, [o.id]);
-    const due = Math.round((o.total_amount - paid.s) * 100) / 100;
+    const [[paid]] = await conn.query(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE order_id = ? AND status IN ('captured','partially_refunded','refunded')`, [o.id]);
+    const due = (toPaise(o.total_amount) - toPaise(paid.s)) / 100;
+    if (due <= 0) throw new ApiError(409, 'There is no outstanding payment');
     let [[pay]] = await conn.query(`SELECT * FROM payments WHERE order_id = ? AND status = 'created' ORDER BY id DESC LIMIT 1`, [o.id]);
-    if (!pay || Math.abs(pay.amount - due) > 0.005) {
+    if (!pay || toPaise(pay.amount) !== toPaise(due)) {
       const gw = await payments.createGatewayOrder({ amount: due, receipt: o.order_number });
       const [r] = await conn.query(`INSERT INTO payments (order_id, razorpay_order_id, amount, currency) VALUES (?, ?, ?, 'INR')`, [o.id, gw.id, due]);
       [[pay]] = await conn.query('SELECT * FROM payments WHERE id = ?', [r.insertId]);
     }
     const [[h]] = await conn.query('SELECT hospital_name, contact_person_email, contact_person_mobile FROM hospitals WHERE id = ?', [o.hospital_id]);
+    const cap = await settings.num('online_order_cap', 500000);
     return {
-      ...payments.publicConfig(), razorpay_order_id: pay.razorpay_order_id, amount: pay.amount, amount_paise: Math.round(pay.amount * 100),
+      ...payments.publicConfig(), razorpay_order_id: pay.razorpay_order_id, amount: pay.amount, amount_paise: toPaise(pay.amount),
       currency: 'INR', order_id: o.id, order_number: o.order_number,
+      emi_eligible: pay.amount >= 3000 && o.total_amount <= cap,
+      emi_min_amount: 3000,
       prefill: { name: h.hospital_name, email: h.contact_person_email, contact: h.contact_person_mobile },
     };
   });
@@ -243,32 +367,35 @@ router.post('/:id/pay', asyncHandler(async (req, res) => {
 }));
 
 router.post('/:id/confirm-delivery', asyncHandler(async (req, res) => {
-  const result = await withTransaction(async (conn) => {
+  const out = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'hospital'); requireRole(req, CONFIRM_ROLES); mustBe(o, 'delivered');
     if (await openDispute(conn, o.id)) throw new ApiError(409, 'There is an open dispute on this order');
     const [[dl]] = await conn.query('SELECT buyer_confirmed_at FROM deliveries WHERE order_id = ?', [o.id]);
     if (dl?.buyer_confirmed_at) throw new ApiError(409, 'Delivery is already confirmed');
     await audit(conn, { actorId: req.user.id, action: 'order.delivery_confirmed', entityType: 'order', entityId: o.id, ip: req.ip });
-    return orders.confirmDelivery(conn, o.id, { by: req.user.id });
+    return { result: await orders.confirmDelivery(conn, o.id, { by: req.user.id }), hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
-  res.json({ result });
+  realtime.orderChanged({ hospitalId: out.hospitalId, supplierId: out.supplierId, includeReports: out.result === 'completed', includeWarranties: out.result === 'completed' });
+  res.json({ result: out.result });
 }));
 
 router.post('/:id/confirm-installation', asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'hospital'); requireRole(req, CONFIRM_ROLES); mustBe(o, 'installed');
     if (await openDispute(conn, o.id)) throw new ApiError(409, 'There is an open dispute on this order');
     await audit(conn, { actorId: req.user.id, action: 'order.installation_confirmed', entityType: 'order', entityId: o.id, ip: req.ip });
     await orders.confirmInstallation(conn, o.id, { by: req.user.id });
+    return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
+  realtime.orderChanged({ ...parties, includeReports: true, includeWarranties: true });
   res.json({ status: 'completed' });
 }));
 
 router.post('/:id/dispute', asyncHandler(async (req, res) => {
   const { reason } = z.object({ reason: z.string().trim().min(10, 'Describe the problem in a few words').max(2000) }).parse(req.body);
-  const id = await withTransaction(async (conn) => {
+  const out = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'hospital'); requireRole(req, CONFIRM_ROLES);
     mustBe(o, 'dispatched', 'delivered', 'installed');
@@ -278,9 +405,10 @@ router.post('/:id/dispute', asyncHandler(async (req, res) => {
     await notify.toAdmins(conn, { event: 'dispute_opened', title: `Dispute on ${o.order_number}`, body: reason.slice(0, 200), entityType: 'dispute', entityId: r.insertId }, ['super_admin', 'support']);
     await notify.toSupplier(conn, o.supplier_id, { event: 'dispute_opened', title: `The hospital raised a dispute on ${o.order_number}`, entityType: 'order', entityId: o.id });
     await audit(conn, { actorId: req.user.id, action: 'dispute.opened', entityType: 'dispute', entityId: r.insertId, ip: req.ip });
-    return r.insertId;
+    return { id: r.insertId, hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
-  res.status(201).json({ id });
+  realtime.orderChanged({ hospitalId: out.hospitalId, supplierId: out.supplierId });
+  res.status(201).json({ id: out.id });
 }));
 
 module.exports = router;

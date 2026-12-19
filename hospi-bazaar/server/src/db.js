@@ -10,15 +10,27 @@ const offsetMinutes = -new Date().getTimezoneOffset();
 const abs = Math.abs(offsetMinutes);
 const SESSION_OFFSET = `${offsetMinutes < 0 ? '-' : '+'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 
+const { poolLimit, connectTimeoutMs, queueLimit, ...dbConn } = config.db;
+
 const pool = mysql.createPool({
-  ...config.db,
+  ...dbConn,
   waitForConnections: true,
-  connectionLimit: 10,
+  connectionLimit: poolLimit,
+  connectTimeout: connectTimeoutMs,
+  queueLimit,
   decimalNumbers: true, // DECIMAL columns come back as numbers, not strings
   dateStrings: false,
   timezone: 'local',
 });
 pool.on('connection', (conn) => { conn.query(`SET time_zone = '${SESSION_OFFSET}'`); });
+
+/** Bounded database liveness check for health probes. */
+async function ping(timeoutMs = 2000) {
+  await pool.query({ sql: 'SELECT 1', timeout: timeoutMs });
+  return true;
+}
+
+const createLockConnection = () => mysql.createConnection(dbConn);
 
 /** Run fn(conn) inside a transaction; commits on success, rolls back on any error. */
 async function withTransaction(fn) {
@@ -36,4 +48,4 @@ async function withTransaction(fn) {
   }
 }
 
-module.exports = { pool, withTransaction };
+module.exports = { pool, withTransaction, ping, createLockConnection };

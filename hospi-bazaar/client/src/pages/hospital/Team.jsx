@@ -1,3 +1,5 @@
+import { ReadError } from '../../components/errors/ReadError.jsx';
+import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useState } from 'react';
 import { Ban, Clock, KeyRound, Mail, Phone, RotateCcw, UserPlus } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
@@ -17,7 +19,7 @@ const STATUS = { active: ['Active', 'badge--ok'], invited: ['Invited', 'badge--w
 
 export default function Team() {
   const toast = useToast();
-  const { data, error, reload } = useLoad('/team');
+  const { data, error, failure, reload } = useLoad('/team');
   const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState(null);
 
@@ -40,7 +42,7 @@ export default function Team() {
         <button className="btn btn--small" onClick={() => setInviting(true)}><UserPlus size={16} aria-hidden /> Invite someone</button>
       </PageHead>
 
-      <Alert>{error}</Alert>
+      <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && (
         <>
@@ -120,20 +122,20 @@ function Invite({ open, onClose, onDone }) {
   }
   return (
     <Dialog open={open} onClose={onClose} title="Invite someone">
-      <form onSubmit={submit} className="dialog__body" style={{ padding: 0 }} noValidate>
+      <ValidatedForm serverErrors={errors} onSubmit={submit} className="dialog__body" style={{ padding: 0 }} noValidate>
         <p className="muted small">They get an email with a link to choose a password. The link works for 3 days.</p>
         <Alert>{error}</Alert>
-        <TextField label="Full name" error={errors.full_name} {...bind('full_name')} />
-        <TextField label="Email" type="email" error={errors.email} {...bind('email')} />
-        <TextField label="Mobile" inputMode="numeric" error={errors.mobile} {...bind('mobile')} />
-        <SelectField label="Role" hint={about} error={errors.role} {...bind('role')}>
+        <TextField rule="full_name" field="full_name" label="Full name" error={errors.full_name} {...bind('full_name')} />
+        <TextField rule="email" field="email" label="Email" type="email" error={errors.email} {...bind('email')} />
+        <TextField rule="mobile" field="mobile" label="Mobile" inputMode="numeric" error={errors.mobile} {...bind('mobile')} />
+        <SelectField rule="role" field="role" label="Role" hint={about} error={errors.role} {...bind('role')}>
           {ROLES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </SelectField>
         <div className="dialog__actions">
           <button type="button" className="btn btn--quiet" onClick={onClose}>Back</button>
           <button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
         </div>
-      </form>
+      </ValidatedForm>
     </Dialog>
   );
 }

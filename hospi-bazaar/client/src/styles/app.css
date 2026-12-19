@@ -29,12 +29,13 @@ a.rowlist__item:hover { background: #f3f6f5; color: inherit; }
 .row--between { justify-content: space-between; }
 .toolbar { display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end; }
 
-.stats { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); }
-.stat { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 1rem 1.1rem; display: grid; gap: 0.15rem; text-decoration: none; color: inherit; }
+.stats { display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); }
+.stat { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); padding: 1rem 1.1rem; display: grid; gap: 0.15rem; text-decoration: none; color: inherit; overflow-wrap: anywhere; }
 a.stat:hover { border-color: var(--scrub); color: inherit; }
-.stat__value { font-family: var(--font-display); font-weight: 700; font-size: 1.9rem; line-height: 1.1; }
+.stat__value { font-family: var(--font-display); font-weight: 700; font-size: clamp(1.3rem, 2.2vw, 1.75rem); line-height: 1.15; overflow-wrap: anywhere; }
 .stat__label { color: var(--ink-3); font-size: 0.9rem; }
 .stat.is-hot { border-color: var(--marigold); background: var(--marigold-tint); }
+.table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
 
 .totals { display: grid; gap: 0.35rem; margin-left: auto; width: min(22rem, 100%); }
 .totals__row { display: flex; justify-content: space-between; gap: 1rem; }
@@ -83,7 +84,6 @@ a.stat:hover { border-color: var(--scrub); color: inherit; }
 .compare th, .compare td { padding: 0.65rem 0.9rem; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; }
 .compare th:first-child, .compare td:first-child { text-align: left; color: var(--ink-2); background: #f7f9f8; position: sticky; left: 0; }
 .compare thead th { background: #f7f9f8; vertical-align: bottom; }
-.compare .is-best { background: var(--scrub-tint); }
 .compare tr:last-child td { border-bottom: 0; }
 
 /* ---------- Forms: item editor ---------- */

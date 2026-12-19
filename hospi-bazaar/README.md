@@ -3,7 +3,7 @@
 B2B healthcare procurement platform for hospital furniture and medical equipment. Stack from the working document (§16): **Node.js (Express) + React + MySQL + Razorpay**.
 
 ```
-db/        SQL migrations (9) and the migration runner
+db/        SQL migrations (14) and the migration runner
 server/    Node.js REST API (routes, services, background jobs, tests)
 client/    React (Vite) web app
 ```
@@ -27,7 +27,7 @@ client/    React (Vite) web app
 | GST | CGST + SGST or IGST worked out from supplier and delivery state, shown on every order |
 | Admin | Overview counts, product approval, orders, manual orders, payouts, disputes, platform settings |
 
-Tests: 13 API tests against a real database cover registration through payout, warranty and service, negotiation and cart, the online limit, disputes, auto-confirmation and settings. The whole flow was also walked through in a headless browser at desktop and 390px widths with no console errors.
+Tests: server integration suites in `server/test/` cover identity & verification gates, commerce lifecycle (RFQ, negotiation, price locks, ₹5L cap, manual orders, disputes, auto-confirm, payouts, GST, warranties, service requests), production config & key separation, panel workflows/fees, and checkout/payment recovery/upload validation against a real MySQL/MariaDB test database.
 
 ## Setup
 
@@ -49,12 +49,19 @@ To try everything yourself, you need five accounts: the admin above, a hospital 
 
 ## Tests
 
-```bash
-DB_USER=... DB_PASSWORD=... DB_NAME=hospi_bazaar_test node db/migrate.js --fresh   # from repo root
-cd server && DB_USER=... DB_PASSWORD=... DB_NAME=hospi_bazaar_test npm test
+```powershell
+# PowerShell (Windows) — use an isolated test database (--fresh drops DB_NAME)
+$env:DB_NAME="hospi_bazaar_test"; node db/migrate.js --fresh
+cd server; $env:DB_NAME="hospi_bazaar_test"; npm test
 ```
 
-Use a separate database: `--fresh` drops it.
+```bash
+# bash / zsh
+DB_NAME=hospi_bazaar_test node db/migrate.js --fresh   # from repo root
+cd server && DB_NAME=hospi_bazaar_test npm test
+```
+
+Use a separate database: `--fresh` drops it (and refuses when `NODE_ENV=production`). `npm test` runs `node scripts/run-tests.js`, which is portable across Windows and POSIX shells.
 
 ## Changing things to suit you
 
@@ -74,7 +81,11 @@ Admin panel → Settings (super admin only). Stored in `platform_settings`:
 | `online_cap_message`, `dispute_window_note` | text | Messages shown to buyers |
 
 ### Configuration (`.env`)
-`DB_*`, `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `RAZORPAY_KEY_ID / KEY_SECRET / WEBHOOK_SECRET`, `SMTP_HOST / PORT / USER / PASS / FROM`, `UPLOADS_DIR`, `MAX_UPLOAD_MB`, `RUN_JOBS`. See `.env.example`.
+`DB_*` (`DB_POOL_LIMIT`, `DB_CONNECT_TIMEOUT_MS`, `DB_QUEUE_LIMIT`), `PORT`, `CLIENT_ORIGIN`, `JWT_SECRET`, `FILE_LINK_SECRET`, `RAZORPAY_KEY_ID / KEY_SECRET / WEBHOOK_SECRET`, `SMTP_HOST / PORT / USER / PASS / FROM`, `UPLOADS_DIR`, `MAX_UPLOAD_MB`, `RUN_JOBS`. See `.env.example`.
+
+- **Production secrets:** `NODE_ENV=production` requires `JWT_SECRET`, a distinct `FILE_LINK_SECRET` (rotating `FILE_LINK_SECRET` immediately invalidates active 5-minute signed private file links; users simply re-open the document to obtain a new link), and complete Razorpay credentials (`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`). Mock payments are disabled and blocked in production.
+- **Background workers & scaling:** Background sweeps (`jobs.js`) acquire MySQL advisory locks (`GET_LOCK`) and should be enabled (`RUN_JOBS=true`) on a single dedicated worker or primary instance (`RUN_JOBS=false` on additional web replicas). Tune `DB_POOL_LIMIT` to match your MySQL `max_connections` budget.
+- **Database backup & restore:** Before running forward migrations in production, take a consistent snapshot (`mysqldump --single-transaction --routines --triggers hospi_bazaar > backup.sql`) and rehearse restoring into an isolated scratch schema before promoting migrations.
 
 **Real payments:** set the three Razorpay values. In the Razorpay dashboard point the webhook at `https://your-domain/api/payments/webhook` for `payment.captured` and `payment.failed`. The checkout script loads from checkout.razorpay.com, so if you serve the app behind a strict Content-Security-Policy, allow that host.
 
@@ -99,8 +110,8 @@ Hospital: hospital admin, purchase manager and purchase executive can buy; biome
 
 Change any of these if they do not fit.
 
-- **File storage:** local disk (`server/uploads`), served at `/uploads`. Files have unguessable names but are not access-controlled. Swap `storage.js` for S3 before launch.
-- **Payments:** real Razorpay when keys are set, otherwise a clearly labelled test mode that moves no money.
+- **File storage:** local disk (`server/uploads` for public product photos/brochures; `server/uploads/private` for verification documents, cancelled cheques and supplier invoices served via short-lived HMAC-signed `/files/...` links using `FILE_LINK_SECRET` after permission checks). Swap `storage.js` for S3 before multi-instance horizontal scaling.
+- **Payments:** real Razorpay when keys are set (required in production), otherwise a clearly labelled local test mode (`mock`) in development/test that moves no money.
 - **Notifications:** in-app always; email only when SMTP is set. SMS and WhatsApp are not connected.
 - **GST:** CGST+SGST or IGST is calculated and shown. There is no e-invoicing or GST return export. Freight, installation and service charges are treated as GST-inclusive.
 - **Staged payments** (for large equipment) exist only for team-created orders, recorded by an admin.
@@ -112,11 +123,11 @@ Change any of these if they do not fit.
 
 - Tested on MariaDB 10.11, not MySQL 8 itself. The SQL is standard, but run the tests on your MySQL.
 - Login tokens are kept in the browser's local storage. Consider httpOnly cookies and refresh tokens.
-- Terms documents (`terms_versions.document_url`) point at example.com.
+- Terms documents (`terms_versions.document_url`) currently point at placeholder `example.com` URLs; publish approved legal URLs via a forward migration before launch.
 - Admin accounts cannot self-register; use `npm run create-admin`.
-- No password reset or email verification flow yet.
-- Not tested on real phones, Safari or Firefox, or under load. Not reviewed by a lawyer, accountant or security specialist; marketplace payment flows have tax and RBI implications you should check.
-- Still open from the document: logistics design (§21), e-invoicing and GST filing (§22), hosting.
+- Email verification and password reset are implemented (using SMTP when configured, or console logging in local dev when `SMTP_HOST` is empty).
+- Not tested on real phones, Safari or Firefox, or under production load. Not reviewed by a lawyer, accountant or security specialist; marketplace payment flows have tax and RBI implications you should check.
+- Still open from the document: logistics design (§21), e-invoicing and GST filing (§22), hosting, Day-1 EMI checkout & manual-order supplier confirmation scope (§17), and email-verification enforcement on downstream transactional guards for invited/legacy/manually verified accounts.
 
 ## API summary
 
