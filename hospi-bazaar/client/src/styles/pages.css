@@ -244,6 +244,25 @@
 .rbar:hover .rbar__col { background: var(--scrub-dark); }
 .rgrid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); align-items: start; }
 .rgrid > * { min-width: 0; }
+.report-filters { margin-bottom: 1.25rem; }
+.report-range { margin: 0; }
+.report-trend h2, .report-breakdown h2 { font-size: 1.1rem; }
+.report-trend .panel__head { flex-wrap: wrap; gap: .6rem; }
+.report-trend select { max-width: 100%; font-size: .9rem; display: block; }
+.report-line { display: block; width: min(100%, 45rem); margin-inline: auto; }
+.report-line text { font: 8px var(--font, sans-serif); fill: var(--ink); }
+.report-trend summary { cursor: pointer; font-weight: 600; padding-block: .55rem; }
+.report-donut {
+  display: grid; place-items: center; width: 8rem; aspect-ratio: 1; margin: 1rem auto;
+  border-radius: 50%;
+}
+.report-donut strong { display: grid; place-items: center; width: 62%; aspect-ratio: 1; border-radius: 50%; background: var(--surface); }
+.report-swatch { display: inline-block; width: .65rem; height: .65rem; border-radius: .15rem; }
+.report-rank { list-style: none; display: grid; gap: .85rem; padding: 0; }
+.report-rank .row { align-items: baseline; gap: .5rem; }
+.report-rank .row span { overflow-wrap: anywhere; }
+.report-rank strong { white-space: nowrap; }
+.report-rank-bar { display: block; height: .4rem; border-radius: .25rem; background: #177568; margin-top: .3rem; }
 
 /* ---------- Admin Task 05: bulk queues, funnel & audit ---------- */
 .bulkbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 0.9rem; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-md); }

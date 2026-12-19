@@ -805,7 +805,7 @@ try {
   test('E12 report range and export',async()=>{
     reply('/reports/summary',{totals:{orders:0},months:[],party:'hospital'});
     await go('/hospital/reports',hospital);
-    for(const period of ['This month','Last 3 months','This financial year','Last 12 months'])await click(period);
+    for(const period of ['Today','This week','Last week','This month','Last three months','This financial year','Last 12 months'])await click(period);
     await set({from:'2028-02-29',to:'2028-03-01'});
     let query;
     mock.set('/reports/orders.xlsx',r=>{

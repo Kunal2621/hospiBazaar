@@ -7,6 +7,7 @@ const bcrypt = require('bcryptjs');
 const ExcelJS = require('exceljs');
 const app = require('../src/app');
 const { pool } = require('../src/db');
+const { reportPeriod } = require('../src/services/reporting');
 
 const run = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
 const base = Number(run.slice(-4)) % 8000 + 1000;
@@ -339,7 +340,6 @@ test('bounded bulk product, supplier and hospital workflows record per-record ou
 
 test('measurable analytics, supplier performance, Excel export, audit redaction & orders scoping', async () => {
   const today = utcDay(0);
-  const tomorrow = utcDay(1);
 
   // Create an RFQ, S1 quotes, S2 declines, H1 accepts S1, pays, completes
   const rfq = await api('post', '/api/rfqs', h1.token).send({
@@ -373,9 +373,9 @@ test('measurable analytics, supplier performance, Excel export, audit redaction 
   assert.equal((await api('post', `/api/orders/${oid2}/cancel`, h1.token).send({ reason: 'Ordered by mistake' })).status, 200);
 
   // Analytics in today's range
-  const an = await api('get', `/api/admin/analytics?from=${today}&to=${today}`, superAdmin.token);
+  const an = await api('get', '/api/admin/analytics?preset=today', superAdmin.token);
   assert.equal(an.status, 200);
-  assert.equal(an.body.timezone, 'UTC');
+  assert.equal(an.body.timezone, 'Asia/Kolkata');
   assert.ok(an.body.definitions.rfq_to_completed_order_rate);
   assert.ok(an.body.definitions.neutrality_note);
   assert.ok(an.body.kpis.rfqs_completed >= 1);
@@ -385,7 +385,8 @@ test('measurable analytics, supplier performance, Excel export, audit redaction 
   assert.ok(an.body.funnel.length === 7);
 
   // Out-of-range future day -> 0 orders
-  const futureAn = await api('get', `/api/admin/analytics?from=${tomorrow}&to=${tomorrow}`, superAdmin.token);
+  const nextDay = reportPeriod({ preset: 'today' }, '90d', new Date(Date.now() + 864e5)).range.to;
+  const futureAn = await api('get', `/api/admin/analytics?from=${nextDay}&to=${nextDay}`, superAdmin.token);
   assert.equal(futureAn.status, 200);
   assert.equal(futureAn.body.kpis.orders_total, 0);
   assert.equal(futureAn.body.kpis.gmv, 0);
@@ -441,4 +442,94 @@ test('measurable analytics, supplier performance, Excel export, audit redaction 
   const h2Ord = await api('get', `/api/orders?hospital_id=${h1.hospitalId}`, h2.token);
   assert.equal(h2Ord.status, 200);
   assert.equal(h2Ord.body.total, 0);
+});
+
+test('report presets use IST midnight, Monday and calendar-month boundaries', () => {
+  const now = new Date('2034-12-31T18:30:00Z'); // Monday 1 January in India
+  const expected = {
+    today: ['2035-01-01', '2035-01-01', 'hour'],
+    week: ['2035-01-01', '2035-01-01', 'day'],
+    last_week: ['2034-12-25', '2034-12-31', 'day'],
+    month: ['2035-01-01', '2035-01-01', 'day'],
+    '3m': ['2034-11-01', '2035-01-01', 'month'],
+  };
+  for (const [preset, [from, to, grain]] of Object.entries(expected)) {
+    const window = reportPeriod({ preset }, '90d', now);
+    assert.deepEqual(window.range, { from, to });
+    assert.equal(window.period.grain, grain);
+  }
+  const endOfYear = reportPeriod({ preset: 'today' }, '90d', new Date(+now - 1));
+  assert.equal(endOfYear.range.from, '2034-12-31');
+  assert.equal(endOfYear.end.toISOString(), now.toISOString());
+});
+
+test('reports scope event-dated orders, payments, refunds and payouts, with Excel parity', async () => {
+  const boundary = new Date('2034-12-31T18:30:00Z');
+  const before = new Date(+boundary - 1000);
+  const nextDay = new Date(+boundary + 864e5);
+  const justBeforeEnd = new Date(+nextDay - 1000);
+  const createOrder = async (hospital, supplier, date, amount, suffix) => {
+    const [order] = await pool.query(
+      `INSERT INTO orders (order_number, hospital_id, supplier_id, placed_by, source, status, subtotal, total_amount,
+          delivery_address, delivery_city, delivery_state, delivery_pincode, created_at)
+       VALUES (?, ?, ?, ?, 'cart', 'completed', ?, ?, '10 Main Road', 'Pune', 'Maharashtra', '411001', ?)`,
+      [`R${run.slice(-10)}${suffix}`, hospital.hospitalId, supplier.supplierId, hospital.userId, amount, amount, date]);
+    return order.insertId;
+  };
+  const prior = await createOrder(h1, s1, before, 100, 'a');
+  const current = await createOrder(h1, s1, boundary, 510, 'b');
+  const other = await createOrder(h2, s2, justBeforeEnd, 260, 'c');
+  await createOrder(h1, s1, nextDay, 20, 'd');
+  const [payment] = await pool.query(
+    `INSERT INTO payments (order_id, razorpay_order_id, amount, status, captured_at)
+     VALUES (?, ?, 100, 'partially_refunded', ?), (?, ?, 510, 'captured', ?), (?, ?, 260, 'captured', ?)`,
+    [prior, `report_${run}_a`, before, current, `report_${run}_b`, justBeforeEnd, other, `report_${run}_c`, boundary]);
+  await pool.query(`INSERT INTO refunds (payment_id, amount, status, processed_at) VALUES (?, 45, 'processed', ?), (?, 10, 'requested', ?)`,
+    [payment.insertId, boundary, payment.insertId, boundary]);
+  await pool.query(`INSERT INTO supplier_payouts (order_id, supplier_id, gross_amount, platform_fee_rate, platform_fee, net_amount,
+      status, created_at, eligible_at, released_at) VALUES
+      (?, ?, 55, 10, 5.5, 49.5, 'released', ?, ?, ?), (?, ?, 510, 10, 51, 459, 'held', ?, NULL, NULL)`,
+    [prior, s1.supplierId, before, before, justBeforeEnd, current, s1.supplierId, boundary]);
+
+  const query = 'from=2035-01-01&to=2035-01-01&grain=hour';
+  const get = async (token, url = '/api/reports/summary') => {
+    const result = await api('get', `${url}?${query}`, token);
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+    return result.body;
+  };
+  const buyer = await get(h1.token);
+  assert.deepEqual(buyer.events.totals, { placed: 510, captured: 510, refunded: 45, net: 465 });
+  assert.equal(buyer.events.series.length, 24);
+  assert.deepEqual(buyer.events.series[0], { bucket: '2035-01-01 00:00', placed: 510, captured: 0, refunded: 45, net: -45 });
+  assert.equal(buyer.events.series[1].net, 0);
+  assert.equal(buyer.events.series[23].captured, 510);
+  assert.equal((await get(h2.token)).events.totals.net, 260);
+  const supplier = await get(s1.token);
+  assert.equal(supplier.events.totals.held, 459);
+  assert.equal(supplier.events.totals.released, 49.5);
+  assert.equal((await get(s2.token)).events.totals.released, 0);
+  const admin = await get(superAdmin.token, '/api/admin/analytics');
+  assert.equal(admin.events.totals.placed, 770);
+  assert.equal(admin.events.totals.net, 725);
+  assert.equal(admin.events.totals.fee, 0);
+  assert.equal(admin.statuses.find(({ status }) => status === 'completed').orders, 2);
+  const previous = await api('get', '/api/admin/analytics?from=2034-12-31&to=2034-12-31', superAdmin.token);
+  assert.equal(previous.body.events.totals.fee, 5.5);
+  const empty = await api('get', '/api/reports/summary?from=2035-02-01&to=2035-02-02', h1.token);
+  assert.equal(empty.body.events.series.length, 2);
+  assert.equal(empty.body.events.totals.net, 0);
+
+  const xlsx = await api('get', `/api/reports/orders.xlsx?${query}`, h1.token).buffer(true).parse((res, cb) => {
+    const data = [];
+    res.on('data', (chunk) => data.push(chunk));
+    res.on('end', () => cb(null, Buffer.concat(data)));
+  });
+  assert.equal(xlsx.status, 200);
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(xlsx.body);
+  assert.equal(wb.getWorksheet('Orders').getCell('C2').value, '2035-01-01');
+  const activity = wb.getWorksheet('Period activity');
+  assert.equal(activity.actualRowCount, 26);
+  assert.deepEqual(activity.getRow(2).values.slice(1), ['Total', 510, 510, 45, 465]);
+  assert.deepEqual(activity.getRow(3).values.slice(1), ['2035-01-01 00:00', 510, 0, 45, -45]);
 });
