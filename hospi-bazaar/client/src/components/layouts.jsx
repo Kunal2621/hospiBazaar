@@ -6,6 +6,7 @@ import {
 import { useAuth, homeFor } from '../auth.jsx';
 import { Alert, Loading, useToast } from './ui.jsx';
 import { api } from '../api.js';
+import { useLoad } from '../lib.js';
 import { NotificationBell } from './common.jsx';
 import ErrorBoundary from './errors/ErrorBoundary.jsx';
 import { ErrorState } from './errors/ErrorState.jsx';
@@ -310,6 +311,10 @@ function AppShell() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  const supplierProfile = useLoad(user.type === 'supplier_user' ? '/suppliers/me' : null);
+  const supplierLocked = user.type === 'supplier_user' &&
+    (supplierProfile.data?.verification?.verification_status !== 'verified' ||
+     supplierProfile.data?.supplier?.account_status === 'suspended');
   const [open, setOpen] = useState(false);
   const [isMobile, setIsMobile] = useState(() => (typeof window !== 'undefined' ? window.matchMedia('(max-width: 900px)').matches : false));
   const sideRef = useRef(null);
@@ -352,7 +357,7 @@ function AppShell() {
         <Brand to={homeFor(user)} />
         <nav className="shell__nav" aria-label={nav.title}>
           <span className="shell__heading">{nav.title}</span>
-          {nav.items.filter((item) => canAccessItem(user, item)).map((item) => {
+          {nav.items.filter((item) => canAccessItem(user, item) && (!supplierLocked || item.to === '/supplier')).map((item) => {
             const Icon = item.icon;
             if (!item.to) {
               return (
@@ -364,7 +369,7 @@ function AppShell() {
             }
             return (
               <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `shell__link${isActive ? ' is-active' : ''}`}>
-                <Icon size={18} aria-hidden /> {item.label}
+                <Icon size={18} aria-hidden /> {supplierLocked ? 'Verification status' : item.label}
               </NavLink>
             );
           })}
@@ -395,7 +400,11 @@ function AppShell() {
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <div className="topline"><NotificationBell homePath={homeFor(user)} /></div>
                     <VerifyEmailBanner />
-          <main><ErrorBoundary embedded><Outlet /></ErrorBoundary></main>
+          <main><ErrorBoundary embedded>
+            {supplierLocked && pathname.startsWith('/supplier/') ? (
+              !supplierProfile.data && !supplierProfile.failure ? <Loading /> : <Navigate to="/supplier" replace />
+            ) : <Outlet />}
+          </ErrorBoundary></main>
         </div>
       </div>
     </div>

@@ -8,9 +8,10 @@ const { pool } = require('../db');
 const { z } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { authenticate } = require('../middleware/auth');
+const { guardSupplierBusiness } = require('../middleware/guards');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authenticate, guardSupplierBusiness);
 
 const HOSPITAL_ROLES = ['hospital_admin', 'purchase_manager'];
 const SUPPLIER_ROLES = ['owner', 'operations'];

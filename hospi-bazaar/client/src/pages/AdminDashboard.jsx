@@ -135,6 +135,7 @@ function Queue({ kind }) {
                       <span className="queue__name">{isSupplier ? r.company_name : r.hospital_name}</span>
                       <span className="queue__meta">{label(isSupplier ? r.supplier_type : r.hospital_type)} in {r.city}{typeof r.age_days === 'number' && !['verified', 'rejected'].includes(status) ? ` · ${r.age_days === 0 ? 'today' : `${r.age_days}d waiting`}` : ''}</span>
                       <span className="queue__meta">GSTIN {r.gstin}</span>
+                      {isSupplier && Boolean(r.review_overdue) && <span className="badge">Over 48 hours</span>}
                     </button>
                   </li>
                 ))}

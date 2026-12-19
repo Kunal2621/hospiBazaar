@@ -9,6 +9,7 @@ import { Alert, Loading, SelectField, TextField } from '../components/ui.jsx';
 import { Empty, Pagination } from '../components/common.jsx';
 import FavoriteButton, { useFavoriteMembership } from '../components/FavoriteButton.jsx';
 import { useAuth } from '../auth.jsx';
+import VerifiedSupplierBadge from '../components/VerifiedSupplierBadge.jsx';
 
 export default function Marketplace() {
   const [params, setParams] = useSearchParams();
@@ -90,7 +91,7 @@ export default function Marketplace() {
                     <span className="muted small">{p.brand_name || p.category_name}</span>
                     <span className="pcard__name">{p.name}</span>
                     <span className="pcard__price num">{inr(p.unit_price)} <span className="muted small" style={{ fontWeight: 400 }}>+ {p.gst_rate}% GST</span></span>
-                    <span className="muted small">{p.company_name}, {p.supplier_city}</span>
+                    <span className="muted small">{p.company_name}, {p.supplier_city} {Boolean(p.supplier_verified) && <VerifiedSupplierBadge />}</span>
                     {p.negotiable && <span className="badge badge--ok" style={{ justifySelf: 'start' }}>Negotiable</span>}
                   </div>
                 </Link>

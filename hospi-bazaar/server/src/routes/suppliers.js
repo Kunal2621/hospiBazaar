@@ -23,8 +23,9 @@ router.get('/me', asyncHandler(async (req, res) => {
   const id = supplierIdOf(req);
   const [[supplier]] = await pool.query(`SELECT * FROM suppliers WHERE id = ?`, [id]);
   const [[verification]] = await pool.query(
-    `SELECT verification_status, rejection_reason, verified_at, updated_at FROM supplier_verification WHERE supplier_id = ?`,
-    [id]
+    `SELECT verification_status, rejection_reason, verified_at, updated_at,
+            COALESCE(submitted_at, ?) AS submitted_at FROM supplier_verification WHERE supplier_id = ?`,
+    [supplier.created_at, id]
   );
   const [documents] = await pool.query(
     `SELECT id, document_type, file_url, valid_until, uploaded_at FROM supplier_documents WHERE supplier_id = ? ORDER BY id`,
@@ -72,7 +73,7 @@ router.post('/me/reapply', asyncHandler(async (req, res) => {
     const [[v]] = await conn.query(`SELECT verification_status, rejection_reason FROM supplier_verification WHERE supplier_id = ? FOR UPDATE`, [id]);
     if (!v || v.verification_status !== 'rejected') throw new ApiError(409, 'Only a rejected application can be re-submitted');
     await conn.query(
-      `UPDATE supplier_verification SET verification_status = 'pending', rejection_reason = NULL,
+      `UPDATE supplier_verification SET verification_status = 'pending', rejection_reason = NULL, submitted_at = NOW(),
          checklist = NULL, verified_at = NULL, verified_by = NULL WHERE supplier_id = ?`,
       [id]
     );

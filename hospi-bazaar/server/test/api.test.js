@@ -201,9 +201,14 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const sTok = reg.body.token;
   const supplierId = reg.body.user.supplierId;
+  const businessPaths = ['/api/supplier/products', '/api/supplier/rfqs', '/api/negotiations',
+    '/api/orders', '/api/reports/summary', '/api/warranties', '/api/service-requests', '/api/summary'];
+  const readAsSupplier = path => request(app).get(path).set('Authorization', 'Bearer ' + sTok);
+  for (const path of businessPaths) assert.equal((await readAsSupplier(path)).status, 403, path);
 
   const mine = await request(app).get('/api/suppliers/me').set('Authorization', `Bearer ${sTok}`);
   assert.equal(mine.body.verification.verification_status, 'pending');
+  assert.ok(mine.body.verification.submitted_at);
   assert.equal(mine.body.brands.length, 1); // duplicate brand collapsed
   assert.equal(mine.body.documents.length, 2); // factory licence + cancelled cheque
 
@@ -235,6 +240,7 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   // reject, supplier re-applies, then verified
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/reject`).send({ reason: 'GSTIN does not match name' })).status, 200);
   const rejected = await request(app).get('/api/suppliers/me').set('Authorization', `Bearer ${sTok}`);
+  for (const path of businessPaths) assert.equal((await readAsSupplier(path)).status, 403, path);
   assert.equal(rejected.body.verification.rejection_reason, 'GSTIN does not match name');
   assert.equal((await request(app).post('/api/suppliers/me/reapply').set('Authorization', `Bearer ${sTok}`)).status, 200);
   assert.equal((await request(app).post('/api/suppliers/me/reapply').set('Authorization', `Bearer ${sTok}`)).status, 409);
@@ -247,6 +253,7 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   const final = await request(app).get('/api/suppliers/me').set('Authorization', `Bearer ${sTok}`);
   assert.equal(final.body.verification.verification_status, 'verified');
   assert.equal(final.body.supplier.account_status, 'active');
+  for (const path of businessPaths) assert.equal((await readAsSupplier(path)).status, 200, path);
 
   const [logs] = await pool.query(`SELECT action FROM audit_logs WHERE entity_type = 'supplier' AND entity_id = ? ORDER BY id`, [supplierId]);
   assert.deepEqual(logs.map((l) => l.action), [
