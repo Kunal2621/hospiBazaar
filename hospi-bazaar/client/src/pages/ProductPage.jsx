@@ -5,6 +5,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { FileText, ImageOff } from 'lucide-react';
 import { api, ApiError } from '../api.js';
 import { useAuth } from '../auth.jsx';
+import FavoriteButton, { useFavoriteMembership } from '../components/FavoriteButton.jsx';
 import { inr, label, parseSpecs, useLoad } from '../lib.js';
 import { Alert, AreaField, Dialog, Loading, TextField, useToast } from '../components/ui.jsx';
 import { Facts } from '../components/common.jsx';
@@ -15,6 +16,7 @@ export default function ProductPage() {
   const { slug } = useParams();
   const { data, error, failure, reload } = useLoad(`/products/${slug}`);
   const { user } = useAuth();
+  const favorite = useFavoriteMembership(data?.product ? [data.product.id] : []);
   const navigate = useNavigate();
   const toast = useToast();
   const [img, setImg] = useState(0);
@@ -68,6 +70,8 @@ export default function ProductPage() {
         <div className="stack" style={{ gap: '0.5rem' }}>
           <p className="muted small"><Link to="/marketplace">Marketplace</Link> / <Link to={`/marketplace?category=${p.category_slug}`}>{p.category_name}</Link></p>
           <h1 style={{ fontSize: '2rem' }}>{p.name}</h1>
+          {user?.type === 'hospital_user' && <FavoriteButton key={p.id} id={p.id} name={p.name} saved={favorite.data?.ids.includes(p.id)} />}
+          <ReadError compact {...favorite} />
           <p className="muted">{[p.brand_name, p.model_number && `Model ${p.model_number}`].filter(Boolean).join(', ')}</p>
         </div>
         <div className="pdp__price">{inr(p.unit_price)} <span className="muted small" style={{ fontWeight: 400 }}>+ {p.gst_rate}% GST, per unit</span></div>

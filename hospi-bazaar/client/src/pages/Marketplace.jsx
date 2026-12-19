@@ -7,6 +7,8 @@ import { ImageOff, Search } from 'lucide-react';
 import { inr, useLoad, usePageClamp, label } from '../lib.js';
 import { Alert, Loading, SelectField, TextField } from '../components/ui.jsx';
 import { Empty, Pagination } from '../components/common.jsx';
+import FavoriteButton, { useFavoriteMembership } from '../components/FavoriteButton.jsx';
+import { useAuth } from '../auth.jsx';
 
 export default function Marketplace() {
   const [params, setParams] = useSearchParams();
@@ -23,6 +25,8 @@ export default function Marketplace() {
   }, [urlQ]);
   const invalidPrice = ['min_price', 'max_price'].some(k => validate('filter', params.get(k)));
   const { data: result, error, failure, reload, isPlaceholderData, isFetching } = useLoad(invalidPrice ? null : `/products?${key}`, { refresh: false, keepPrevious: true });
+  const { user } = useAuth();
+  const favorite = useFavoriteMembership(result?.products.map(p => p.id) || []);
 
   const set = (name, value, { replace = false } = {}) => {
     const next = new URLSearchParams(params);
@@ -68,6 +72,7 @@ export default function Marketplace() {
           <p className="muted" style={{ marginTop: '0.4rem' }}>{result ? `${result.total} ${result.total === 1 ? 'product' : 'products'} from verified suppliers` : invalidPrice ? 'Check the price filters' : 'Loading products'}</p>
         </div>
         <ReadError compact failure={failure} reload={reload} />
+        <ReadError compact {...favorite} />
         {!invalidPrice && !result && !error && <Loading />}
         {result && result.products.length === 0 && (
           <Empty title="No products match these filters" action={<button className="btn btn--quiet btn--small" onClick={() => { setQ(''); setParams({}); }}>Clear filters</button>}>
@@ -78,7 +83,8 @@ export default function Marketplace() {
           <>
             <div className="market__grid">
               {result.products.map((p) => (
-                <Link key={p.id} to={`/products/${p.slug}`} className="pcard">
+                <div key={p.id} className="pcard-frame">
+                <Link to={`/products/${p.slug}`} className="pcard">
                   <div className="pcard__img">{p.image_url ? <img src={p.image_url} alt="" loading="lazy" /> : <ImageOff size={28} aria-hidden />}</div>
                   <div className="pcard__body">
                     <span className="muted small">{p.brand_name || p.category_name}</span>
@@ -88,6 +94,8 @@ export default function Marketplace() {
                     {p.negotiable && <span className="badge badge--ok" style={{ justifySelf: 'start' }}>Negotiable</span>}
                   </div>
                 </Link>
+                {user?.type === 'hospital_user' && <FavoriteButton id={p.id} name={p.name} saved={favorite.data?.ids.includes(p.id)} />}
+                </div>
               ))}
             </div>
             <Pagination page={result.page} pages={result.pages} total={result.total} limit={result.limit || 12} busy={isPlaceholderData || isFetching} onPage={(p) => set('page', p > 1 ? String(p) : '')} />

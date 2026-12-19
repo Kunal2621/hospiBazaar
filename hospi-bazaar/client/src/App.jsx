@@ -15,6 +15,7 @@ import HospitalDashboard from './pages/HospitalDashboard.jsx';
 import SupplierDashboard from './pages/SupplierDashboard.jsx';
 import AdminQueue from './pages/AdminDashboard.jsx';
 import Cart from './pages/hospital/Cart.jsx';
+import Favorites from './pages/hospital/Favorites.jsx';
 import { RfqDetail, RfqList, RfqNew } from './pages/hospital/Rfqs.jsx';
 import { ProductForm, ProductList } from './pages/supplier/Products.jsx';
 import { SupplierRfqDetail, SupplierRfqList } from './pages/supplier/Rfqs.jsx';
@@ -72,6 +73,7 @@ function routeTree(pathname) {
 
       <Route element={<RequireType type="hospital_user" />}>
         <Route path="/hospital" element={<HospitalDashboard />} />
+        <Route path="/hospital/favorites" element={<Favorites />} />
         <Route path="/hospital/cart" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><Cart /></RequireRole>} />
         <Route path="/hospital/rfqs" element={<RfqList />} />
         <Route path="/hospital/rfqs/new" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><RfqNew /></RequireRole>} />

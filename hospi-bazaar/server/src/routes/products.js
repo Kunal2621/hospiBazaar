@@ -317,4 +317,4 @@ market.get('/products/:slug', asyncHandler(async (req, res) => {
   });
 }));
 
-module.exports = { supplier, market };
+module.exports = { supplier, market, marketplaceEligibility: LIVE };

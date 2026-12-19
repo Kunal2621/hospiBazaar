@@ -209,6 +209,35 @@ test('parsePagination validates defaults, bounds and rejects invalid values', ()
   }
 });
 
+test('hospital favorites are personal, idempotent, paginated and survive product withdrawal', async () => {
+  const [[{ id }]] = await pool.query("SELECT id FROM products WHERE supplier_id=? AND status='approved' ORDER BY id LIMIT 1", [s1.supplierId]);
+  const auth = (req, actor) => req.set('Authorization', 'Bearer ' + actor.token);
+  const list = actor => auth(request(app).get('/api/favorites?limit=1'), actor);
+  const save = actor => auth(request(app).put('/api/favorites/' + id), actor);
+  const remove = actor => auth(request(app).delete('/api/favorites/' + id), actor);
+  await pool.query("UPDATE hospitals SET verification_status='unverified' WHERE id=?", [h1.hospitalId]);
+  try {
+    assert.equal((await save(s1)).status, 403);
+    assert.equal((await save(h1)).status, 200);
+    assert.equal((await save(h1)).status, 200);
+    const state = await list(h1);
+    assert.equal(state.status, 200);
+    assert.equal(state.body.total, 1);
+    assert.equal(state.body.favorites[0].id, id);
+    assert.equal((await list(h2)).body.total, 0);
+    assert.equal((await remove(h2)).status, 200);
+    assert.deepEqual((await auth(request(app).get('/api/favorites/membership?ids=' + id), h1)).body.ids, [id]);
+    await pool.query("UPDATE products SET stock_status='out_of_stock', updated_at=updated_at WHERE id=?", [id]);
+    assert.equal((await list(h1)).body.favorites[0].slug, null);
+    assert.equal((await remove(h1)).status, 200);
+    assert.equal((await remove(h1)).status, 200);
+    assert.equal((await list(h1)).body.total, 0);
+  } finally {
+    await pool.query("UPDATE hospitals SET verification_status='verified' WHERE id=?", [h1.hospitalId]);
+    await pool.query("UPDATE products SET stock_status='in_stock', updated_at=updated_at WHERE id=?", [id]);
+  }
+});
+
 test('marketplace products keep deterministic tie-breaker order and reject over-limit requests', async () => {
   const p1 = await request(app).get(`/api/products?q=${encodeURIComponent(`Tie Monitor ${run}`)}&sort=name&page=1&limit=2`);
   const p2 = await request(app).get(`/api/products?q=${encodeURIComponent(`Tie Monitor ${run}`)}&sort=name&page=2&limit=2`);
