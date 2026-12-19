@@ -56,7 +56,6 @@ function Queue({ kind }) {
       ? [{ key: 'start_verification', label: 'Start verification', help: 'Moves pending suppliers whose owner email is verified to Under Verification. Unverified emails are skipped safely.' }]
       : [{ key: 'reject', label: 'Reject selected', danger: true, needsReason: true, reasonPrompt: 'Shared reason shown to each rejected supplier' }])
     : [
-      { key: 'verify', label: 'Verify selected', help: 'Verifies selected hospitals currently in review. Records in any other status are skipped.' },
       { key: 'reject', label: 'Reject selected', danger: true, needsReason: true, reasonPrompt: 'Shared reason shown to each rejected hospital' },
     ];
 
@@ -282,6 +281,8 @@ function HospitalReview({ id, onDone }) {
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const evidence = data?.evidence;
+  const checks = [...(data?.required_checks || []), ...(data?.duplicate_count ? [{ key: 'duplicates_reviewed', label: 'Duplicate registration reviewed and resolved' }] : [])];
 
 
   async function act(path, body, done) {
@@ -309,12 +310,31 @@ function HospitalReview({ id, onDone }) {
         <dt>Hospital contact</dt><dd>{h.phone}, {h.email}</dd>
         <dt>Contact person</dt><dd>{h.contact_person_name}, {h.contact_person_designation}, {h.contact_person_mobile}, {h.contact_person_email}</dd>
       </dl>
-      {canDecide(user) && h.verification_status === 'under_review' && (
-        <div className="review__actions">
-          <button className="btn" disabled={busy} onClick={() => act('verify', undefined, 'Hospital verified')}><Check size={16} aria-hidden /> Verify hospital</button>
-          <button className="btn btn--quiet" disabled={busy} onClick={() => setRejecting(true)}>Reject</button>
-        </div>
-      )}
+      {canDecide(user) && <>
+        {evidence ? <div className="stack">
+          <p>{label(evidence.evidence_type)} from {evidence.issuing_authority} · {evidence.expires_on ? 'Expires ' + evidence.expires_on : 'No expiry recorded'}</p>
+          {evidence.abdm_facility_id && <p>ABDM Facility ID {evidence.abdm_facility_id}</p>}
+          <FileLink url={evidence.certificate_url}>View facility certificate</FileLink>
+          {evidence.authorization_url && <FileLink url={evidence.authorization_url}>View procurement authorization letter</FileLink>}
+        </div> : <Alert kind="info">{h.verification_status === 'verified' ? 'Previously approved. Facility evidence is missing and needs follow-up.' : 'Facility evidence is missing.'}</Alert>}
+        {Boolean(data.duplicate_count) && <Alert kind="warn">Another facility in this state has the same registration number. Check the official records before approving.</Alert>}
+        {h.verification_status === 'under_review' && <div className="stack">
+          {evidence && <form className="stack" key={id} onSubmit={event => {
+            event.preventDefault();
+            const fields = new FormData(event.currentTarget);
+            const checklist = Object.fromEntries(checks.map(({key}) => [key, fields.has(key)]));
+            act('verify', { checklist, source: fields.get('source'), reference: fields.get('reference') }, 'Hospital verified');
+          }}>
+            <fieldset className="stack"><legend>Verification checklist</legend>
+              {checks.map(c => <label key={c.key}><input type="checkbox" name={c.key} required /> {c.label}</label>)}
+            </fieldset>
+            <label>Verification source <select name="source"><option value="official_registry">Official registry</option><option value="issuing_authority">Issuing authority</option></select></label>
+            <label>Registry reference or confirmation details <input name="reference" maxLength={500} required /></label>
+            <div><button className="btn" disabled={busy}><Check size={16} aria-hidden /> Verify hospital</button></div>
+          </form>}
+          <div><button className="btn btn--quiet" disabled={busy} onClick={() => setRejecting(true)}>Reject</button></div>
+        </div>}
+      </>}
       {h.verification_status === 'unverified' && <Alert kind="info">This hospital has not asked for verification yet.</Alert>}
       <RejectDialog open={rejecting} busy={busy} subject="this hospital" onClose={() => setRejecting(false)}
         onConfirm={(reason) => act('reject', { reason }, 'Hospital rejected')} />

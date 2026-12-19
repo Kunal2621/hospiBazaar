@@ -1,8 +1,7 @@
 import { ReadError } from '../components/errors/ReadError.jsx';
-import { useEffect, useState } from 'react';
-import { api, ApiError } from '../api.js';
+import VerificationEvidence from './hospital/VerificationEvidence.jsx';
 import { Link } from 'react-router-dom';
-import { Alert, Loading, StatusBadge, Timeline, useToast } from '../components/ui.jsx';
+import { Alert, Loading, StatusBadge, Timeline } from '../components/ui.jsx';
 import { Stat } from '../components/common.jsx';
 import { useLoad } from '../lib.js';
 
@@ -25,22 +24,10 @@ function timeline(status) {
 export default function HospitalDashboard() {
   const profile = useLoad('/hospitals/me');
   const data = profile.data;
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
   const { data: summary } = useLoad('/summary');
 
   const load = profile.reload;
 
-  async function requestVerification() {
-    setBusy(true); setError('');
-    try {
-      await api('/hospitals/me/request-verification', { method: 'POST' });
-      await load();
-      toast('Verification requested');
-    } catch (e) { setError(e instanceof ApiError ? e.message : 'Something went wrong. Try again.'); }
-    finally { setBusy(false); }
-  }
 
   if (!data) return profile.failure ? <ReadError {...profile} /> : <Loading />;
   const h = data.hospital;
@@ -58,20 +45,13 @@ export default function HospitalDashboard() {
       </header>
 
       <ReadError compact {...profile} />
-      <Alert>{error}</Alert>
 
       <section className="panel" aria-labelledby="verif">
         <div className="panel__head"><h2 id="verif" style={{ fontSize: '1.2rem' }}>Hospital verification</h2></div>
         <Timeline label="Verification progress" steps={timeline(h.verification_status)} />
         <p>{STATUS_COPY[h.verification_status]}</p>
         {h.rejection_reason && <Alert>Reason from our team: {h.rejection_reason}</Alert>}
-        {canAsk && (
-          <div>
-            <button className="btn" onClick={requestVerification} disabled={busy}>
-              {busy ? 'Sending…' : h.verification_status === 'rejected' ? 'Request verification again' : 'Request verification'}
-            </button>
-          </div>
-        )}
+        {canAsk && <VerificationEvidence hospital={h} evidence={data.evidence} reload={load} />}
       </section>
 
       {summary && (

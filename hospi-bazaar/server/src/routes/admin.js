@@ -11,6 +11,7 @@ const { authenticate, requireType, requireAdminRole } = require('../middleware/a
 const { requiredChecks, failedChecks } = require('../utils/verification');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
+const hospitalReview = require('../services/hospitalVerification');
 
 const router = express.Router();
 router.use(authenticate, requireType('admin'), requireAdminRole('verifier', 'support'));
@@ -336,6 +337,7 @@ router.post('/hospitals/bulk', requireAdminRole('verifier'), asyncHandler(async 
     ids: bulkIdsSchema,
     reason: z.string().trim().max(500).optional(),
   }).parse(req.body);
+  if (d.action === 'verify') throw new ApiError(400, 'Review each hospital’s evidence and checklist before approving');
   if (d.action === 'reject' && (!d.reason || d.reason.length < 5)) {
     throw new ApiError(400, 'Give the hospitals a clear reason (at least 5 characters)');
   }
@@ -352,24 +354,6 @@ router.post('/hospitals/bulk', requireAdminRole('verifier'), asyncHandler(async 
         if (!h) return { id, status: 'failed', message: 'Hospital not found' };
         if (h.verification_status !== 'under_review') {
           return { id, status: 'failed', current_status: h.verification_status, message: `Skipped because status is ${h.verification_status.replace(/_/g, ' ')}` };
-        }
-        if (d.action === 'verify') {
-          await conn.query(
-            `UPDATE hospitals SET verification_status = 'verified', verified_at = NOW(), verified_by = ?, rejection_reason = NULL WHERE id = ?`,
-            [req.user.id, id]
-          );
-          await notify.toHospital(conn, id, { event: 'hospital_verified', title: 'Your hospital is verified', body: 'You can now place orders.' });
-          await notify.toAdmins(conn, { event: 'hospital_verified', title: 'A hospital was verified', body: `Verified by ${req.user.fullName || 'an admin'}.`, entityType: 'hospital', entityId: id }, ['super_admin']);
-          await audit(conn, {
-            actorId: req.user.id,
-            action: 'hospital.verified',
-            entityType: 'hospital',
-            entityId: id,
-            oldValues: { verification_status: h.verification_status },
-            newValues: { verification_status: 'verified', bulk: true, batch_id: batchId },
-            ip: req.ip,
-          });
-          return { id, status: 'updated', current_status: 'verified', message: 'Hospital verified' };
         }
         await conn.query(
           `UPDATE hospitals SET verification_status = 'rejected', verified_at = NULL, verified_by = ?, rejection_reason = ? WHERE id = ?`,
@@ -409,9 +393,13 @@ router.post('/hospitals/bulk', requireAdminRole('verifier'), asyncHandler(async 
 }));
 
 router.get('/hospitals/:id', asyncHandler(async (req, res) => {
-  const [[h]] = await pool.query(`SELECT * FROM hospitals WHERE id = ?`, [idParam(req)]);
+  const id = idParam(req);
+  const [[h]] = await pool.query(`SELECT * FROM hospitals WHERE id = ?`, [id]);
   if (!h) throw new ApiError(404, 'Hospital not found');
-  res.json({ hospital: h });
+  const mayReview = ['super_admin', 'verifier'].includes(req.user.adminRole);
+  const evidence = mayReview ? await hospitalReview.readEvidence(pool, id) : null;
+  res.json({ hospital: h, evidence, duplicate_count: mayReview ? await hospitalReview.duplicates(pool, id) : 0,
+    required_checks: mayReview ? hospitalReview.checks.map(([key,label]) => ({ key,label })) : [] });
 }));
 
 async function transitionHospital(req, { apply, action }) {
@@ -435,13 +423,20 @@ router.post('/hospitals/:id/verify', requireAdminRole('verifier'), asyncHandler(
   const out = await transitionHospital(req, {
     action: 'hospital.verified',
     apply: async (conn, id) => {
+      const review = hospitalReview.reviewSchema.parse(req.body);
+      const evidence = await hospitalReview.readEvidence(conn, id);
+      hospitalReview.requireCurrentEvidence(evidence);
+      const missing = hospitalReview.checks.filter(([key]) => review.checklist[key] !== true).map(([key]) => key);
+      const duplicate = await hospitalReview.duplicates(conn, id);
+      if (duplicate && review.checklist.duplicates_reviewed !== true) missing.push('duplicates_reviewed');
+      if (missing.length) throw new ApiError(422, 'Complete the hospital verification checklist', { failed: missing });
       await conn.query(
         `UPDATE hospitals SET verification_status = 'verified', verified_at = NOW(), verified_by = ?, rejection_reason = NULL WHERE id = ?`,
         [req.user.id, id]
       );
             await notify.toHospital(conn, id, { event: 'hospital_verified', title: 'Your hospital is verified', body: 'You can now place orders.' });
       await notify.toAdmins(conn, { event: 'hospital_verified', title: 'A hospital was verified', body: `Verified by ${req.user.fullName || 'an admin'}.`, entityType: 'hospital', entityId: id }, ['super_admin']);
-      return { verification_status: 'verified' };
+      return { verification_status: 'verified', checklist: review.checklist, source: review.source, reference: review.reference };
     },
   });
   realtime.hospitalVerificationChanged(idParam(req), { notifyHospital: true, notifyAdmins: true });

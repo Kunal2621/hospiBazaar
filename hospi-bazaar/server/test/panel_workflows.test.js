@@ -131,6 +131,8 @@ test('HB-05: normalizeSpecs handles objects, JSON strings, empty, and malformed 
 });
 
 test('HB-08: admin stats hospitals_pending matches under_review queue before and after verify/reject', async () => {
+  const { review, uploadEvidence, submitEvidence } = require('./fixtures/hospitalReview');
+  assert.equal((await submitEvidence(app, h1.token, await uploadEvidence(app, h1.token))).status, 200);
   const beforeStats = await api('get', '/api/admin/stats', adminToken);
   const beforeQueue = await api('get', '/api/admin/hospitals?status=under_review', adminToken);
   assert.equal(beforeStats.body.hospitals_pending, beforeQueue.body.hospitals.length);
@@ -153,7 +155,7 @@ test('HB-08: admin stats hospitals_pending matches under_review queue before and
   // Re-request and verify h1
   assert.equal((await api('post', '/api/hospitals/me/request-verification', h1.token)).status, 200);
   assert.equal((await api('get', '/api/admin/stats', adminToken)).body.hospitals_pending, beforeStats.body.hospitals_pending + 1);
-  assert.equal((await api('post', `/api/admin/hospitals/${h1.hospitalId}/verify`, adminToken)).status, 200);
+  assert.equal((await api('post', `/api/admin/hospitals/${h1.hospitalId}/verify`, adminToken).send(review)).status, 200);
   const verStats = await api('get', '/api/admin/stats', adminToken);
   const verQueue = await api('get', '/api/admin/hospitals?status=under_review', adminToken);
   assert.equal(verStats.body.hospitals_pending, beforeStats.body.hospitals_pending);

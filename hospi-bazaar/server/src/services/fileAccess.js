@@ -26,9 +26,14 @@ async function attachPrivate(db, urls, userId) {
 /** file: a row of uploaded_files. user: the signed-in user's context. */
 async function canView(user, file) {
   if (file.visibility === 'public') return true;
+  const url = `/files/${file.stored_name}`;
+  if (file.hospital_evidence_for) {
+    if (user.type === 'admin') return ['super_admin', 'verifier'].includes(user.adminRole);
+    return user.type === 'hospital_user' && ['hospital_admin', 'purchase_manager'].includes(user.hospitalRole)
+      && Number(file.hospital_evidence_for) === Number(user.hospitalId);
+  }
   if (user.type === 'admin') return true;
   if (Number(file.uploaded_by) === Number(user.id)) return true;
-  const url = `/files/${file.stored_name}`;
   if (user.type === 'supplier_user' && user.supplierId) {
     const [rows] = await pool.query(
       `SELECT 1 FROM supplier_documents WHERE supplier_id = ? AND file_url = ?

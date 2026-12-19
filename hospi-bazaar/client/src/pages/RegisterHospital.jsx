@@ -148,7 +148,7 @@ export default function RegisterHospital() {
                   <option value="clinic">Clinic</option>
                   <option value="nursing_home">Nursing home</option>
                 </SelectField>
-                {t('Registration number', 'registration_number', { hint: 'Clinical establishment or hospital licence number' })}
+                {t('Registration number', 'registration_number', { hint: 'Use the number on the licence or government establishment order. After signup you will enter the issuing authority and upload the certificate.' })}
                 {t('GSTIN', 'gstin', { placeholder: '23ABCDE1234F1Z5' })}
                 {t('PAN', 'pan', { placeholder: 'ABCDE1234F' })}
                 {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}

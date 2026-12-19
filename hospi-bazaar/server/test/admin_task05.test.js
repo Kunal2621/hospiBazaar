@@ -324,16 +324,11 @@ test('bounded bulk product, supplier and hospital workflows record per-record ou
   assert.equal(sRej.body.summary.updated, 1);
   assert.equal(sRej.body.summary.failed, 1);
 
-  // 3) Hospital bulk verify: under_review (ok), unverified (fail), missing (fail)
+  // Hospital approval requires the individual evidence checklist.
   const hBulk = await api('post', '/api/admin/hospitals/bulk', verifierAdmin.token).send({
     action: 'verify', ids: [h2.hospitalId, hUnver.hospitalId, 999998],
   });
-  assert.equal(hBulk.status, 200);
-  assert.equal(hBulk.body.summary.updated, 1);
-  assert.equal(hBulk.body.summary.failed, 2);
-  const hLogs = await api('get', `/api/admin/audit-logs?batch_id=${hBulk.body.batch_id}`, superAdmin.token);
-  assert.equal(hLogs.body.total, 1);
-  assert.equal(hLogs.body.logs[0].action, 'hospital.verified');
+  assert.equal(hBulk.status, 400);
 
   // Verify queue search returns expected records
   const sSearch = await api('get', `/api/admin/suppliers?q=${encodeURIComponent('T05 Supplier SPV')}`, verifierAdmin.token);

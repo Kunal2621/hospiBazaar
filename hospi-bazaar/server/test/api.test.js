@@ -172,6 +172,7 @@ test('hospital registration, login, duplicate GSTIN and validation', async () =>
 });
 
 test('hospital verification flow (decision 7)', async () => {
+  const { review, uploadEvidence, submitEvidence } = require('./fixtures/hospitalReview');
   const login = await request(app).post('/api/auth/login').send({ email: `rao.a.${run}@citycare.in`, password: 'Secret123' });
   const hTok = login.body.token;
   const hospitalId = login.body.user.hospitalId;
@@ -184,6 +185,14 @@ test('hospital verification flow (decision 7)', async () => {
   const hEmailTok = verificationTokenFor(`rao.a.${run}@citycare.in`);
   assert.equal((await request(app).post('/api/auth/verify-email').send({ token: hEmailTok })).status, 200);
 
+  assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', 'Bearer ' + hTok)).status, 422);
+  const file = await uploadEvidence(app, hTok);
+  assert.equal((await submitEvidence(app, hTok, file, { expires_on: '2000-01-01' })).status, 422);
+  assert.equal((await submitEvidence(app, hTok, file)).status, 200);
+  const fileLink = '/api/uploads/link/' + file.split('/').pop();
+  assert.equal((await request(app).get(fileLink).set('Authorization', 'Bearer ' + supportToken)).status, 403);
+  assert.equal((await request(app).get(fileLink).set('Authorization', 'Bearer ' + verifierToken)).status, 200);
+
   assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 200);
   assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 409);
 
@@ -192,7 +201,9 @@ test('hospital verification flow (decision 7)', async () => {
   assert.equal((await request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${supportToken}`)).status, 403);
   assert.equal((await request(app).get('/api/admin/hospitals').set('Authorization', `Bearer ${hTok}`)).status, 403);
 
-  const ok = await request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${verifierToken}`);
+  const verify = body => request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${verifierToken}`).send(body);
+  assert.equal((await verify({ ...review, checklist: { ...review.checklist, address: false } })).status, 422);
+  const ok = await verify(review);
   assert.equal(ok.body.verification_status, 'verified');
 });
 
