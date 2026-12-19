@@ -9,7 +9,11 @@ let transport;
 
 async function sendMail({ to, subject, text }) {
   if (!config.smtp.host) {
-    if (config.env !== 'test') console.log(`\n[email not sent, SMTP_HOST is empty]\nTo: ${to}\nSubject: ${subject}\n${text}\n`);
+    if (config.env === 'development') {
+      console.log(`\n[email not sent, SMTP_HOST is empty]\nTo: ${to}\nSubject: ${subject}\n${text}\n`);
+    } else if (config.env !== 'test') {
+      console.warn(`[email skipped, SMTP_HOST is empty] subject=${JSON.stringify(String(subject || '').slice(0, 120))}`);
+    }
     return { sent: false };
   }
   transport ||= nodemailer.createTransport({

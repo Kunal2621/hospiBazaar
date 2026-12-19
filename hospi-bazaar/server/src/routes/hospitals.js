@@ -5,6 +5,7 @@ const { pool, withTransaction } = require('../db');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const { authenticate, requireHospitalRole } = require('../middleware/auth');
 
 const router = express.Router();
@@ -40,6 +41,7 @@ router.post('/me/request-verification', requireHospitalRole('hospital_admin', 'p
     await notify.toAdmins(conn, { event: 'hospital_verification_requested', title: `${hn.hospital_name} asked for verification`, 
       body: 'Open Hospitals to review and verify before its first order.', entityType: 'hospital', entityId: id }, ['super_admin', 'verifier']);
   });
+  realtime.hospitalVerificationChanged(id, { notifyAdmins: true });
   res.json({ verification_status: 'under_review' });
 }));
 

@@ -23,7 +23,7 @@
 /* ---------- App shell ---------- */
 .shell { min-height: 100vh; display: grid; grid-template-columns: 15.5rem 1fr; }
 .shell__side {
-  position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 1.5rem;
+  position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 1.5rem;
   padding: 1.1rem 0.9rem; background: var(--surface); border-right: 1px solid var(--line);
 }
 .shell__nav { display: grid; gap: 2px; }
@@ -42,8 +42,12 @@
 
 .shell__main { min-width: 0; }
 .shell__bar { display: none; }
-.shell__content { max-width: 66rem; padding: 2rem var(--gutter) 4rem; display: grid; gap: 2rem; align-content: start; }
+.shell__content { width: 100%; min-width: 0; max-width: 66rem; padding: 2rem var(--gutter) 4rem; display: grid; gap: 2rem; align-content: start; }
 .shell__scrim { display: none; }
+.icon-button { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); cursor: pointer; }
+.site-nav__toggle { display: none; }
+.site-nav__drawer { border-top: 1px solid var(--line); background: var(--surface); }
+.site-nav__drawer-inner { display: grid; gap: 0.25rem; padding-block: 0.65rem; }
 
 .page-head { display: grid; gap: 0.5rem; }
 .page-head__row { display: flex; gap: 0.75rem 1rem; align-items: center; flex-wrap: wrap; }
@@ -54,9 +58,9 @@
   .shell { grid-template-columns: 1fr; }
   .shell__side {
     position: fixed; z-index: 40; inset: 0 auto 0 0; width: min(18rem, 86vw); transform: translateX(-100%);
-    transition: transform 0.2s ease-out; box-shadow: var(--shadow-lift);
+    visibility: hidden; transition: transform 0.2s ease-out, visibility 0s linear 0.2s; box-shadow: var(--shadow-lift);
   }
-  .shell__side.is-open { transform: none; }
+  .shell__side.is-open { transform: none; visibility: visible; transition: transform 0.2s ease-out, visibility 0s linear 0s; }
   .shell__scrim.is-open { display: block; position: fixed; z-index: 30; inset: 0; background: rgba(18, 35, 31, 0.45); }
   .shell__bar { display: flex; align-items: center; justify-content: space-between; height: var(--header-h); padding-inline: var(--gutter); background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 20; }
   .icon-button { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); cursor: pointer; }
@@ -65,7 +69,12 @@
 .brand, .site-nav .btn, .site-nav__link { white-space: nowrap; }
 
 @media (max-width: 560px) {
+  .site-header__inner { gap: 0.45rem; }
+  .site-nav { gap: 0.25rem; }
+  .site-nav__link { padding: 0.4rem 0.5rem; font-size: 0.92rem; }
+  .site-header .btn--small { padding: 0 0.65rem; font-size: 0.88rem; }
   .site-nav__link--hide-sm { display: none; }
+  .site-nav__toggle { display: grid; flex-shrink: 0; }
 }
 @media (max-width: 440px) {
   .site-nav__long { display: none; }

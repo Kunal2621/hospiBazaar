@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { ReadError } from '../components/errors/ReadError.jsx';
+import { useState } from 'react';
 import { ExternalLink, FileText } from 'lucide-react';
 import { api, ApiError } from '../api.js';
 import { Link } from 'react-router-dom';
 import { Alert, Loading, StatusBadge, Timeline, useToast } from '../components/ui.jsx';
 import {FileLink , Stat } from '../components/common.jsx';
-import { inr, useAutoRefresh, useLoad } from '../lib.js';
+import { inr, useLoad } from '../lib.js';
 
 const STATUS_COPY = {
   pending: 'We have received your application. A verifier will pick it up soon.',
@@ -26,17 +27,15 @@ const label = (s) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 export default function SupplierDashboard() {
   const { data: summary } = useLoad('/summary');
-  const [data, setData] = useState(null);
-  const [checks, setChecks] = useState([]);
+  const profile = useLoad('/suppliers/me');
+  const data = profile.data;
+  const checklist = useLoad('/suppliers/me/checklist');
+  const checks = checklist.data?.checks || [];
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const toast = useToast();
 
-  const load = () => Promise.all([api('/suppliers/me'), api('/suppliers/me/checklist')])
-    .then(([me, cl]) => { setData(me); setChecks(cl.checks); })
-    .catch((e) => setError(e.message));
-  useEffect(() => { load(); }, []);
-  useAutoRefresh(load);
+  const load = () => Promise.all([profile.reload(), checklist.reload()]);
 
   async function reapply() {
     setBusy(true); setError('');
@@ -45,7 +44,7 @@ export default function SupplierDashboard() {
     finally { setBusy(false); }
   }
 
-  if (!data) return error ? <Alert>{error}</Alert> : <Loading />;
+  if (!data) return profile.failure ? <ReadError {...profile} /> : <Loading />;
   const { supplier: s, verification: v } = data;
   const status = v.verification_status;
 
@@ -59,6 +58,8 @@ export default function SupplierDashboard() {
         <p className="page-head__sub">{label(s.supplier_type)} in {s.city}, {s.state}</p>
       </header>
 
+      <ReadError compact {...profile} />
+      <ReadError compact {...checklist} />
       <Alert>{error}</Alert>
 
       <section className="panel" aria-labelledby="app">
@@ -102,7 +103,7 @@ export default function SupplierDashboard() {
         </section>
       )}
 
-      <div style={{ display: 'grid', gap: '2rem', gridTemplateColumns: 'repeat(auto-fit, minmax(20rem, 1fr))' }}>
+      <div style={{ display: 'grid', gap: '2rem', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 20rem), 1fr))' }}>
         <section className="panel" aria-labelledby="docs">
           <h2 id="docs" style={{ fontSize: '1.2rem' }}>Your documents</h2>
           {data.documents.length === 0 ? (

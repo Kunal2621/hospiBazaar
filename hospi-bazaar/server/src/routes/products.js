@@ -5,8 +5,12 @@ const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
+const { assertNoContact } = require('../utils/contactGuard');
+const { normalizeSpecs } = require('../utils/specs');
+const { parsePagination, pageMeta } = require('../utils/pagination');
 const settings = require('../services/settings');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const { authenticate } = require('../middleware/auth');
 const { supplierMember, verifiedSupplier, idParam } = require('../middleware/guards');
 
@@ -22,7 +26,13 @@ const productSchema = z.object({
   sku: optionalStr(100),
   short_description: optionalStr(500),
   description: optionalStr(8000),
-  specifications: z.record(z.string().max(300)).default({}),
+  specifications: z.preprocess((v) => {
+    if (v === '' || v == null) return {};
+    if (typeof v === 'string') {
+      try { return JSON.parse(v); } catch { return v; }
+    }
+    return v;
+  }, z.record(z.string(), z.coerce.string().max(300)).default({})),
   unit_price: z.coerce.number().positive('Enter a price above zero').max(1e9),
   gst_rate: z.coerce.number().min(0).max(40),
   hsn_code: optionalStr(10),
@@ -90,13 +100,18 @@ const supplier = express.Router();
 supplier.use(authenticate, supplierMember);
 
 supplier.get('/', asyncHandler(async (req, res) => {
+  const { page, limit, offset } = parsePagination(req.query);
+  const [[{ total }]] = await pool.query(
+    'SELECT COUNT(*) AS total FROM products p JOIN categories c ON c.id = p.category_id WHERE p.supplier_id = ?',
+    [req.user.supplierId]
+  );
   const [rows] = await pool.query(
     `SELECT p.id, p.slug, p.name, p.model_number, p.unit_price, p.stock_status, p.status, p.rejection_reason, p.updated_at,
             c.name AS category_name, (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
-       FROM products p JOIN categories c ON c.id = p.category_id WHERE p.supplier_id = ? ORDER BY p.updated_at DESC`,
-    [req.user.supplierId]
+       FROM products p JOIN categories c ON c.id = p.category_id WHERE p.supplier_id = ? ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`,
+    [req.user.supplierId, limit, offset]
   );
-  res.json({ products: rows });
+  res.json({ products: rows, ...pageMeta(total, page, limit) });
 }));
 
 supplier.get('/categories', asyncHandler(async (req, res) => {
@@ -115,23 +130,36 @@ supplier.get('/:id', asyncHandler(async (req, res) => {
   if (!p) throw new ApiError(404, 'Product not found');
   const [images] = await pool.query('SELECT image_url FROM product_images WHERE product_id = ? ORDER BY sort_order, id', [p.id]);
   const [documents] = await pool.query('SELECT document_type, file_url FROM product_documents WHERE product_id = ?', [p.id]);
-  res.json({ product: { ...p, images: images.map((i) => i.image_url), documents } });
+  res.json({ product: { ...p, specifications: normalizeSpecs(p.specifications), images: images.map((i) => i.image_url), documents } });
 }));
+
+async function notifyCartUsers(productId) {
+  try {
+    const [rows] = await pool.query(
+      'SELECT DISTINCT c.user_id FROM cart_items ci JOIN carts c ON c.id = ci.cart_id WHERE ci.product_id = ?',
+      [productId]
+    );
+    if (rows.length) realtime.cartChanged(rows.map((r) => r.user_id));
+  } catch (_) { /* best-effort live hint after commit */ }
+}
 
 supplier.post('/', verifiedSupplier, asyncHandler(async (req, res) => {
   const d = productSchema.parse(req.body);
+  assertNoContact(d.short_description, d.description, ...Object.values(d.specifications || {}));
   const id = await withTransaction(async (conn) => {
     const pid = await writeProduct(conn, req.user.supplierId, d);
     await audit(conn, { actorId: req.user.id, action: 'product.created', entityType: 'product', entityId: pid, ip: req.ip });
     return pid;
   });
+  realtime.productChanged(req.user.supplierId);
   res.status(201).json({ id });
 }));
 
 // Full edit. An approved product goes back for approval, so it leaves the marketplace until re-approved.
 supplier.put('/:id', verifiedSupplier, asyncHandler(async (req, res) => {
   const d = productSchema.parse(req.body);
-  const status = await withTransaction(async (conn) => {
+  assertNoContact(d.short_description, d.description, ...Object.values(d.specifications || {}));
+  const result = await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
     if (p.status === 'pending_approval') throw new ApiError(409, 'This product is being reviewed. Wait for the decision before editing.');
     await writeProduct(conn, req.user.supplierId, d, p.id);
@@ -139,19 +167,24 @@ supplier.put('/:id', verifiedSupplier, asyncHandler(async (req, res) => {
     await conn.query('UPDATE products SET status = ?, rejection_reason = NULL WHERE id = ?', [next, p.id]);
     if (next === 'pending_approval') await notify.toAdmins(conn, { event: 'product_pending', title: `Product waiting for approval: ${d.name}`, entityType: 'product', entityId: p.id }, ['super_admin', 'catalog_manager']);
     await audit(conn, { actorId: req.user.id, action: 'product.updated', entityType: 'product', entityId: p.id, ip: req.ip });
-    return next;
+    return { id: p.id, status: next, prevStatus: p.status };
   });
-  res.json({ status });
+  realtime.productChanged(req.user.supplierId, { includePublic: result.prevStatus === 'approved', notifyAdmins: result.status === 'pending_approval' });
+  if (result.prevStatus === 'approved') await notifyCartUsers(result.id);
+  res.json({ status: result.status });
 }));
 
 // Price and stock changes keep an approved product live.
 supplier.patch('/:id/price-stock', verifiedSupplier, asyncHandler(async (req, res) => {
   const d = z.object({ unit_price: z.coerce.number().positive().max(1e9), stock_status: z.enum(['in_stock', 'made_to_order', 'out_of_stock']) }).parse(req.body);
-  await withTransaction(async (conn) => {
+  const changed = await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
     await conn.query('UPDATE products SET unit_price = ?, stock_status = ? WHERE id = ?', [d.unit_price, d.stock_status, p.id]);
     await audit(conn, { actorId: req.user.id, action: 'product.price_changed', entityType: 'product', entityId: p.id, oldValues: { unit_price: p.unit_price }, newValues: { unit_price: d.unit_price } });
+    return { id: p.id, wasLive: p.status === 'approved' };
   });
+  realtime.productChanged(req.user.supplierId, { includePublic: changed.wasLive });
+  await notifyCartUsers(changed.id);
   res.json({ ok: true });
 }));
 
@@ -163,24 +196,31 @@ supplier.post('/:id/submit', verifiedSupplier, asyncHandler(async (req, res) => 
     await notify.toAdmins(conn, { event: 'product_pending', title: `Product waiting for approval: ${p.name}`, entityType: 'product', entityId: p.id }, ['super_admin', 'catalog_manager']);
     await audit(conn, { actorId: req.user.id, action: 'product.submitted', entityType: 'product', entityId: p.id, ip: req.ip });
   });
+  realtime.productChanged(req.user.supplierId, { notifyAdmins: true });
   res.json({ status: 'pending_approval' });
 }));
 
 supplier.post('/:id/deactivate', asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const pid = await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
     if (p.status !== 'approved') throw new ApiError(409, 'Only a live product can be taken offline');
     await conn.query(`UPDATE products SET status = 'inactive' WHERE id = ?`, [p.id]);
+    return p.id;
   });
+  realtime.productChanged(req.user.supplierId, { includePublic: true });
+  await notifyCartUsers(pid);
   res.json({ status: 'inactive' });
 }));
 
 supplier.post('/:id/activate', asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const pid = await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
     if (p.status !== 'inactive') throw new ApiError(409, 'Only an offline product can be put back live');
     await conn.query(`UPDATE products SET status = 'approved' WHERE id = ?`, [p.id]);
+    return p.id;
   });
+  realtime.productChanged(req.user.supplierId, { includePublic: true });
+  await notifyCartUsers(pid);
   res.json({ status: 'approved' });
 }));
 
@@ -190,6 +230,7 @@ supplier.delete('/:id', asyncHandler(async (req, res) => {
     if (p.status !== 'draft') throw new ApiError(409, 'Only a draft can be deleted. Take a live product offline instead.');
     await conn.query('DELETE FROM products WHERE id = ?', [p.id]);
   });
+  realtime.productChanged(req.user.supplierId);
   res.json({ ok: true });
 }));
 
@@ -236,7 +277,7 @@ market.get('/products', asyncHandler(async (req, res) => {
   if (q.max_price !== undefined) { where.push('p.unit_price <= ?'); params.push(q.max_price); }
   if (q.negotiable) { where.push('p.unit_price > ?'); params.push(await settings.num('negotiation_min_unit_price', 5000)); }
 
-  const order = { newest: 'p.id DESC', price_asc: 'p.unit_price ASC, p.id DESC', price_desc: 'p.unit_price DESC, p.id DESC', name: 'p.name ASC' }[q.sort];
+  const order = { newest: 'p.id DESC', price_asc: 'p.unit_price ASC, p.id DESC', price_desc: 'p.unit_price DESC, p.id DESC', name: 'p.name ASC, p.id DESC' }[q.sort];
   const clause = where.join(' AND ');
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${FROM} WHERE ${clause}`, params);
   const [rows] = await pool.query(
@@ -250,7 +291,7 @@ market.get('/products', asyncHandler(async (req, res) => {
   const minNeg = await settings.num('negotiation_min_unit_price', 5000);
   res.json({
     products: rows.map((r) => ({ ...r, negotiable: r.unit_price > minNeg })),
-    total, page: q.page, pages: Math.max(1, Math.ceil(total / q.limit)),
+    ...pageMeta(total, q.page, q.limit),
   });
 }));
 
@@ -268,7 +309,9 @@ market.get('/products/:slug', asyncHandler(async (req, res) => {
   const minNeg = await settings.num('negotiation_min_unit_price', 5000);
   res.json({
     product: {
-      ...p, images: images.map((i) => i.image_url), documents, service_states: service.map((s) => s.state),
+      ...p,
+      specifications: normalizeSpecs(p.specifications),
+      images: images.map((i) => i.image_url), documents, service_states: service.map((s) => s.state),
       negotiable: p.unit_price > minNeg, negotiation_min_unit_price: minNeg,
     },
   });

@@ -1,4 +1,17 @@
 node_modules/
 client/dist/
 
+# Local environment files and secrets (keep .env.example tracked)
+.env
+.env.*
+!.env.example
+
+server/uploads/
 *.log
+
+# Local backup/recovery artifacts and key material
+backups/
+*.sql.gz
+*.dump
+*.pem
+*.key

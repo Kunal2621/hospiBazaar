@@ -5,7 +5,7 @@
 // transaction connection so a change and its audit/notification rows commit together.
 const { ApiError } = require('../utils/errors');
 const { audit } = require('../utils/audit');
-const { priceLines, gstSplit, round2 } = require('./money');
+const { priceLines, gstSplit, round2, toPaise } = require('./money');
 const settings = require('./settings');
 const notify = require('./notify');
 
@@ -90,7 +90,7 @@ async function settleIfPaid(conn, orderId, byUserId = null) {
   const [[order]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [orderId]);
   if (!order || order.status !== 'payment_pending') return false;
   const [[sum]] = await conn.query(`SELECT COALESCE(SUM(amount), 0) AS paid FROM payments WHERE order_id = ? AND status = 'captured'`, [orderId]);
-  if (sum.paid + 0.005 < order.total_amount) return false;
+  if (toPaise(sum.paid) < toPaise(order.total_amount)) return false;
 
   await setStatus(conn, orderId, 'paid', { by: byUserId, note: 'Payment received' });
   await ensurePayout(conn, order);
@@ -100,16 +100,65 @@ async function settleIfPaid(conn, orderId, byUserId = null) {
 }
 
 /** Record a captured gateway payment (from checkout verification or webhook). Safe to call twice. */
-async function captureGatewayPayment(conn, { razorpayOrderId, razorpayPaymentId, method = null, payload = null }) {
+async function captureGatewayPayment(conn, { razorpayOrderId, razorpayPaymentId, signature = null, method = null, payload = null }) {
   const [[pay]] = await conn.query('SELECT * FROM payments WHERE razorpay_order_id = ? FOR UPDATE', [razorpayOrderId]);
   if (!pay) throw new ApiError(404, 'Payment not found');
-  if (pay.status === 'captured') return { orderId: pay.order_id, already: true };
+  if (pay.razorpay_payment_id && pay.razorpay_payment_id !== razorpayPaymentId) {
+    throw new ApiError(409, 'This payment order already has a different gateway payment reference');
+  }
+  if (!razorpayPaymentId || (payload && (
+    payload.id !== razorpayPaymentId || payload.order_id !== pay.razorpay_order_id ||
+    (payload.amount != null && payload.amount !== toPaise(pay.amount)) ||
+    (payload.currency != null && payload.currency !== pay.currency) ||
+    (payload.status != null && payload.status !== 'captured')
+  ))) throw new ApiError(409, 'Payment details do not match the order');
+  if (['captured', 'refunded', 'partially_refunded'].includes(pay.status)) {
+    if ((method && !pay.method) || (payload && !pay.gateway_payload)) {
+      await conn.query(
+        `UPDATE payments
+            SET method = COALESCE(method, ?),
+                is_emi = IF(COALESCE(method, ?) = 'emi', 1, is_emi),
+                gateway_payload = COALESCE(gateway_payload, ?)
+          WHERE id = ?`,
+        [method, method, payload ? JSON.stringify(payload) : null, pay.id]
+      );
+    }
+    return { orderId: pay.order_id, already: true, status: pay.status };
+  }
   await conn.query(
-    `UPDATE payments SET status = 'captured', razorpay_payment_id = ?, method = ?, is_emi = ?, captured_at = NOW(), gateway_payload = ? WHERE id = ?`,
-    [razorpayPaymentId, method, method === 'emi' ? 1 : 0, payload ? JSON.stringify(payload) : null, pay.id]
+    `UPDATE payments
+        SET status = 'captured',
+            razorpay_payment_id = COALESCE(razorpay_payment_id, ?),
+            razorpay_signature = COALESCE(razorpay_signature, ?),
+            method = COALESCE(method, ?),
+            is_emi = IF(COALESCE(method, ?) = 'emi', 1, is_emi),
+            captured_at = COALESCE(captured_at, NOW()),
+            failure_reason = NULL,
+            gateway_payload = COALESCE(gateway_payload, ?)
+      WHERE id = ?`,
+    [razorpayPaymentId, signature, method, method, payload ? JSON.stringify(payload) : null, pay.id]
   );
-  await settleIfPaid(conn, pay.order_id);
-  return { orderId: pay.order_id, already: false };
+  const settled = await settleIfPaid(conn, pay.order_id);
+  if (!settled) {
+    const [[ord]] = await conn.query('SELECT id, order_number, status FROM orders WHERE id = ?', [pay.order_id]);
+    if (ord && ['cancelled', 'pending_supplier_confirmation'].includes(ord.status)) {
+      await notify.toAdmins(conn, {
+        event: 'payment_needs_review',
+        title: `Captured payment on ${ord.status.replace(/_/g, ' ')} order ${ord.order_number}`,
+        body: `Payment ${razorpayPaymentId} was captured while the order is ${ord.status.replace(/_/g, ' ')}. Review for refund or reconciliation.`,
+        entityType: 'order',
+        entityId: ord.id,
+      }, ['super_admin', 'support']);
+      await audit(conn, {
+        actorId: null,
+        action: ord.status === 'cancelled' ? 'payment.captured_after_cancel' : 'payment.captured_unsettled',
+        entityType: 'order',
+        entityId: ord.id,
+        newValues: { razorpay_payment_id: razorpayPaymentId, order_status: ord.status, amount: pay.amount },
+      });
+    }
+  }
+  return { orderId: pay.order_id, already: false, status: 'captured' };
 }
 
 /** Delivery and installation confirmed: complete the order, release the payout for admin, create warranties. */
@@ -118,7 +167,9 @@ async function completeOrder(conn, orderId, { by = null, note = 'Delivery confir
   await setStatus(conn, orderId, 'completed', { by, note });
 
   const [[open]] = await conn.query(`SELECT COUNT(*) AS n FROM order_disputes WHERE order_id = ? AND status = 'open'`, [orderId]);
-  if (open.n === 0) {
+  const [[refund]] = await conn.query(`SELECT 1 FROM refunds r JOIN payments p ON p.id=r.payment_id
+    WHERE p.order_id=? AND r.status IN ('requested','processed') LIMIT 1`, [orderId]);
+  if (open.n === 0 && !refund) {
     await conn.query(`UPDATE supplier_payouts SET status = 'eligible', eligible_at = NOW() WHERE order_id = ? AND status = 'held'`, [orderId]);
   }
 
@@ -135,7 +186,7 @@ async function completeOrder(conn, orderId, { by = null, note = 'Delivery confir
 
   await notify.toHospital(conn, order.hospital_id, { event: 'order_completed', title: `${order.order_number} completed`, body: items.length ? 'Warranty details are saved under Warranty and service.' : null, entityType: 'order', entityId: orderId });
   await notify.toSupplier(conn, order.supplier_id, { event: 'order_completed', title: `${order.order_number} completed`, body: 'Your payout is queued for release.', entityType: 'order', entityId: orderId });
-  if (open.n === 0) await notify.toAdmins(conn, { event: 'payout_eligible', title: `Payout ready for ${order.order_number}`, entityType: 'order', entityId: orderId }, ['super_admin', 'support']);
+  if (open.n === 0 && !refund) await notify.toAdmins(conn, { event: 'payout_eligible', title: `Payout ready for ${order.order_number}`, entityType: 'order', entityId: orderId }, ['super_admin', 'support']);
 }
 
 async function confirmDelivery(conn, orderId, { by = null, system = false } = {}) {
@@ -161,6 +212,7 @@ async function confirmInstallation(conn, orderId, { by = null, system = false } 
 
 async function cancelOrder(conn, orderId, { by, reason }) {
   const [[order]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [orderId]);
+  if (!order || order.status === 'cancelled') return;
   await conn.query('UPDATE orders SET cancelled_reason = ? WHERE id = ?', [reason || null, orderId]);
   await setStatus(conn, orderId, 'cancelled', { by, note: reason || null });
   await conn.query(`UPDATE supplier_payouts SET status = 'reversed' WHERE order_id = ? AND status IN ('held','eligible')`, [orderId]);
@@ -169,4 +221,198 @@ async function cancelOrder(conn, orderId, { by, reason }) {
   await notify.toSupplier(conn, order.supplier_id, { event: 'order_cancelled', title: text, body: reason, entityType: 'order', entityId: orderId });
 }
 
-module.exports = { setStatus, createOrder, ensurePayout, settleIfPaid, captureGatewayPayment, completeOrder, confirmDelivery, confirmInstallation, cancelOrder };
+const isOfflinePayment = (p) => (
+  !p?.razorpay_payment_id
+  || String(p.razorpay_order_id || '').startsWith('OFFLINE-')
+  || ['bank_transfer', 'cheque', 'cash'].includes(p.method)
+);
+
+const normalizeGatewayRefundStatus = (gwStatus) => {
+  if (gwStatus === 'processed') return 'processed';
+  if (gwStatus === 'failed') return 'failed';
+  return 'requested';
+};
+
+// Call with the payment locked. Use a current read even under MySQL REPEATABLE READ.
+async function refundBalance(conn, pay) {
+  if (!['captured', 'partially_refunded', 'refunded'].includes(pay.status)) {
+    throw new ApiError(409, 'Payment capture must be confirmed before a refund');
+  }
+  const [rows] = await conn.query(
+    'SELECT * FROM refunds WHERE payment_id = ? ORDER BY id DESC FOR UPDATE', [pay.id]);
+  const paid = toPaise(pay.amount);
+  const processed = rows.reduce((n, r) => n + (r.status === 'processed' ? toPaise(r.amount) : 0), 0);
+  if (processed > paid) throw new ApiError(409, 'Refund total exceeds the captured payment');
+  const status = processed === paid ? 'refunded' : processed ? 'partially_refunded' : 'captured';
+  if (status !== pay.status) await conn.query('UPDATE payments SET status = ? WHERE id = ?', [status, pay.id]);
+  return { rows, remaining: (paid - processed) / 100 };
+}
+
+/** Persist a single refund outcome consistently without prematurely finalizing pending or failed refunds. */
+async function applyRefundOutcome(conn, refundId, { razorpayRefundId = null, status, failureReason = null, gatewayStatus = null, payload = null, refundChannel = null }) {
+  const [[ref]] = await conn.query('SELECT * FROM refunds WHERE id = ? FOR UPDATE', [refundId]);
+  if (!ref) throw new ApiError(404, 'Refund not found');
+  const [[pay]] = await conn.query('SELECT * FROM payments WHERE id = ? FOR UPDATE', [ref.payment_id]);
+  if (!pay) throw new ApiError(404, 'Payment not found');
+
+  if ((payload?.payment_id && payload.payment_id !== pay.razorpay_payment_id)
+      || (razorpayRefundId && ref.razorpay_refund_id && razorpayRefundId !== ref.razorpay_refund_id)
+      || (payload?.amount != null && payload.amount !== toPaise(ref.amount))) {
+    throw new ApiError(409, 'Gateway refund does not match the payment or requested amount');
+  }
+  if (ref.status === 'processed') {
+    await refundBalance(conn, pay);
+    return { refundId: ref.id, paymentId: pay.id, orderId: pay.order_id, disputeId: ref.dispute_id, status: ref.status };
+  }
+  // Do not let a delayed non-final webhook regress an already-failed gateway refund ID back to requested.
+  if (ref.status === 'failed' && status === 'requested' && ref.razorpay_refund_id && razorpayRefundId === ref.razorpay_refund_id) {
+    return { refundId: ref.id, paymentId: pay.id, orderId: pay.order_id, disputeId: ref.dispute_id, status: ref.status };
+  }
+  const jsonPayload = payload ? JSON.stringify(payload) : null;
+  const effectiveReason = status === 'processed' ? null : failureReason;
+
+  await conn.query(
+    `UPDATE refunds
+        SET razorpay_refund_id = COALESCE(?, razorpay_refund_id),
+            refund_channel = COALESCE(?, refund_channel),
+            status = ?,
+            gateway_status = COALESCE(?, gateway_status),
+            failure_reason = ?,
+            gateway_payload = COALESCE(?, gateway_payload),
+            processed_at = IF(? = 'processed', COALESCE(processed_at, NOW()), processed_at)
+      WHERE id = ?`,
+    [
+      razorpayRefundId || null,
+      refundChannel || null,
+      status,
+      gatewayStatus || null,
+      effectiveReason ? String(effectiveReason).slice(0, 500) : null,
+      jsonPayload,
+      status,
+      ref.id,
+    ]
+  );
+
+  if (status === 'processed') await refundBalance(conn, pay);
+  if (status !== 'failed') {
+    await conn.query("UPDATE supplier_payouts SET status='held' WHERE order_id=? AND status='eligible'", [pay.order_id]);
+  }
+  return { refundId: ref.id, paymentId: pay.id, orderId: pay.order_id, disputeId: ref.dispute_id, status };
+}
+
+/** Finalize a dispute as refunded only once all refundable payments are confirmed processed. */
+async function reconcileDisputeRefundState(conn, disputeId, { by = null, note = null, ip = null } = {}) {
+  const [[dis]] = await conn.query('SELECT * FROM order_disputes WHERE id = ? FOR UPDATE', [disputeId]);
+  if (!dis) throw new ApiError(404, 'Dispute not found');
+  if (dis.status !== 'open') return { status: dis.status, finalized: dis.status === 'resolved_refund', pendingCount: 0, failedCount: 0 };
+
+  const [[o]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [dis.order_id]);
+  await conn.query(`UPDATE supplier_payouts SET status = 'held' WHERE order_id = ? AND status = 'eligible'`, [o.id]);
+
+  const [payStates] = await conn.query(
+    `SELECT * FROM payments WHERE order_id = ? AND status IN ('captured','partially_refunded','refunded') FOR UPDATE`,
+    [o.id]
+  );
+
+  let pendingCount = 0;
+  let failedCount = 0;
+  let refundedCount = 0;
+  for (const row of payStates) {
+    const { rows, remaining } = await refundBalance(conn, row);
+    if (rows.some(r => r.status === 'requested')) {
+      pendingCount += 1;
+    } else if (remaining === 0) {
+      refundedCount += 1;
+    } else if (rows[0]?.status === 'failed') {
+      failedCount += 1;
+    } else {
+      pendingCount += 1;
+    }
+  }
+
+  const allRefunded = payStates.length > 0 && refundedCount === payStates.length && pendingCount === 0 && failedCount === 0;
+  if (!allRefunded) {
+    return { status: 'open', finalized: false, pendingCount, failedCount };
+  }
+
+  const finalNote = note || dis.resolution_note || 'Refund confirmed';
+  await conn.query(
+    `UPDATE order_disputes SET status = 'resolved_refund', resolution_note = ?, resolved_by = COALESCE(?, resolved_by), resolved_at = NOW() WHERE id = ?`,
+    [finalNote, by || null, dis.id]
+  );
+  await cancelOrder(conn, o.id, { by, reason: `Refunded after a dispute: ${finalNote}` });
+  await notify.toHospital(conn, o.hospital_id, { event: 'dispute_resolved', title: `${o.order_number}: The dispute was resolved with a refund`, body: finalNote, entityType: 'order', entityId: o.id });
+  await notify.toSupplier(conn, o.supplier_id, { event: 'dispute_resolved', title: `${o.order_number}: The dispute was resolved with a refund`, body: finalNote, entityType: 'order', entityId: o.id });
+  await audit(conn, { actorId: by || null, action: 'dispute.resolved_refund', entityType: 'dispute', entityId: dis.id, ip });
+  return { status: 'resolved_refund', finalized: true, pendingCount: 0, failedCount: 0 };
+}
+
+/** Handle Razorpay refund webhook events (`refund.created`, `refund.processed`, `refund.failed`) idempotently. */
+async function recordRefundWebhook(conn, { event, refundEntity }) {
+  if (!refundEntity?.id) return null;
+  let [[ref]] = await conn.query('SELECT * FROM refunds WHERE razorpay_refund_id = ? FOR UPDATE', [refundEntity.id]);
+  if (!ref && refundEntity.notes?.local_refund_id) {
+    [[ref]] = await conn.query(`SELECT r.* FROM refunds r JOIN payments p ON p.id=r.payment_id
+      WHERE r.id=? AND p.razorpay_payment_id=? AND r.razorpay_refund_id IS NULL AND r.status='requested'
+      AND (? IS NULL OR ROUND(r.amount * 100)=?)
+      AND (r.idempotency_key IS NULL OR ? IS NULL OR r.idempotency_key=?) FOR UPDATE`,
+    [
+      Number(refundEntity.notes.local_refund_id),
+      refundEntity.payment_id,
+      refundEntity.amount ?? null,
+      refundEntity.amount ?? null,
+      refundEntity.notes.idempotency_key || null,
+      refundEntity.notes.idempotency_key || null,
+    ]);
+  }
+  if (!ref && refundEntity.payment_id && !refundEntity.notes?.local_refund_id && !refundEntity.receipt) {
+    [[ref]] = await conn.query(
+      `SELECT r.* FROM refunds r JOIN payments p ON p.id = r.payment_id
+        WHERE p.razorpay_payment_id = ? AND r.razorpay_refund_id IS NULL AND r.status='requested' AND ROUND(r.amount * 100) = ?
+        ORDER BY r.id DESC LIMIT 1 FOR UPDATE`,
+      [refundEntity.payment_id, refundEntity.amount]
+    );
+  }
+  if (!ref && refundEntity.payment_id) {
+    const [[pay]] = await conn.query('SELECT * FROM payments WHERE razorpay_payment_id = ? FOR UPDATE', [refundEntity.payment_id]);
+    if (pay) {
+      if (!Number.isSafeInteger(refundEntity.amount) || refundEntity.amount <= 0 || refundEntity.amount > toPaise(pay.amount)) {
+        throw new ApiError(400, 'Invalid refund amount');
+      }
+      const [[openDis]] = await conn.query(`SELECT id FROM order_disputes WHERE order_id = ? AND status = 'open' ORDER BY id DESC LIMIT 1 FOR UPDATE`, [pay.order_id]);
+      const [ins] = await conn.query(
+        `INSERT INTO refunds (payment_id, dispute_id, refund_channel, razorpay_refund_id, amount, reason, status)
+         VALUES (?, ?, 'razorpay', ?, ?, 'Recorded from Razorpay webhook', 'requested')`,
+        [pay.id, openDis?.id || null, refundEntity.id, refundEntity.amount / 100]
+      );
+      [[ref]] = await conn.query('SELECT * FROM refunds WHERE id = ? FOR UPDATE', [ins.insertId]);
+    }
+  }
+  if (!ref) return null;
+
+  const targetStatus = event === 'refund.processed' ? 'processed'
+    : event === 'refund.failed' ? 'failed'
+      : normalizeGatewayRefundStatus(refundEntity.status);
+  const gwStatus = refundEntity.status || (event === 'refund.processed' ? 'processed' : event === 'refund.failed' ? 'failed' : 'pending');
+  const failMsg = targetStatus === 'failed' ? (refundEntity.error_description || 'Refund failed') : null;
+
+  const out = await applyRefundOutcome(conn, ref.id, {
+    razorpayRefundId: refundEntity.id,
+    status: targetStatus,
+    failureReason: failMsg,
+    gatewayStatus: gwStatus,
+    payload: refundEntity,
+    refundChannel: 'razorpay',
+  });
+  if (out.disputeId) {
+    await reconcileDisputeRefundState(conn, out.disputeId);
+  }
+  return out;
+}
+
+module.exports = {
+  setStatus, createOrder, ensurePayout, settleIfPaid, captureGatewayPayment,
+  completeOrder, confirmDelivery, confirmInstallation, cancelOrder,
+  isOfflinePayment, normalizeGatewayRefundStatus, applyRefundOutcome,
+  reconcileDisputeRefundState, recordRefundWebhook, refundBalance,
+};

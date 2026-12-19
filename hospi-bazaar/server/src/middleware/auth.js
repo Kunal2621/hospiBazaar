@@ -5,14 +5,39 @@ const config = require('../config');
 const { pool } = require('../db');
 const { ApiError, asyncHandler } = require('../utils/errors');
 
-function signToken(userId) {
-  return jwt.sign({ sub: userId }, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
+function toEpochSec(val) {
+  if (val === null || val === undefined) return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.floor(n) : null;
 }
 
-/** Load the user plus their hospital/supplier membership (the "context" used for permissions). */
-async function loadContext(userId) {
+function signToken(userId, passwordChangedAt = undefined) {
+  const payload = { sub: userId };
+  if (passwordChangedAt !== undefined) {
+    payload.pca = toEpochSec(passwordChangedAt);
+  }
+  return jwt.sign(payload, config.jwt.secret, { algorithm: 'HS256', expiresIn: config.jwt.expiresIn });
+}
+
+function isTokenRevokedByPasswordChange(tokenIat, tokenPca, passwordChangedAt) {
+  const changedSec = toEpochSec(passwordChangedAt);
+  if (changedSec === null) return false;
+  if (typeof tokenIat !== 'number' || !Number.isFinite(tokenIat)) return true;
+  if (tokenIat < changedSec) return true;
+  if (tokenIat === changedSec) {
+    // Same-second issuance: fail closed unless the token explicitly records this password_changed_at epoch.
+    const pcaSec = toEpochSec(tokenPca);
+    return pcaSec === null || pcaSec < changedSec;
+  }
+  return false;
+}
+
+/** Load the user plus their hospital/supplier membership and password-change epoch. */
+async function loadContextWithMeta(userId) {
   const [[user]] = await pool.query(
-        `SELECT id, full_name, email, email_verified_at, mobile, user_type, admin_role, status FROM users WHERE id = ?`,
+        `SELECT id, full_name, email, email_verified_at, mobile, user_type, admin_role, status,
+                UNIX_TIMESTAMP(password_changed_at) AS password_changed_at
+           FROM users WHERE id = ?`,
     [userId]
   );
   if (!user) return null;
@@ -46,7 +71,13 @@ async function loadContext(userId) {
     );
     if (m) { ctx.supplierId = m.supplier_id; ctx.supplierRole = m.role; }
   }
-  return ctx;
+  return { ctx, passwordChangedAt: user.password_changed_at };
+}
+
+/** Load the user plus their hospital/supplier membership (the "context" used for permissions). */
+async function loadContext(userId) {
+  const loaded = await loadContextWithMeta(userId);
+  return loaded ? loaded.ctx : null;
 }
 
 const authenticate = asyncHandler(async (req, _res, next) => {
@@ -56,21 +87,25 @@ const authenticate = asyncHandler(async (req, _res, next) => {
 
   let payload;
   try {
-    payload = jwt.verify(token, config.jwt.secret);
+    payload = jwt.verify(token, config.jwt.secret, { algorithms: ['HS256'] });
   } catch (_) {
     throw new ApiError(401, 'Invalid or expired token');
   }
+  const userId = Number(payload?.sub);
+  if (!Number.isInteger(userId) || userId <= 0) throw new ApiError(401, 'Invalid or expired token');
 
-  const ctx = await loadContext(payload.sub);
-  if (!ctx || ctx.status !== 'active') throw new ApiError(401, 'Account not available');
-    // A password change or reset signs out every session that started before it.
+  const loaded = await loadContextWithMeta(userId);
+  if (!loaded || loaded.ctx.status !== 'active') throw new ApiError(401, 'Account not available');
+  // A password change or reset signs out every session that started before it.
   // UNIX_TIMESTAMP is read in the same database time zone that NOW() wrote it in, so the
   // comparison stays right even when Node and MySQL run in different time zones.
-  const [[pw]] = await pool.query('SELECT UNIX_TIMESTAMP(password_changed_at) AS changed_at FROM users WHERE id = ?', [ctx.id]);
-  if (pw.changed_at && payload.iat < Math.floor(Number(pw.changed_at))) {
+  if (isTokenRevokedByPasswordChange(payload.iat, payload.pca, loaded.passwordChangedAt)) {
     throw new ApiError(401, 'Your password was changed. Please sign in again.');
   }
-  req.user = ctx;
+  req.user = loaded.ctx;
+  req.tokenIat = typeof payload.iat === 'number' ? payload.iat : null;
+  req.tokenPca = payload.pca !== undefined ? toEpochSec(payload.pca) : undefined;
+  req.tokenExp = typeof payload.exp === 'number' ? payload.exp : null;
   next();
 });
 
@@ -96,4 +131,4 @@ const requireHospitalRole = (...roles) => (req, _res, next) => {
   next();
 };
 
-module.exports = { signToken, loadContext, authenticate, requireType, requireAdminRole, requireHospitalRole };
+module.exports = { signToken, isTokenRevokedByPasswordChange, loadContext, loadContextWithMeta, authenticate, requireType, requireAdminRole, requireHospitalRole };

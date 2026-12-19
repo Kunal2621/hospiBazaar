@@ -5,10 +5,12 @@
 // then: DB_NAME=hospi_bazaar_test npm test
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
 
 process.env.NODE_ENV = 'test';
+const config = require('../src/config');
 const app = require('../src/app');
 const { pool } = require('../src/db');
 
@@ -45,8 +47,70 @@ const supplierBody = async (suffix, overrides = {}) => ({
 });
 
 let adminToken; let verifierToken; let supportToken;
+let smtpServer;
+const sentMail = [];
+let prevSmtp;
+
+function startSmtpSink() {
+  return new Promise((resolve) => {
+    const srv = net.createServer((sock) => {
+      let buf = '';
+      let inData = false;
+      let to = '';
+      let dataBuf = '';
+      sock.write('220 localhost ESMTP sink\r\n');
+      sock.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        while (true) {
+          if (inData) {
+            const endIdx = buf.indexOf('\r\n.\r\n');
+            if (endIdx === -1) break;
+            dataBuf += buf.slice(0, endIdx);
+            buf = buf.slice(endIdx + 5);
+            inData = false;
+            const decoded = dataBuf
+              .replace(/=\r?\n/g, '')
+              .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+            sentMail.push({ to, body: decoded });
+            to = '';
+            dataBuf = '';
+            sock.write('250 OK\r\n');
+            continue;
+          }
+          const nl = buf.indexOf('\r\n');
+          if (nl === -1) break;
+          const line = buf.slice(0, nl);
+          buf = buf.slice(nl + 2);
+          const upper = line.toUpperCase();
+          if (upper.startsWith('EHLO') || upper.startsWith('HELO')) sock.write('250-localhost\r\n250 OK\r\n');
+          else if (upper.startsWith('MAIL FROM')) sock.write('250 OK\r\n');
+          else if (upper.startsWith('RCPT TO')) { to = line; sock.write('250 OK\r\n'); }
+          else if (upper === 'DATA') { inData = true; sock.write('354 End with <CRLF>.<CRLF>\r\n'); }
+          else if (upper === 'QUIT') { sock.write('221 Bye\r\n'); sock.end(); }
+          else sock.write('250 OK\r\n');
+        }
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+}
+
+function verificationTokenFor(email) {
+  const entry = [...sentMail].reverse().find((m) => m.to.toLowerCase().includes(email.toLowerCase()) && m.body.includes('/verify-email?token='));
+  assert.ok(entry, `Expected verification email for ${email}`);
+  const match = entry.body.match(/\/verify-email\?token=([a-f0-9]+)/);
+  assert.ok(match, `Expected verification token in email for ${email}`);
+  return match[1];
+}
 
 before(async () => {
+  smtpServer = await startSmtpSink();
+  prevSmtp = { ...config.smtp };
+  config.smtp.host = '127.0.0.1';
+  config.smtp.port = smtpServer.address().port;
+  config.smtp.user = '';
+  config.smtp.pass = '';
+
   const [[eq]] = await pool.query(`SELECT id FROM categories WHERE slug = 'patient-monitors-ecg'`);
   const [[fu]] = await pool.query(`SELECT id FROM categories WHERE slug = 'hospital-beds'`);
   equipmentCatId = eq.id; furnitureCatId = fu.id;
@@ -63,7 +127,11 @@ before(async () => {
   supportToken = await mk('support');
 });
 
-after(async () => { await pool.end(); });
+after(async () => {
+  if (prevSmtp) Object.assign(config.smtp, prevSmtp);
+  if (smtpServer) await new Promise((r) => smtpServer.close(r));
+  await pool.end();
+});
 
 test('health check and public lookups', async () => {
   assert.equal((await request(app).get('/api/health')).status, 200);
@@ -111,6 +179,11 @@ test('hospital verification flow (decision 7)', async () => {
   // admin cannot verify before the hospital asks
   assert.equal((await request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${verifierToken}`)).status, 409);
 
+  // unverified email blocks verification request with 409; once email is verified, request succeeds
+  assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 409);
+  const hEmailTok = verificationTokenFor(`rao.a.${run}@citycare.in`);
+  assert.equal((await request(app).post('/api/auth/verify-email').send({ token: hEmailTok })).status, 200);
+
   assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 200);
   assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 409);
 
@@ -139,6 +212,11 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   // cannot verify straight from pending
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/verify`).send({ checklist: {} })).status, 422);
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/reject`).send({ reason: 'Documents unclear' })).status, 409);
+
+  // unverified supplier owner email blocks start-verification with 409; once verified, start-verification succeeds
+  assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/start-verification`)).status, 409);
+  const sEmailTok = verificationTokenFor(`sales.a.${run}@medibeds.in`);
+  assert.equal((await request(app).post('/api/auth/verify-email').send({ token: sEmailTok })).status, 200);
 
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/start-verification`)).status, 200);
 

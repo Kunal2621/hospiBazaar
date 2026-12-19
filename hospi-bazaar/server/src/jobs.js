@@ -3,15 +3,21 @@
 // Background work. Every job is safe to run twice, so a restart or a second server does no harm.
 const nodemailer = require('nodemailer');
 const config = require('./config');
-const { pool, withTransaction } = require('./db');
+const { pool, withTransaction, createLockConnection } = require('./db');
 const orders = require('./services/orders');
 const notify = require('./services/notify');
+const realtime = require('./services/realtime');
 const { sweepExpired } = require('./routes/negotiations');
 const { invoiceForOrder } = require('./services/invoiceData');
 
 async function expireQuotations() {
-  const [rows] = await pool.query(`SELECT id FROM quotations WHERE status = 'submitted' AND valid_until < CURDATE()`);
-  for (const q of rows) await pool.query(`UPDATE quotations SET status = 'expired' WHERE id = ? AND status = 'submitted'`, [q.id]);
+  const [rows] = await pool.query(
+    `SELECT q.id, q.supplier_id, r.hospital_id FROM quotations q JOIN rfqs r ON r.id = q.rfq_id WHERE q.status = 'submitted' AND q.valid_until < CURDATE()`
+  );
+  for (const q of rows) {
+    const [upd] = await pool.query(`UPDATE quotations SET status = 'expired' WHERE id = ? AND status = 'submitted'`, [q.id]);
+    if (upd.affectedRows > 0) realtime.rfqChanged({ hospitalId: q.hospital_id, supplierIds: [q.supplier_id] });
+  }
   return rows.length;
 }
 
@@ -23,13 +29,24 @@ async function autoConfirmDeliveries() {
         AND NOT EXISTS (SELECT 1 FROM order_disputes x WHERE x.order_id = o.id AND x.status = 'open')`);
   let n = 0;
   for (const r of rows) {
-    await withTransaction(async (conn) => {
-      const [[o]] = await conn.query('SELECT status FROM orders WHERE id = ? FOR UPDATE', [r.order_id]);
+    const parties = await withTransaction(async (conn) => {
+      const [[o]] = await conn.query('SELECT status, hospital_id, supplier_id FROM orders WHERE id = ? FOR UPDATE', [r.order_id]);
+      if (!o || o.status !== r.status) return null;
+      const [[due]] = await conn.query(
+        `SELECT order_id FROM deliveries WHERE order_id = ? AND auto_confirm_at <= NOW()
+         AND IF(? = 'delivered', buyer_confirmed_at IS NULL, installation_confirmed_at IS NULL) FOR UPDATE`,
+        [r.order_id, o.status]);
+      if (!due) return null;
+      const [[dispute]] = await conn.query(
+        "SELECT id FROM order_disputes WHERE order_id = ? AND status = 'open' LIMIT 1 FOR UPDATE", [r.order_id]);
+      if (dispute) return null;
       if (o.status === 'delivered') await orders.confirmDelivery(conn, r.order_id, { system: true });
       else if (o.status === 'installed') await orders.confirmInstallation(conn, r.order_id, { system: true });
-      else return;
+      else return null;
       n += 1;
+      return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
     });
+    if (parties) realtime.orderChanged({ ...parties, includeReports: true, includeWarranties: true });
   }
   return n;
 }
@@ -73,21 +90,69 @@ async function sendBatch() {
   return rows.length;
 }
 
-async function runAll() {
+async function withJobLock(lockName, fn) {
+  let conn;
+  try {
+    conn = await createLockConnection();
+    const [[row]] = await conn.query('SELECT GET_LOCK(?, 0) AS got', [lockName]);
+    if (!row || Number(row.got) !== 1) return 0;
+    return await fn();
+  } finally {
+    if (conn) {
+      try { await conn.query('SELECT RELEASE_LOCK(?)', [lockName]); } catch (_) { /* ignore */ }
+      try { await conn.end(); } catch (_) { /* ignore */ }
+    }
+  }
+}
+
+async function runSweep() {
   const out = {};
-  for (const [name, fn] of Object.entries({ negotiations: sweepExpired, quotations: expireQuotations, deliveries: autoConfirmDeliveries, emails: sendPendingEmails })) {
+  for (const [name, fn] of Object.entries({ negotiations: sweepExpired, quotations: expireQuotations, deliveries: autoConfirmDeliveries })) {
     try { out[name] = await fn(); } catch (e) { console.error(`Job ${name} failed:`, e.message); }
   }
   return out;
 }
 
-function start(everyMs = 5 * 60 * 1000) {
-  const t = setInterval(runAll, everyMs);
-  t.unref();
-  setTimeout(runAll, 5000).unref();
-  // Emails go out within about 15 seconds instead of waiting for the 5-minute round.
-  const m = setInterval(() => sendPendingEmails().catch((e) => console.error('Email job failed:', e.message)), 15 * 1000);
-  m.unref();
+async function runAll() {
+  const out = await runSweep();
+  try { out.emails = await withJobLock('hb_jobs_email', sendPendingEmails); } catch (e) { console.error('Job emails failed:', e.message); }
+  return out;
 }
 
-module.exports = { runAll, start, expireQuotations, autoConfirmDeliveries, sendPendingEmails };
+let handles = [];
+const activeRuns = new Set();
+const track = (promise) => {
+  activeRuns.add(promise);
+  promise.finally(() => activeRuns.delete(promise));
+  return promise;
+};
+
+function stop() {
+  for (const h of handles) {
+    clearInterval(h);
+    clearTimeout(h);
+  }
+  handles = [];
+}
+
+async function drain() {
+  stop();
+  if (activeRuns.size) await Promise.allSettled([...activeRuns]);
+}
+
+function start(everyMs = 5 * 60 * 1000) {
+  stop();
+  const safeSweep = () => track(withJobLock('hb_jobs_sweep', runSweep).catch((e) => console.error('Jobs sweep failed:', e.message)));
+  const safeEmails = () => track(withJobLock('hb_jobs_email', sendPendingEmails).catch((e) => console.error('Email job failed:', e.message)));
+  const t = setInterval(safeSweep, everyMs);
+  t.unref();
+  const boot = setTimeout(safeSweep, 5000);
+  boot.unref();
+  // Emails go out within about 15 seconds instead of waiting for the 5-minute round.
+  const m = setInterval(safeEmails, 15 * 1000);
+  m.unref();
+  handles = [t, boot, m];
+  return { stop, drain };
+}
+
+module.exports = { runAll, start, stop, drain, withJobLock, expireQuotations, autoConfirmDeliveries, sendPendingEmails };

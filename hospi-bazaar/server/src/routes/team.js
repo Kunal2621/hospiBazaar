@@ -3,7 +3,7 @@
 // A hospital's own team. Only the hospital admin manages it.
 const crypto = require('crypto');
 const express = require('express');
-const bcrypt = require('bcryptjs');
+const { hashPassword } = require('../services/password');
 const { pool, withTransaction } = require('../db');
 const { z, userSchema } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
@@ -12,6 +12,7 @@ const { authenticate, requireHospitalRole } = require('../middleware/auth');
 const { idParam } = require('../middleware/guards');
 const { sendResetLink } = require('../services/passwordReset');
 const { sendMail } = require('../services/mailer');
+const realtime = require('../services/realtime');
 
 const router = express.Router();
 router.use(authenticate, requireHospitalRole('hospital_admin'));
@@ -64,7 +65,7 @@ router.get('/', asyncHandler(async (req, res) => {
 const inviteSchema = z.object({ full_name: userSchema.shape.full_name, email: userSchema.shape.email, mobile: userSchema.shape.mobile, role: z.enum(ROLES) });
 router.post('/invite', asyncHandler(async (req, res) => {
   const d = inviteSchema.parse(req.body);
-  const hash = await bcrypt.hash(crypto.randomBytes(24).toString('hex'), 12); // unknown to everyone; they choose their own
+  const hash = await hashPassword(crypto.randomBytes(24).toString('hex')); // unknown to everyone; they choose their own
   const who = await withTransaction(async (conn) => {
     const [[c]] = await conn.query(`SELECT COUNT(*) AS n FROM hospital_users WHERE hospital_id = ? AND status <> 'suspended' FOR UPDATE`, [req.user.hospitalId]);
     if (c.n >= MAX_MEMBERS) throw new ApiError(409, `A team can have up to ${MAX_MEMBERS} people`);
@@ -80,6 +81,7 @@ router.post('/invite', asyncHandler(async (req, res) => {
     return { id: r.insertId, email: d.email, full_name: d.full_name };
   });
   const out = await sendInvite(req, who, d.role);
+  realtime.teamChanged(req.user.hospitalId);
   res.status(201).json({ id: who.id, emailed: out.emailed });
 }));
 
@@ -101,6 +103,8 @@ router.patch('/:userId/role', asyncHandler(async (req, res) => {
     await conn.query('UPDATE hospital_users SET role = ? WHERE hospital_id = ? AND user_id = ?', [role, req.user.hospitalId, m.user_id]);
     await audit(conn, { actorId: req.user.id, action: 'team.role_changed', entityType: 'user', entityId: m.user_id, oldValues: { role: m.role }, newValues: { role }, ip: req.ip });
   });
+  realtime.notifyAuthChanged(idParam(req, 'userId'), 'updated');
+  realtime.teamChanged(req.user.hospitalId);
   res.json({ ok: true });
 }));
 
@@ -117,6 +121,8 @@ router.post('/:userId/deactivate', asyncHandler(async (req, res) => {
     return m2;
   });
   // Their sessions stop working at once: every request re-checks the account and the membership.
+  realtime.notifyAuthChanged(m.user_id, 'revoked');
+  realtime.teamChanged(req.user.hospitalId);
   if (m.member_status === 'active') {
     try { await sendMail({ to: m.email, subject: 'Your Hospi Bazaar access was removed', text: `Hello ${m.full_name},\n\nYour access to your hospital's team on Hospi Bazaar was removed by your hospital admin.` }); }
     catch (e) { console.error('Team removal email failed:', e.message); }
@@ -138,6 +144,7 @@ router.post('/:userId/reactivate', asyncHandler(async (req, res) => {
   });
   let emailed = null;
   if (m.never) emailed = (await sendInvite(req, { id: m.user_id, email: m.email, full_name: m.full_name }, m.role)).emailed;
+  realtime.teamChanged(req.user.hospitalId);
   res.json({ ok: true, emailed });
 }));
 

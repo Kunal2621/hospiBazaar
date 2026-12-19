@@ -1,3 +1,5 @@
+import { registrationErrors } from '../validation.js';
+import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api.js';
@@ -18,12 +20,6 @@ const STEP_FIELDS = {
   offer: ['has_own_factory', 'factory_address', 'trademark_number', 'brands', 'categories', 'states', 'service_capability_note'],
   bank: ['account_holder_name', 'account_number', 'ifsc', 'cancelled_cheque_url', 'documents'],
   account: ['full_name', 'user_email', 'user_mobile', 'password', 'terms_accepted'],
-};
-const REQUIRED = {
-  company: ['company_name', 'pan', 'gstin', 'phone', 'email', 'business_proof_number', 'registered_address', 'city', 'state', 'pincode'],
-  offer: [],
-  bank: ['account_holder_name', 'account_number', 'ifsc', 'cancelled_cheque_url'],
-  account: ['full_name', 'user_email', 'user_mobile', 'password'],
 };
 const stepOf = (field) => Object.keys(STEP_FIELDS).find((s) => STEP_FIELDS[s].includes(field));
 
@@ -52,7 +48,7 @@ const SERVER_KEY = { 'user.full_name': 'full_name', 'user.email': 'user_email', 
 export default function RegisterSupplier() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
-  const { values, bind } = useFields(INITIAL);
+  const { values, bind: originalBind } = useFields(INITIAL);
   const [docUrls, setDocUrls] = useState({});
   const [categories, setCategories] = useState([]);
   const [picked, setPicked] = useState([]);
@@ -67,33 +63,62 @@ export default function RegisterSupplier() {
     api('/terms/supplier').then((d) => setTerms(d.terms)).catch(() => {});
   }, []);
 
-  const errorSteps = useMemo(() => new Set(Object.keys(errors).map(stepOf).filter(Boolean)), [errors]);
+  const errorSteps = useMemo(() => new Set(Object.keys(errors).filter(k => errors[k]).map(stepOf).filter(Boolean)), [errors]);
   const idx = STEPS.findIndex((s) => s.id === step);
   const err = (name) => errors[name];
   const dealer = isDealerType(values.supplier_type);
-  const togglePick = (id) => { setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); setErrors((e) => ({ ...e, categories: undefined })); };
+  const togglePick = (id) => { setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); if (errors.categories) setErrors(e => ({ ...e, categories: undefined })); };
+
+  function bind(name) {
+    const field = originalBind(name);
+    return {
+      ...field,
+      onBlur: () => {
+        const problem = registrationErrors(values, [name])[name];
+        setErrors(old => ({ ...old, [name]: problem }));
+      },
+      onChange: event => {
+        field.onChange(event);
+        const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+        const next = { ...values, [name]: value };
+        setErrors(old => {
+          const updated = { ...old };
+          if (old[name]) updated[name] = registrationErrors(next, [name])[name];
+          if (name === 'supplier_type' || name === 'has_own_factory') {
+            delete updated.factory_address;
+            delete updated.trademark_number;
+            delete updated.documents;
+          }
+          return updated;
+        });
+      },
+    };
+  }
 
   function checkStep(id) {
-    const missing = {};
-    for (const f of REQUIRED[id]) if (!String(values[f]).trim()) missing[f] = 'Required';
-    if (id === 'offer') {
-      if (picked.length === 0) missing.categories = 'Choose at least one category';
-      if (!dealer && values.has_own_factory && !values.factory_address.trim()) missing.factory_address = 'Required';
-    }
-    setErrors((e) => {
-      const next = { ...e };
-      for (const f of STEP_FIELDS[id]) delete next[f];
-      return { ...next, ...missing };
+    const missing = registrationErrors(values, STEP_FIELDS[id], picked);
+    setErrors(old => {
+      const updated = { ...old };
+      for (const key of STEP_FIELDS[id]) delete updated[key];
+      return { ...updated, ...missing };
     });
-    if (Object.keys(missing).length) focusFirstError();
-    return Object.keys(missing).length === 0;
+    if (!Object.keys(missing).length) return true;
+    setStep(id);
+    setFormError('Check the highlighted fields before continuing.');
+    focusFirstError();
+    return false;
   }
-  const next = () => { if (checkStep(step)) setStep(STEPS[idx + 1].id); };
+  const next = () => {
+    if (checkStep(step)) {
+      setFormError('');
+      setStep(STEPS[idx + 1].id);
+    }
+  };
 
   async function submit(e) {
     e.preventDefault();
-    if (!checkStep('account')) return;
-    if (!values.terms_accepted) { setErrors((x) => ({ ...x, terms_accepted: 'Accept the Terms & Conditions to continue' })); focusFirstError(); return; }
+    if (step !== 'account') return next();
+    for (const { id } of STEPS) if (!checkStep(id)) return;
     setBusy(true); setFormError('');
     const v = values;
     const ownFactory = !dealer && v.has_own_factory;
@@ -122,7 +147,8 @@ export default function RegisterSupplier() {
         const mapped = {};
         for (const [k, msg] of Object.entries(ex.fields || {})) {
           const key = SERVER_KEY[k] || k.replace(/^supplier\./, '').replace(/^bank\./, '');
-          mapped[key.startsWith('documents') ? 'documents' : key] = msg;
+          const group = key.split('.')[0];
+          mapped[group === 'service_locations' ? 'states' : group] = msg;
         }
         setErrors(mapped);
         setFormError(Object.keys(mapped).length ? 'Some details need fixing. The steps marked with ! show where.' : ex.message);
@@ -137,11 +163,11 @@ export default function RegisterSupplier() {
   const t = (label, name, extra = {}) => <TextField label={label} error={err(name)} {...bind(name)} {...extra} />;
 
   return (
-    <form onSubmit={submit} noValidate>
+    <ValidatedForm onSubmit={submit} noValidate>
       <Wizard
         title="Apply as a supplier"
         intro="Our team reviews every application. You can list products and quote on RFQs once you are verified."
-        steps={STEPS} current={step} onGo={setStep} errorSteps={errorSteps}
+        steps={STEPS} current={step} onGo={id => { if (STEPS.findIndex(s => s.id === id) < idx || checkStep(step)) setStep(id); }} errorSteps={errorSteps}
       >
         <div style={{ display: 'grid', gap: '1rem' }}>
           <Alert>{formError}</Alert>
@@ -156,8 +182,8 @@ export default function RegisterSupplier() {
                   <option value="authorised_dealer">Authorised dealer</option>
                   <option value="distributor">Distributor</option>
                 </SelectField>
-                {t('PAN', 'pan', { maxLength: 10, placeholder: 'AAACM1234B' })}
-                {t('GSTIN', 'gstin', { maxLength: 15, placeholder: '27AAACM1234B1Z5' })}
+                {t('PAN', 'pan', { placeholder: 'AAACM1234B' })}
+                {t('GSTIN', 'gstin', { placeholder: '27AAACM1234B1Z5' })}
                 {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}
                 {t('Company email', 'email', { type: 'email' })}
                 {t('Website', 'website', { optional: true, placeholder: 'https://' })}
@@ -173,7 +199,7 @@ export default function RegisterSupplier() {
               <div className="form-grid">
                 {t('City', 'city')}
                 {t('State', 'state')}
-                {t('Pincode', 'pincode', { maxLength: 6, inputMode: 'numeric' })}
+                {t('Pincode', 'pincode', { inputMode: 'numeric' })}
               </div>
             </StepPanel>
           )}
@@ -197,14 +223,14 @@ export default function RegisterSupplier() {
 
               <div className="reg__section">
                 <h3 className="reg__section-title">Categories</h3>
-                {err('categories') && <span className="field__error">{err('categories')}</span>}
+                {err('categories') && <span id="category-error" className="field__error">{err('categories')}</span>}
                 {categories.map((g) => (
                   <div key={g.id} className="reg__group">
                     <span className="reg__group-name">{g.name}</span>
                     <div className="choice-chips">
                       {g.children.map((c) => (
                         <label key={c.id} className="choice">
-                          <input type="checkbox" checked={picked.includes(c.id)} onChange={() => togglePick(c.id)} />
+                          <input type="checkbox" aria-invalid={!!err('categories')} aria-describedby={err('categories') ? "category-error" : undefined} checked={picked.includes(c.id)} onChange={() => togglePick(c.id)} />
                           {c.name}
                         </label>
                       ))}
@@ -231,7 +257,7 @@ export default function RegisterSupplier() {
               <div className="form-grid">
                 {t('Account holder name', 'account_holder_name')}
                 {t('Account number', 'account_number', { inputMode: 'numeric' })}
-                {t('IFSC', 'ifsc', { maxLength: 11, placeholder: 'HDFC0001234' })}
+                {t('IFSC', 'ifsc', { placeholder: 'HDFC0001234' })}
                  <FileField label="Cancelled cheque" registration value={values.cancelled_cheque_url} error={err('cancelled_cheque_url')}
                   hint="PDF, JPG or PNG, up to 10 MB. Only our verification team can open it."
                   onChange={(url) => bind('cancelled_cheque_url').onChange({ target: { value: url } })} />
@@ -242,7 +268,7 @@ export default function RegisterSupplier() {
                 <div className="form-grid">
                   {DOC_FIELDS.filter((d) => !d.show || d.show(values)).map((d) => (
                   <FileField key={d.type} label={`${d.label}${d.optional ? ' (optional)' : ''}`} registration value={docUrls[d.type] || ''}
-                      onChange={(url) => setDocUrls((u) => ({ ...u, [d.type]: url }))} />
+                      onChange={(url) => { setDocUrls(u => ({ ...u, [d.type]: url })); setErrors(old => ({ ...old, documents: undefined })); }} />
                   ))}
                 </div>
               </div>
@@ -254,7 +280,7 @@ export default function RegisterSupplier() {
               <div className="form-grid">
                 {t('Your full name', 'full_name', { autoComplete: 'name' })}
                 {t('Your email', 'user_email', { type: 'email', autoComplete: 'email' })}
-                {t('Your mobile', 'user_mobile', { maxLength: 10, inputMode: 'numeric', autoComplete: 'tel-national' })}
+                {t('Your mobile', 'user_mobile', { inputMode: 'numeric', autoComplete: 'tel-national' })}
                 {t('Password', 'password', { type: 'password', autoComplete: 'new-password', hint: 'At least 8 characters with a letter and a number' })}
               </div>
               <CheckField error={err('terms_accepted')} {...bind('terms_accepted')} checked={values.terms_accepted}>
@@ -266,6 +292,6 @@ export default function RegisterSupplier() {
           <p className="muted small">Already registered? <Link to="/login">Sign in</Link></p>
         </div>
       </Wizard>
-    </form>
+    </ValidatedForm>
   );
 }

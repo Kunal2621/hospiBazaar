@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Navigate, useParams } from 'react-router-dom';
-import { Check, ExternalLink, FileText } from 'lucide-react';
+import { ReadError } from '../components/errors/ReadError.jsx';
+import { useEffect, useState } from 'react';
+import { Navigate } from 'react-router-dom';
+import { Check, ExternalLink, FileText, Search } from 'lucide-react';
 import { api, ApiError } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import { Alert, AreaField, Dialog, Loading, StatusBadge, useToast } from '../components/ui.jsx';
-import { FileLink } from '../components/common.jsx';
-import { useAutoRefresh } from '../lib.js';
+import { FileLink, Pagination } from '../components/common.jsx';
+import { useLoad, usePageClamp } from '../lib.js';
+import { withPageParams } from '../query.js';
+import { BULK_MAX, BulkBar } from './admin/BulkBar.jsx';
 
 const label = (s) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const canDecide = (u) => u.adminRole === 'super_admin' || u.adminRole === 'verifier';
@@ -13,9 +16,7 @@ const canDecide = (u) => u.adminRole === 'super_admin' || u.adminRole === 'verif
 export function AdminHome() { return <Navigate to="/admin/suppliers" replace />; }
 
 /** Page for /admin/suppliers and /admin/hospitals. */
-export default function AdminQueue() {
-  const { kind } = useParams();
-  if (kind !== 'suppliers' && kind !== 'hospitals') return <Navigate to="/admin/suppliers" replace />;
+export default function AdminQueue({ kind }) {
   return <Queue key={kind} kind={kind} />;
 }
 
@@ -25,52 +26,121 @@ const FILTERS = {
 };
 
 function Queue({ kind }) {
+  const { user } = useAuth();
+  const toast = useToast();
   const isSupplier = kind === 'suppliers';
   const [status, setStatus] = useState(FILTERS[kind][0][0]);
-  const [rows, setRows] = useState(null);
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
   const [selected, setSelected] = useState(null);
-  const [error, setError] = useState('');
+  const [checked, setChecked] = useState([]);
 
-  const load = useCallback(() => {
-    setError('');
-    return api(`/admin/${kind}?status=${status}`).then((d) => setRows(d[kind])).catch((e) => setError(e.message));
-  }, [kind, status]);
+  useEffect(() => {
+    const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
-  useEffect(() => { setRows(null); setSelected(null); load(); }, [load]);
-  useAutoRefresh(load);
+  const { data, failure, reload: load, isPlaceholderData, isFetching } = useLoad(
+    withPageParams(`/admin/${kind}`, { page, limit: 20, status, ...(q && { q }) }),
+    { keepPrevious: true }
+  );
+  usePageClamp(data, page, setPage, isPlaceholderData);
+  const rows = data?.[kind];
+  useEffect(() => { setSelected(null); }, [status, page, q]);
+  useEffect(() => { setChecked([]); }, [status, q]);
+
+  const bulkAllowed = canDecide(user) && (isSupplier ? (status === 'pending' || status === 'under_verification') : status === 'under_review');
+  const bulkActions = isSupplier
+    ? (status === 'pending'
+      ? [{ key: 'start_verification', label: 'Start verification', help: 'Moves pending suppliers whose owner email is verified to Under Verification. Unverified emails are skipped safely.' }]
+      : [{ key: 'reject', label: 'Reject selected', danger: true, needsReason: true, reasonPrompt: 'Shared reason shown to each rejected supplier' }])
+    : [
+      { key: 'verify', label: 'Verify selected', help: 'Verifies selected hospitals currently in review. Records in any other status are skipped.' },
+      { key: 'reject', label: 'Reject selected', danger: true, needsReason: true, reasonPrompt: 'Shared reason shown to each rejected hospital' },
+    ];
+
+  function toggleChecked(id) {
+    setChecked((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= BULK_MAX) {
+        toast(`You can select up to ${BULK_MAX} records at a time`, 'bad');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  }
 
   return (
     <>
       <header className="page-head">
         <h1 style={{ fontSize: '1.9rem' }}>{isSupplier ? 'Supplier verification' : 'Hospital verification'}</h1>
         <p className="page-head__sub">
-          {isSupplier ? 'Review applications, check documents and decide.' : 'Hospitals are verified before their first order.'}
+          {isSupplier ? 'Review applications, check documents and decide. Verification itself stays per supplier to protect checklist review.' : 'Hospitals are verified before their first order.'}
         </p>
       </header>
 
       <div className="queue">
-        <div className="queue__toolbar">
-          <div className="segmented" role="group" aria-label="Filter by status">
-            {FILTERS[kind].map(([value, text]) => (
-              <button key={value} className="segmented__item" aria-pressed={status === value} onClick={() => setStatus(value)}>{text}</button>
-            ))}
+        <div className="queue__toolbar stack" style={{ gap: '0.75rem' }}>
+          <div className="toolbar">
+            <div className="segmented" role="group" aria-label="Filter by status">
+              {FILTERS[kind].map(([value, text]) => (
+                <button key={value} className="segmented__item" aria-pressed={status === value} onClick={() => { setStatus(value); setPage(1); }}>{text}</button>
+              ))}
+            </div>
+            <div className="usearch" style={{ margin: 0, flex: '1 1 15rem' }}>
+              <Search size={18} aria-hidden />
+              <input
+                className="input"
+                type="search"
+                aria-label={`Search ${kind}`}
+                placeholder={isSupplier ? 'Search company, GSTIN or city' : 'Search hospital, GSTIN, reg. no. or city'}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
           </div>
+          {bulkAllowed && rows && (
+            <BulkBar
+              endpoint={`/admin/${kind}/bulk`}
+              rows={rows}
+              labelKey={isSupplier ? 'company_name' : 'hospital_name'}
+              selected={checked}
+              setSelected={setChecked}
+              actions={bulkActions}
+              onDone={() => { setSelected(null); load(); }}
+            />
+          )}
         </div>
 
         <div>
-          <Alert>{error}</Alert>
-          {rows === null ? <Loading /> : rows.length === 0 ? (
-            <div className="empty"><span className="empty__title">Nothing here</span><span className="muted">No {isSupplier ? 'suppliers' : 'hospitals'} with this status.</span></div>
+          <ReadError compact failure={failure} reload={load} />
+          {!rows ? (failure ? null : <Loading />) : rows.length === 0 ? (
+            <div className="empty"><span className="empty__title">Nothing here</span><span className="muted">No {isSupplier ? 'suppliers' : 'hospitals'} match this filter.</span></div>
           ) : (
-            <div className="queue__list" role="list">
-              {rows.map((r) => (
-                <button key={r.id} role="listitem" className="queue__item" aria-current={selected === r.id} onClick={() => setSelected(r.id)}>
-                  <span className="queue__name">{isSupplier ? r.company_name : r.hospital_name}</span>
-                  <span className="queue__meta">{label(isSupplier ? r.supplier_type : r.hospital_type)} in {r.city}</span>
-                  <span className="queue__meta">GSTIN {r.gstin}</span>
-                </button>
-              ))}
-            </div>
+            <>
+              <ul className="queue__list">
+                {rows.map((r) => (
+                  <li key={r.id} className={bulkAllowed ? 'queue__row' : undefined}>
+                    {bulkAllowed && (
+                      <input
+                        type="checkbox"
+                        className="queue__check"
+                        aria-label={`Select ${isSupplier ? r.company_name : r.hospital_name}`}
+                        checked={checked.includes(r.id)}
+                        onChange={() => toggleChecked(r.id)}
+                      />
+                    )}
+                    <button type="button" className="queue__item" aria-current={selected === r.id ? 'true' : undefined} onClick={() => setSelected(r.id)}>
+                      <span className="queue__name">{isSupplier ? r.company_name : r.hospital_name}</span>
+                      <span className="queue__meta">{label(isSupplier ? r.supplier_type : r.hospital_type)} in {r.city}{typeof r.age_days === 'number' && !['verified', 'rejected'].includes(status) ? ` · ${r.age_days === 0 ? 'today' : `${r.age_days}d waiting`}` : ''}</span>
+                      <span className="queue__meta">GSTIN {r.gstin}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
+            </>
           )}
         </div>
 
@@ -93,10 +163,10 @@ function RejectDialog({ open, onClose, onConfirm, busy, subject }) {
   return (
     <Dialog open={open} onClose={onClose} title={`Reject ${subject}?`}>
       <p className="muted">They will see this reason and can apply again, so say what to fix.</p>
-      <AreaField label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} hint="At least 5 characters" />
+      <AreaField rule="reject" field="reason" label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} hint="At least 5 characters" autoFocus />
       <div className="dialog__actions">
         <button type="button" className="btn btn--quiet" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn btn--danger" disabled={busy || reason.trim().length < 5} onClick={() => onConfirm(reason.trim())}>
+        <button type="button" className="btn btn--danger" disabled={busy || reason.trim().length < 5 || reason.trim().length > 500} onClick={() => onConfirm(reason.trim())}>
           {busy ? 'Rejecting…' : 'Reject'}
         </button>
       </div>
@@ -108,13 +178,12 @@ function RejectDialog({ open, onClose, onConfirm, busy, subject }) {
 function SupplierReview({ id, onDone }) {
   const { user } = useAuth();
   const toast = useToast();
-  const [d, setD] = useState(null);
+  const { data: d, failure, reload } = useLoad(`/admin/suppliers/${id}`, { refresh: false });
   const [checklist, setChecklist] = useState({});
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api(`/admin/suppliers/${id}`).then(setD).catch((e) => setError(e.message)); }, [id]);
 
   async function act(path, body, done) {
     setBusy(true); setError('');
@@ -126,7 +195,7 @@ function SupplierReview({ id, onDone }) {
     } finally { setBusy(false); }
   }
 
-  if (!d) return error ? <Alert>{error}</Alert> : <Loading rows={4} />;
+  if (!d) return failure ? <ReadError compact detail failure={failure} reload={reload} /> : <Loading rows={4} />;
   const s = d.supplier;
   const st = d.verification.verification_status;
   const done = d.required_checks.filter((c) => checklist[c.key]).length;
@@ -207,12 +276,12 @@ function SupplierReview({ id, onDone }) {
 function HospitalReview({ id, onDone }) {
   const { user } = useAuth();
   const toast = useToast();
-  const [h, setH] = useState(null);
+  const { data, failure, reload } = useLoad(`/admin/hospitals/${id}`, { refresh: false });
+  const h = data?.hospital;
   const [rejecting, setRejecting] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { api(`/admin/hospitals/${id}`).then((d) => setH(d.hospital)).catch((e) => setError(e.message)); }, [id]);
 
   async function act(path, body, done) {
     setBusy(true); setError('');
@@ -221,7 +290,7 @@ function HospitalReview({ id, onDone }) {
     finally { setBusy(false); }
   }
 
-  if (!h) return error ? <Alert>{error}</Alert> : <Loading rows={4} />;
+  if (!h) return failure ? <ReadError compact detail failure={failure} reload={reload} /> : <Loading rows={4} />;
 
   return (
     <article className="review panel" aria-label={`Review ${h.hospital_name}`}>

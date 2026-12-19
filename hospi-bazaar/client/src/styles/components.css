@@ -55,7 +55,7 @@ textarea.input { min-height: 5.5rem; resize: vertical; }
 .choice:hover { border-color: var(--scrub); }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice:has(input:checked) { background: var(--scrub-tint); border-color: var(--scrub); font-weight: 600; color: var(--scrub-dark); }
-.choice:has(input:focus-visible) { outline: 3px solid var(--marigold); outline-offset: 2px; }
+.choice:has(input:focus-visible) { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
 
 /* ---------- Status badge ---------- */
 .badge {
@@ -97,7 +97,15 @@ textarea.input { min-height: 5.5rem; resize: vertical; }
   animation: toast-in 0.2s ease-out;
 }
 .toast--bad { background: #7f1a12; }
+.toast > span { flex: 1 1 auto; min-width: 0; }
 .toast svg { flex: none; margin-top: 0.15rem; }
+.toast__close {
+  flex: none; display: grid; place-items: center; width: 1.75rem; height: 1.75rem;
+  margin: -0.25rem -0.35rem -0.25rem 0; padding: 0; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: inherit; cursor: pointer; opacity: 0.85;
+}
+.toast__close:hover { opacity: 1; background: rgba(255, 255, 255, 0.14); }
+.toast__close:focus-visible { outline-color: #f5c563; }
 @keyframes toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 
 /* ---------- Tables ---------- */

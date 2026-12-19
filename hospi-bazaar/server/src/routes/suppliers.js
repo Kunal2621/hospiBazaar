@@ -8,6 +8,7 @@ const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
 const { authenticate, requireType } = require('../middleware/auth');
 const { requiredChecks } = require('../utils/verification');
+const realtime = require('../services/realtime');
 
 const router = express.Router();
 router.use(authenticate, requireType('supplier_user'));
@@ -60,6 +61,7 @@ router.post('/me/documents', asyncHandler(async (req, res) => {
     `INSERT INTO supplier_documents (supplier_id, document_type, file_url, valid_until) VALUES (?, ?, ?, ?)`,
     [id, d.document_type, d.file_url, d.valid_until ?? null]
   );
+  realtime.supplierVerificationChanged(id);
   res.status(201).json({ id: r.insertId });
 }));
 
@@ -80,6 +82,7 @@ router.post('/me/reapply', asyncHandler(async (req, res) => {
       newValues: { verification_status: 'pending' }, ip: req.ip,
     });
   });
+  realtime.supplierVerificationChanged(id, { notifyAdmins: true });
   res.json({ verification_status: 'pending' });
 }));
 

@@ -16,7 +16,7 @@ router.get('/uploads/:name', asyncHandler(async (req, res) => {
   const [[file]] = await pool.query(`SELECT visibility FROM uploaded_files WHERE stored_name = ?`, [name]);
   if (!file || file.visibility !== 'public') return notFound(res);
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'cross-origin' });
-  res.sendFile(storage.localPath(name, 'public'), (err) => { if (err && !res.headersSent) notFound(res); });
+  await storage.sendFile(res, name, 'public', () => notFound(res));
 }));
 
 // Private files: only with a valid, unexpired signature (the signed link is issued after a permission check).
@@ -28,7 +28,7 @@ router.get('/files/:name', asyncHandler(async (req, res) => {
   const [[file]] = await pool.query(`SELECT mime_type FROM uploaded_files WHERE stored_name = ? AND visibility = 'private'`, [name]);
   if (!file) return notFound(res);
   res.set({ 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, no-store', 'Content-Disposition': 'inline', 'Content-Type': file.mime_type });
-  res.sendFile(storage.localPath(name, 'private'), (err) => { if (err && !res.headersSent) notFound(res); });
+  await storage.sendFile(res, name, 'private', () => notFound(res));
 }));
 
 module.exports = router;

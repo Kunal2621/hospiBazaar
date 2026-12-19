@@ -1,10 +1,13 @@
+import { ReadError } from '../../components/errors/ReadError.jsx';
+import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useEffect, useState } from 'react';
 import { Ban, Clock, KeyRound, Mail, MailWarning, Phone, Plus, RotateCcw, Search } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
-import { dateTimeText, label, useLoad } from '../../lib.js';
+import { dateTimeText, label, useLoad, usePageClamp } from '../../lib.js';
+import { withPageParams } from '../../query.js';
 import { Alert, Dialog, Loading, SelectField, TextField, useFields, useToast } from '../../components/ui.jsx';
-import { Empty, PageHead, ReasonDialog } from '../../components/common.jsx';
+import { Empty, PageHead, Pagination, ReasonDialog } from '../../components/common.jsx';
 
 const TABS = [
   { key: 'everyone', text: 'Everyone', filter: {}, tone: '' },
@@ -22,17 +25,21 @@ export default function Users() {
   const { user: me } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('everyone');
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [suspend, setSuspend] = useState(null);
   const [adding, setAdding] = useState(false);
 
   // Search as you type, after a short pause.
-  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [search]);
 
   const filter = TABS.find((t) => t.key === tab).filter;
-  const query = new URLSearchParams({ ...filter, ...(q && { q }) }).toString();
-  const { data, error, reload } = useLoad(`/admin/users${query ? `?${query}` : ''}`);
+  const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
+    withPageParams('/admin/users', { page, limit: 20, ...filter, ...(q && { q }) }),
+    { keepPrevious: true }
+  );
+  usePageClamp(data, page, setPage, isPlaceholderData);
 
   async function act(path, done) {
     try { const out = await api(path, { method: 'POST' }); toast(typeof done === 'function' ? done(out) : done); reload(); }
@@ -52,7 +59,7 @@ export default function Users() {
 
       <div className="utabs" role="group" aria-label="Show">
         {TABS.map((t) => (
-          <button key={t.key} className={`utab${t.tone ? ` utab--${t.tone}` : ''}`} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
+          <button key={t.key} className={`utab${t.tone ? ` utab--${t.tone}` : ''}`} aria-pressed={tab === t.key} onClick={() => { setTab(t.key); setPage(1); }}>
             <span className="utab__n">{data ? data.counts[t.key] : '–'}</span>
             <span className="utab__t">{t.text}</span>
           </button>
@@ -61,10 +68,11 @@ export default function Users() {
 
       <div className="usearch">
         <Search size={18} aria-hidden />
-        <input className="input" type="search" aria-label="Search users" placeholder="Search by name, email, mobile or company" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input className="input" type="search" aria-label="Search users" aria-describedby={search.trim().length > 100 ? "search-hint" : undefined} placeholder="Search by name, email, mobile or company" value={search} onChange={(e) => setSearch(e.target.value)} />
+        {search.trim().length > 100 && <span id="search-hint" role="status" className="field__hint">Only the first 100 characters are searched.</span>}
       </div>
 
-      <Alert>{error}</Alert>
+      <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.users.length === 0 && <Empty title="No users match">Try another tab or a different search.</Empty>}
       {data && data.users.length > 0 && (
@@ -115,9 +123,11 @@ export default function Users() {
           })}
         </div>
       )}
-      {data && data.users.length >= 200 && <p className="muted small" style={{ marginTop: '1rem' }}>Showing the newest 200. Use search to narrow down.</p>}
+      {data && data.users.length > 0 && (
+        <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
+      )}
 
-      <ReasonDialog open={Boolean(suspend)} onClose={() => setSuspend(null)} danger
+      <ReasonDialog rule="suspend" open={Boolean(suspend)} onClose={() => setSuspend(null)} danger
         title={`Suspend ${suspend?.full_name || ''}?`} prompt="Reason (the person is emailed this)" confirmText="Suspend account"
         onSubmit={async (reason) => { await api(`/admin/users/${suspend.id}/suspend`, { method: 'POST', body: { reason } }); toast('Account suspended'); reload(); }} />
       <AddAdmin open={adding} onClose={() => setAdding(false)} onDone={(out) => { setAdding(false); toast(out.emailed ? 'Invitation emailed' : 'Admin created, but email is not set up (see server console)'); reload(); }} />
@@ -143,20 +153,20 @@ function AddAdmin({ open, onClose, onDone }) {
   }
   return (
     <Dialog open={open} onClose={onClose} title="Add an admin">
-      <form onSubmit={submit} className="dialog__body" style={{ padding: 0 }} noValidate>
+      <ValidatedForm serverErrors={errors} onSubmit={submit} className="dialog__body" style={{ padding: 0 }} noValidate>
         <p className="muted small">They get an email with a link to choose their own password.</p>
         <Alert>{error}</Alert>
-        <TextField label="Full name" error={errors.full_name} {...bind('full_name')} />
-        <TextField label="Email" type="email" error={errors.email} {...bind('email')} />
-        <TextField label="Mobile" inputMode="numeric" error={errors.mobile} {...bind('mobile')} />
-        <SelectField label="Role" error={errors.admin_role} {...bind('admin_role')}>
+        <TextField rule="full_name" field="full_name" label="Full name" error={errors.full_name} {...bind('full_name')} />
+        <TextField rule="email" field="email" label="Email" type="email" error={errors.email} {...bind('email')} />
+        <TextField rule="mobile" field="mobile" label="Mobile" inputMode="numeric" error={errors.mobile} {...bind('mobile')} />
+        <SelectField rule="admin_role" field="admin_role" label="Role" error={errors.admin_role} {...bind('admin_role')}>
           {ADMIN_ROLES.map((r) => <option key={r} value={r}>{label(r)}</option>)}
         </SelectField>
         <div className="dialog__actions">
           <button type="button" className="btn btn--quiet" onClick={onClose}>Back</button>
           <button className="btn" disabled={busy}>{busy ? 'Adding…' : 'Add admin'}</button>
         </div>
-      </form>
+      </ValidatedForm>
     </Dialog>
   );
 }
