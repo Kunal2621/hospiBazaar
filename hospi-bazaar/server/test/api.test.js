@@ -203,7 +203,17 @@ test('hospital verification flow (decision 7)', async () => {
 
   const verify = body => request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${verifierToken}`).send(body);
   assert.equal((await verify({ ...review, checklist: { ...review.checklist, address: false } })).status, 422);
-  const ok = await verify(review);
+  const duplicate = hospitalBody('duplicate');
+  Object.assign(duplicate.hospital, { registration_number: hospitalBody().hospital.registration_number, state: 'Maharashtra', gstin: '27ABCDE1234F1Z5' });
+  assert.equal((await request(app).post('/api/auth/register/hospital').send(duplicate)).status, 201);
+  const detail = await request(app).get(`/api/admin/hospitals/${hospitalId}`).set('Authorization', `Bearer ${verifierToken}`);
+  assert.equal(detail.body.duplicate_count, 1);
+  assert.equal(detail.body.submitted_by.email, `rao.a.${run}@citycare.in`);
+  assert.ok(detail.body.submitted_by.email_verified_at);
+  const incomplete = await verify(review);
+  assert.equal(incomplete.status, 422);
+  assert.deepEqual(incomplete.body.details.failed, ['duplicates_reviewed']);
+  const ok = await verify({ ...review, checklist: { ...review.checklist, duplicates_reviewed: true } });
   assert.equal(ok.body.verification_status, 'verified');
 });
 

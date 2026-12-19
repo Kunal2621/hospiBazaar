@@ -135,6 +135,7 @@ function Queue({ kind }) {
                       <span className="queue__meta">{label(isSupplier ? r.supplier_type : r.hospital_type)} in {r.city}{typeof r.age_days === 'number' && !['verified', 'rejected'].includes(status) ? ` · ${r.age_days === 0 ? 'today' : `${r.age_days}d waiting`}` : ''}</span>
                       <span className="queue__meta">GSTIN {r.gstin}</span>
                       {isSupplier && Boolean(r.review_overdue) && <span className="badge">Over 48 hours</span>}
+                      {!isSupplier && Boolean(r.evidence_follow_up) && <span className="badge">Evidence follow-up</span>}
                     </button>
                   </li>
                 ))}
@@ -312,12 +313,13 @@ function HospitalReview({ id, onDone }) {
       </dl>
       {canDecide(user) && <>
         {evidence ? <div className="stack">
+          {data.submitted_by && <p>Submitted by {data.submitted_by.full_name}, {data.submitted_by.email} ({label(data.submitted_by.role)} · {data.submitted_by.email_verified_at ? 'Email verified' : 'Email unverified'})</p>}
           <p>{label(evidence.evidence_type)} from {evidence.issuing_authority} · {evidence.expires_on ? 'Expires ' + evidence.expires_on : 'No expiry recorded'}</p>
           {evidence.abdm_facility_id && <p>ABDM Facility ID {evidence.abdm_facility_id}</p>}
           <FileLink url={evidence.certificate_url}>View facility certificate</FileLink>
           {evidence.authorization_url && <FileLink url={evidence.authorization_url}>View procurement authorization letter</FileLink>}
         </div> : <Alert kind="info">{h.verification_status === 'verified' ? 'Previously approved. Facility evidence is missing and needs follow-up.' : 'Facility evidence is missing.'}</Alert>}
-        {Boolean(data.duplicate_count) && <Alert kind="warn">Another facility in this state has the same registration number. Check the official records before approving.</Alert>}
+        {Boolean(data.duplicate_count) && <Alert kind="warn">Another facility has the same registration number. Check the issuing authority and official records before approving.</Alert>}
         {h.verification_status === 'under_review' && <div className="stack">
           {evidence && <form className="stack" key={id} onSubmit={event => {
             event.preventDefault();

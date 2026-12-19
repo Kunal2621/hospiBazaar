@@ -64,6 +64,7 @@ router.post('/me/request-verification', requireHospitalRole('hospital_admin', 'p
       throw new ApiError(409, `Verification is already ${h.verification_status.replace('_', ' ')}`);
     }
     requireCurrentEvidence(await readEvidence(conn, id));
+    await conn.query('UPDATE hospital_verification_evidence SET submitted_by = ? WHERE hospital_id = ?', [req.user.id, id]);
     await conn.query(`UPDATE hospitals SET verification_status = 'under_review', rejection_reason = NULL WHERE id = ?`, [id]);
     await audit(conn, {
       actorId: req.user.id, action: 'hospital.verification_requested', entityType: 'hospital', entityId: id,

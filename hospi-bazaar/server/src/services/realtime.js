@@ -410,6 +410,8 @@ const productChanged = (supplierId, { includePublic = false, notifySupplier = fa
 const supplierVerificationChanged = (supplierId, { includePublic = false, notifySupplier = false, notifyAdmins = false } = {}) => publish({
   public: includePublic,
   publicPrefixes: includePublic ? ['/products'] : [],
+  allAuthenticated: includePublic,
+  allPrefixes: includePublic ? ['/cart', '/orders', '/rfqs', '/negotiations', '/warranties', '/service-requests', '/favorites'] : [],
   suppliers: supplierId ? [supplierId] : [],
   supplierPrefixes: notifySupplier ? ['/suppliers/me', '/suppliers/me/checklist', '/summary', '/notifications'] : ['/suppliers/me', '/suppliers/me/checklist', '/summary'],
   admins: true,

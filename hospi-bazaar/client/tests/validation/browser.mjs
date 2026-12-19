@@ -29,6 +29,9 @@ try {
   reply('/auth/forgot-password',{ok:true});
   reply('/summary',{});
   reply('/hospitals/me',{hospital:{hospital_name:'Test hospital', verification_status:'verified'}, role:'hospital_admin'});
+  reply('/suppliers/me',{supplier:{company_name:'Test supplier',account_status:'active'},verification:{verification_status:'verified'}});
+  reply('/suppliers/me/checklist',{checks:[]});
+  reply('/favorites/membership',{ids:[]});
   page.on('pageerror',e=>unexpected.push(e.name));
   await context.route('**/*',async route=>{
     const req=route.request(), url=new URL(req.url());
@@ -472,7 +475,11 @@ try {
       ...['owner','sales','operations','service'].map(supplierRole=>[{...supplier,supplierRole},'supplier']),
       ...['super_admin','support','verifier','catalog_manager'].map(adminRole=>[{...admin,adminRole},'admin'])
     ]){
-      reply('/reports/summary',{totals:{orders:0},months:[],party:path});
+      reply('/reports/summary',{
+        totals:{orders:0},party:path,statuses:[],products:[],
+        range:{from:'2028-02-29',to:'2028-02-29'},period:{grain:'day'},
+        events:{metrics:[{key:'placed',label:'Placed order value'}],totals:{placed:0},series:[{bucket:'2028-02-29',placed:0}]},
+      });
       await go('/'+path+'/reports',who);
       const allowed=['hospital_admin','purchase_manager','owner','operations','super_admin','support'].includes(who[path+'Role']);
       if(allowed){
@@ -480,7 +487,7 @@ try {
         await set({from:'2030-01-01',to:'2028-02-29'});
         await show('[aria-invalid=true]');
         await set({from:'2028-02-29'});
-        await page.getByText('No orders in this period').waitFor();
+        await page.getByText('No orders placed in this period.').waitFor();
       }else await page.getByText('Error 403').waitFor();
     }
   });
@@ -782,9 +789,14 @@ try {
       const root='/admin/'+kind;
       const row={id:1,supplier_type:'manufacturer',hospital_type:'private',business_proof_type:'udyam',verification_status:'under_review'};
       reply(root,{[kind]:[row]});
-      reply(root+'/1',{hospital:row,supplier:row,verification:{verification_status:'under_verification'},required_checks:[{key:'test',label:'Test check'}],bank_accounts:[],terms_acceptances:[],documents:[],categories:[],brands:[]});
+      reply(root+'/1',{hospital:row,supplier:row,verification:{verification_status:'under_verification'},required_checks:[{key:'test',label:'Test check'}],bank_accounts:[],terms_acceptances:[],documents:[],categories:[],brands:[],
+        evidence:{evidence_type:'facility_registration',issuing_authority:'Synthetic Registry',certificate_url:'/files/'+'a'.repeat(32)+'.pdf'}});
       await go(root,admin);await page.locator('.queue__item').first().click();
       if(kind==='suppliers')await page.getByText('Test check').click();
+      else {
+        await page.getByLabel('Test check').check();
+        await page.getByLabel('Registry reference or confirmation details').fill('Synthetic reference');
+      }
       reply(root+'/1/verify',{ok:true});
       await once(root+'/1/verify',()=>click(kind==='suppliers'?'Verify supplier':'Verify hospital'));
     }

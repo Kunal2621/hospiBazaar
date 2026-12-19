@@ -45,7 +45,7 @@ async function duplicates(db, hospitalId) {
   const [[r]] = await db.query(
     `SELECT COUNT(*) AS total FROM hospitals h
       JOIN hospitals other ON other.id<>h.id AND LOWER(TRIM(other.registration_number))=LOWER(TRIM(h.registration_number))
-        AND LOWER(TRIM(other.state))=LOWER(TRIM(h.state)) WHERE h.id=?`, [hospitalId]
+      WHERE h.id=?`, [hospitalId]
   );
   return Number(r.total);
 }

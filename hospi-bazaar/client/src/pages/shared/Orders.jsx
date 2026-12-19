@@ -1,3 +1,4 @@
+import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { useCheckout } from './useCheckout.js';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
@@ -64,7 +65,7 @@ export function OrdersList({ base, party }) {
             {data.orders.map((o) => (
               <Link key={o.id} to={`${base}/orders/${o.id}`} className="rowlist__item">
                 <span className="rowlist__title">{o.order_number}: {o.first_item}{o.item_count > 1 ? ` and ${o.item_count - 1} more` : ''}</span>
-                <span className="rowlist__meta">{party === 'hospital' ? o.company_name : party === 'admin' ? `${o.hospital_name} buying from ${o.company_name}` : o.hospital_name} · {dateText(o.created_at)}{o.created_via === 'manual_admin' ? ' · Arranged by our team' : ''}</span>
+                <span className="rowlist__meta">{party === 'hospital' ? o.company_name : party === 'admin' ? `${o.hospital_name} buying from ${o.company_name}` : o.hospital_name} {(party === 'hospital' || party === 'admin') && Boolean(o.supplier_verified) && <VerifiedSupplierBadge />} · {dateText(o.created_at)}{o.created_via === 'manual_admin' ? ' · Arranged by our team' : ''}</span>
                 <span className="rowlist__side"><strong className="num">{inr(o.total_amount)}</strong><StateBadge status={o.status} /></span>
               </Link>
             ))}
@@ -174,7 +175,7 @@ function OrderView({ base, id }) {
   return (
     <>
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
-      <PageHead title={o.order_number} sub={`${side === 'supplier' ? hospital.hospital_name : supplier.company_name} · placed ${dateText(o.created_at)}`}>
+      <PageHead title={o.order_number} sub={<>{side === 'supplier' ? hospital.hospital_name : supplier.company_name} {side !== 'supplier' && Boolean(supplier.supplier_verified) && <VerifiedSupplierBadge />} · placed {dateText(o.created_at)}</>}>
         <StateBadge status={o.status} />
         {o.created_via === 'manual_admin' && <span className="badge">Arranged by our team</span>}
       </PageHead>

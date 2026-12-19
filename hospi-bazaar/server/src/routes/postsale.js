@@ -2,6 +2,7 @@
 
 // Warranty, service requests, notifications and the dashboard summaries.
 const express = require('express');
+const { supplierVerified, supplierVerificationJoin } = require('../utils/supplierVerification');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
@@ -66,10 +67,10 @@ router.get('/warranties', asyncHandler(async (req, res) => {
   const { page, limit, offset } = paginate ? parsePagination(req.query) : { page: 1, limit: 500, offset: 0 };
   const [rows] = await pool.query(
     `SELECT w.id, w.model_number, w.serial_number, w.purchase_date, w.installation_date, w.warranty_months, w.expires_on,
-            oi.item_name, o.id AS order_id, o.order_number, h.hospital_name, s.company_name,
+            oi.item_name, o.id AS order_id, o.order_number, h.hospital_name, s.company_name, ${supplierVerified} AS supplier_verified,
             (w.expires_on IS NOT NULL AND w.expires_on < CURDATE()) AS expired,
             (SELECT COUNT(*) FROM service_requests sr WHERE sr.warranty_id = w.id AND sr.status NOT IN ('resolved','closed')) AS open_tickets
-       ${from}
+       ${from} ${supplierVerificationJoin}
       ${where} ORDER BY w.expires_on IS NULL, w.expires_on, w.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
   );
@@ -116,8 +117,8 @@ router.get('/service-requests', asyncHandler(async (req, res) => {
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} ${clause}`, params);
   const [rows] = await pool.query(
     `SELECT sr.id, sr.ticket_number, sr.issue_summary, sr.priority, sr.status, sr.created_at, sr.updated_at,
-            h.hospital_name, s.company_name, oi.item_name
-       ${from}
+            h.hospital_name, s.company_name, oi.item_name, ${supplierVerified} AS supplier_verified
+       ${from} ${supplierVerificationJoin}
       ${clause} ORDER BY sr.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
   );
@@ -152,8 +153,8 @@ router.post('/service-requests', asyncHandler(async (req, res) => {
 async function loadRequest(req, conn = pool, { lock = false } = {}) {
   const sd = side(req.user);
   const [[sr]] = await conn.query(
-    `SELECT sr.*, h.hospital_name, s.company_name, oi.item_name, w.serial_number, w.expires_on
-       FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id JOIN suppliers s ON s.id = sr.supplier_id
+    `SELECT sr.*, h.hospital_name, s.company_name, oi.item_name, w.serial_number, w.expires_on${lock ? '' : `, ${supplierVerified} AS supplier_verified`}
+       FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id JOIN suppliers s ON s.id = sr.supplier_id ${lock ? '' : supplierVerificationJoin}
        LEFT JOIN warranties w ON w.id = sr.warranty_id LEFT JOIN order_items oi ON oi.id = w.order_item_id
       WHERE sr.id = ? ${sd.col ? `AND sr.${sd.col} = ?` : ''}${lock ? ' FOR UPDATE' : ''}`, sd.col ? [idParam(req), sd.val] : [idParam(req)]);
   if (!sr) throw new ApiError(404, 'Service request not found');

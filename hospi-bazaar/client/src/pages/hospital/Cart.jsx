@@ -1,3 +1,4 @@
+import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { validate } from '../../validation.js';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
@@ -96,7 +97,7 @@ export default function Cart() {
             <div className="cart-line__img">{i.image_url ? <img src={i.image_url} alt="" /> : <ImageOff size={20} aria-hidden />}</div>
             <div className="stack" style={{ gap: '0.15rem' }}>
               <Link to={`/products/${i.slug}`} className="rowlist__title">{i.name}</Link>
-              <span className="muted small">{i.supplier_name} · {inr(i.unit_price)} + {i.gst_rate}% GST</span>
+              <span className="muted small">{i.supplier_name} {Boolean(i.supplier_verified) && <VerifiedSupplierBadge />} · {inr(i.unit_price)} + {i.gst_rate}% GST</span>
               {i.negotiation_id && <span className="badge badge--ok" style={{ justifySelf: 'start' }}>Negotiated price{i.price_locked_until ? `, held until ${dateTimeText(i.price_locked_until)}` : ''}</span>}
               {!i.available && <span className="field__error">No longer available. Remove it to continue.</span>}
               {i.available && i.out_of_stock && <span className="field__error">Out of stock. Remove it to continue.</span>}

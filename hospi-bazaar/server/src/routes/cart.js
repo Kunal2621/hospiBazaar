@@ -5,6 +5,7 @@
 //    After that it reverts to the current listed price.
 //  - A cart above online_order_cap cannot be paid online. It becomes a manual-order request (decision 2).
 const express = require('express');
+const { supplierVerified } = require('../utils/supplierVerification');
 const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const { pool, withTransaction } = require('../db');
@@ -38,7 +39,7 @@ async function loadLines(conn, cid, { lock = false } = {}) {
   const [rows] = await conn.query(
     `SELECT ci.id, ci.product_id, ci.quantity, ci.unit_price, ci.negotiation_id, ci.price_locked_until,
             p.name, p.slug, p.model_number, p.unit_price AS listed_price, p.gst_rate, p.min_order_qty, p.warranty_months,
-            p.stock_status, p.supplier_id, s.company_name AS supplier_name, (${LIVE}) AS available,
+            p.stock_status, p.supplier_id, s.company_name AS supplier_name, ${supplierVerified} AS supplier_verified, (${LIVE}) AS available,
             (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
        FROM cart_items ci JOIN products p ON p.id = ci.product_id JOIN suppliers s ON s.id = p.supplier_id
        JOIN supplier_verification sv ON sv.supplier_id = s.id

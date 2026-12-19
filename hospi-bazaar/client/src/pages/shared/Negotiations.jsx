@@ -1,3 +1,4 @@
+import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useState } from 'react';
@@ -27,7 +28,7 @@ export function NegotiationsList({ base, party }) {
             {data.negotiations.map((n) => (
               <Link key={n.id} to={`${base}/negotiations/${n.id}`} className="rowlist__item">
                 <span className="rowlist__title">{n.product_name}</span>
-                <span className="rowlist__meta">{n.counterparty} · {n.quantity} units · listed {inr(n.listed_price)}{n.latest_offer ? ` · latest offer ${inr(n.latest_offer)}` : ''}</span>
+                <span className="rowlist__meta">{n.counterparty} {party === 'hospital' && Boolean(n.supplier_verified) && <VerifiedSupplierBadge />} · {n.quantity} units · listed {inr(n.listed_price)}{n.latest_offer ? ` · latest offer ${inr(n.latest_offer)}` : ''}</span>
                 <span className="rowlist__side">
                   <StateBadge status={n.status} />
                   {n.awaiting_me && <span className="badge badge--wait">Your turn</span>}
@@ -77,7 +78,7 @@ export function NegotiationDetail({ base }) {
   return (
     <>
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
-      <PageHead title={n.product.name} sub={`${n.side === 'buyer' ? n.product.company_name : n.product.hospital_name} · ${n.quantity} units · listed ${inr(n.listed_price)} per unit`}><StateBadge status={n.status} /></PageHead>
+      <PageHead title={n.product.name} sub={<>{n.side === 'buyer' ? n.product.company_name : n.product.hospital_name} {n.side === 'buyer' && Boolean(n.product.supplier_verified) && <VerifiedSupplierBadge />} · {n.quantity} units · listed {inr(n.listed_price)} per unit</>}><StateBadge status={n.status} /></PageHead>
       <Link to={`${base}/negotiations`} className="small">Back to negotiations</Link>
       <Alert>{problem}</Alert>
       {open && <Alert kind="info">The quantity is fixed at {n.quantity}. This negotiation closes automatically on {dateText(n.expires_at)} if nobody replies.</Alert>}

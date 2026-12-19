@@ -5,6 +5,7 @@
 //  - open-ended chat of offers, auto-closes after negotiation_inactivity_days without a message
 //  - quantity is fixed when the negotiation starts
 const express = require('express');
+const { supplierVerified, supplierVerificationJoin } = require('../utils/supplierVerification');
 const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const { pool, withTransaction } = require('../db');
@@ -123,11 +124,11 @@ router.get('/', asyncHandler(async (req, res) => {
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} WHERE ${scopeCol} = ?`, [scopeVal]);
   const [rows] = await pool.query(
     `SELECT n.negotiation_id AS id, n.status, n.close_reason, n.quantity, n.listed_price, n.agreed_price, n.expires_at, n.last_activity_at, n.closed_at,
-            p.name AS product_name, p.slug AS product_slug, ${buyer ? 's.company_name' : 'h.hospital_name'} AS counterparty,
+            p.name AS product_name, p.slug AS product_slug, ${buyer ? 's.company_name' : 'h.hospital_name'} AS counterparty, ${supplierVerified} AS supplier_verified,
             (SELECT offer_amount FROM negotiation_messages WHERE negotiation_id = n.negotiation_id AND offer_amount IS NOT NULL ORDER BY message_id DESC LIMIT 1) AS latest_offer,
             (SELECT sender FROM negotiation_messages WHERE negotiation_id = n.negotiation_id AND offer_amount IS NOT NULL ORDER BY message_id DESC LIMIT 1) AS latest_offer_by,
             (SELECT COUNT(*) FROM order_items oi WHERE oi.negotiation_id = n.negotiation_id) AS ordered
-       ${from}
+       ${from} ${supplierVerificationJoin}
       WHERE ${scopeCol} = ? ORDER BY n.last_activity_at DESC, n.negotiation_id DESC LIMIT ? OFFSET ?`,
     [scopeVal, limit, offset]
   );
@@ -146,8 +147,8 @@ router.get('/:id', asyncHandler(async (req, res) => {
   await sweepExpired();
   const { n, side } = await loadFor(pool, req);
   const [[p]] = await pool.query(
-    `SELECT p.id, p.name, p.slug, p.unit_price, p.min_order_qty, s.company_name, h.hospital_name
-       FROM products p JOIN suppliers s ON s.id = p.supplier_id JOIN hospitals h ON h.id = ? WHERE p.id = ?`, [n.buyer_id, n.product_id]);
+    `SELECT p.id, p.name, p.slug, p.unit_price, p.min_order_qty, s.company_name, h.hospital_name, ${supplierVerified} AS supplier_verified
+       FROM products p JOIN suppliers s ON s.id = p.supplier_id ${supplierVerificationJoin} JOIN hospitals h ON h.id = ? WHERE p.id = ?`, [n.buyer_id, n.product_id]);
   const [messages] = await pool.query(
     `SELECT message_id AS id, sender, offer_amount, note, is_acceptance, sent_at FROM negotiation_messages WHERE negotiation_id = ? ORDER BY message_id`, [n.negotiation_id]);
   const lockHours = await settings.num('price_lock_hours', 72);
