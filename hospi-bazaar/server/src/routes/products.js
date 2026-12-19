@@ -97,7 +97,7 @@ async function loadOwn(conn, req) {
 // ------------------------------------------------------------------ Supplier: manage products
 
 const supplier = express.Router();
-supplier.use(authenticate, supplierMember);
+supplier.use(authenticate, supplierMember, verifiedSupplier);
 
 supplier.get('/', asyncHandler(async (req, res) => {
   const { page, limit, offset } = parsePagination(req.query);
@@ -143,7 +143,7 @@ async function notifyCartUsers(productId) {
   } catch (_) { /* best-effort live hint after commit */ }
 }
 
-supplier.post('/', verifiedSupplier, asyncHandler(async (req, res) => {
+supplier.post('/', asyncHandler(async (req, res) => {
   const d = productSchema.parse(req.body);
   assertNoContact(d.short_description, d.description, ...Object.values(d.specifications || {}));
   const id = await withTransaction(async (conn) => {
@@ -156,7 +156,7 @@ supplier.post('/', verifiedSupplier, asyncHandler(async (req, res) => {
 }));
 
 // Full edit. An approved product goes back for approval, so it leaves the marketplace until re-approved.
-supplier.put('/:id', verifiedSupplier, asyncHandler(async (req, res) => {
+supplier.put('/:id', asyncHandler(async (req, res) => {
   const d = productSchema.parse(req.body);
   assertNoContact(d.short_description, d.description, ...Object.values(d.specifications || {}));
   const result = await withTransaction(async (conn) => {
@@ -175,7 +175,7 @@ supplier.put('/:id', verifiedSupplier, asyncHandler(async (req, res) => {
 }));
 
 // Price and stock changes keep an approved product live.
-supplier.patch('/:id/price-stock', verifiedSupplier, asyncHandler(async (req, res) => {
+supplier.patch('/:id/price-stock', asyncHandler(async (req, res) => {
   const d = z.object({ unit_price: z.coerce.number().positive().max(1e9), stock_status: z.enum(['in_stock', 'made_to_order', 'out_of_stock']) }).parse(req.body);
   const changed = await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
@@ -188,7 +188,7 @@ supplier.patch('/:id/price-stock', verifiedSupplier, asyncHandler(async (req, re
   res.json({ ok: true });
 }));
 
-supplier.post('/:id/submit', verifiedSupplier, asyncHandler(async (req, res) => {
+supplier.post('/:id/submit', asyncHandler(async (req, res) => {
   await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
     if (!['draft', 'rejected'].includes(p.status)) throw new ApiError(409, 'Only a draft or rejected product can be submitted');
@@ -283,7 +283,7 @@ market.get('/products', asyncHandler(async (req, res) => {
   const [rows] = await pool.query(
     `SELECT p.id, p.slug, p.name, p.model_number, p.short_description, p.unit_price, p.gst_rate, p.stock_status, p.lead_time_days,
             p.warranty_months, p.installation_available, b.name AS brand_name, c.name AS category_name, c.slug AS category_slug,
-            s.company_name, s.supplier_type, s.city AS supplier_city,
+            s.company_name, s.supplier_type, s.city AS supplier_city, (sv.verification_status = 'verified') AS supplier_verified,
             (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
        ${FROM} WHERE ${clause} ORDER BY ${order} LIMIT ? OFFSET ?`,
     [...params, q.limit, (q.page - 1) * q.limit]
@@ -298,7 +298,8 @@ market.get('/products', asyncHandler(async (req, res) => {
 market.get('/products/:slug', asyncHandler(async (req, res) => {
   const [[p]] = await pool.query(
     `SELECT p.*, b.name AS brand_name, c.name AS category_name, c.slug AS category_slug,
-            s.id AS supplier_id, s.company_name, s.supplier_type, s.city AS supplier_city, s.state AS supplier_state
+            s.id AS supplier_id, s.company_name, s.supplier_type, s.city AS supplier_city, s.state AS supplier_state,
+            (sv.verification_status = 'verified') AS supplier_verified
        ${FROM} WHERE p.slug = ? AND ${LIVE}`,
     [String(req.params.slug)]
   );

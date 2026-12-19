@@ -18,10 +18,10 @@ const { invoiceForOrder, INVOICE_STATUSES } = require('../services/invoiceData')
 const orders = require('../services/orders');
 const payments = require('../services/payments');
 const { authenticate } = require('../middleware/auth');
-const { BUYER_ROLES, idParam } = require('../middleware/guards');
+const { BUYER_ROLES, idParam, guardSupplierBusiness } = require('../middleware/guards');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authenticate, guardSupplierBusiness);
 
 const CONFIRM_ROLES = [...BUYER_ROLES, 'biomedical_engineer'];
 

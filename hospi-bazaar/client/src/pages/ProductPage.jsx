@@ -6,6 +6,7 @@ import { FileText, ImageOff } from 'lucide-react';
 import { api, ApiError } from '../api.js';
 import { useAuth } from '../auth.jsx';
 import FavoriteButton, { useFavoriteMembership } from '../components/FavoriteButton.jsx';
+import VerifiedSupplierBadge from '../components/VerifiedSupplierBadge.jsx';
 import { inr, label, parseSpecs, useLoad } from '../lib.js';
 import { Alert, AreaField, Dialog, Loading, TextField, useToast } from '../components/ui.jsx';
 import { Facts } from '../components/common.jsx';
@@ -103,7 +104,7 @@ export default function ProductPage() {
         </div>
 
         <Facts rows={[
-          ['Supplier', `${p.company_name} (${label(p.supplier_type)})`], ['Based in', `${p.supplier_city}, ${p.supplier_state}`],
+          ['Supplier', <>{p.company_name} ({label(p.supplier_type)}) {Boolean(p.supplier_verified) && <VerifiedSupplierBadge />}</>], ['Based in', `${p.supplier_city}, ${p.supplier_state}`],
           ['Availability', label(p.stock_status)], ['Delivery time', p.lead_time_days ? `${p.lead_time_days} days` : ''],
           ['Warranty', p.warranty_months ? `${p.warranty_months} months` : ''], ['Installation', p.installation_available ? 'Available from the supplier' : 'Not offered'],
           ['HSN code', p.hsn_code], ['Service in', p.service_states.join(', ')],

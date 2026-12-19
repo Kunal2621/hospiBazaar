@@ -17,10 +17,10 @@ const { assertNoContact } = require('../utils/contactGuard');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const { authenticate } = require('../middleware/auth');
-const { BUYER_ROLES, idParam } = require('../middleware/guards');
+const { BUYER_ROLES, idParam, guardSupplierBusiness } = require('../middleware/guards');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authenticate, guardSupplierBusiness);
 router.use(rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 120,

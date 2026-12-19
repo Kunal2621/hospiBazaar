@@ -177,7 +177,7 @@ router.post('/register/supplier', asyncHandler(async (req, res) => {
     const supplierId = sr.insertId;
 
     await conn.query(`INSERT INTO supplier_users (supplier_id, user_id, role) VALUES (?, ?, 'owner')`, [supplierId, ur.insertId]);
-    await conn.query(`INSERT INTO supplier_verification (supplier_id, verification_status) VALUES (?, 'pending')`, [supplierId]);
+    await conn.query(`INSERT INTO supplier_verification (supplier_id, verification_status, submitted_at) VALUES (?, 'pending', NOW())`, [supplierId]);
 
     for (const categoryId of new Set(body.categories)) {
       await conn.query(`INSERT INTO supplier_categories (supplier_id, category_id) VALUES (?, ?)`, [supplierId, categoryId]);

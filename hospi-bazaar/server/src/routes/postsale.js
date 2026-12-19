@@ -10,11 +10,12 @@ const { audit } = require('../utils/audit');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const { authenticate } = require('../middleware/auth');
-const { BUYER_ROLES, idParam } = require('../middleware/guards');
+const { BUYER_ROLES, idParam, guardSupplierBusiness } = require('../middleware/guards');
 
 const router = express.Router();
 // Mounted at /api, so only guard our own paths and let unknown URLs fall through to the 404 handler.
 router.use(['/notifications', '/warranties', '/service-requests', '/summary'], authenticate);
+router.use(['/warranties', '/service-requests', '/summary'], guardSupplierBusiness);
 
 const isHospital = (u) => u.type === 'hospital_user' && u.hospitalId;
 const isSupplier = (u) => u.type === 'supplier_user' && u.supplierId;

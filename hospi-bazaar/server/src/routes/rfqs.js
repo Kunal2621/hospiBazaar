@@ -224,7 +224,7 @@ hospital.post('/:id/accept', hospitalBuyer, verifiedHospital, asyncHandler(async
 // ------------------------------------------------------------------ Supplier side
 
 const supplier = express.Router();
-supplier.use(authenticate, supplierMember);
+supplier.use(authenticate, supplierMember, verifiedSupplier);
 
 const quoteSchema = z.object({
   freight_charge: z.coerce.number().min(0).max(1e9).default(0),
@@ -292,7 +292,7 @@ supplier.get('/:id', asyncHandler(async (req, res) => {
   res.json({ rfq: { ...rfq, hospital_name: h.hospital_name, hospital_type: h.hospital_type }, items, quotation: q || null });
 }));
 
-supplier.post('/:id/quote', verifiedSupplier, asyncHandler(async (req, res) => {
+supplier.post('/:id/quote', asyncHandler(async (req, res) => {
   const d = quoteSchema.parse(req.body);
     assertNoContact(d.notes, d.service_terms);
   const out = await withTransaction(async (conn) => {

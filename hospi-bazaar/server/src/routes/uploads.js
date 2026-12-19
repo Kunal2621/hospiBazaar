@@ -8,6 +8,7 @@ const { canView } = require('../services/fileAccess');
 const { pool } = require('../db');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { authenticate } = require('../middleware/auth');
+const { guardSupplierBusiness } = require('../middleware/guards');
 
 const router = express.Router();
 
@@ -41,7 +42,10 @@ async function store(req, res, { owner, visibility }) {
 
 // POST /api/uploads?visibility=public|private  (multipart, field "file")  ->  { url, name }
 // Private is the default. Public is for product photos and brochures, so only suppliers and admins may use it.
-router.post('/', authenticate, readFile, asyncHandler(async (req, res) => {
+router.post('/', authenticate, (req, res, next) => {
+  if (req.query.visibility === 'public') return guardSupplierBusiness(req, res, next);
+  next();
+}, readFile, asyncHandler(async (req, res) => {
   const visibility = req.query.visibility === 'public' ? 'public' : 'private';
   if (visibility === 'public' && req.user.type === 'hospital_user') throw new ApiError(403, 'Not allowed');
   await store(req, res, { owner: req.user.id, visibility });

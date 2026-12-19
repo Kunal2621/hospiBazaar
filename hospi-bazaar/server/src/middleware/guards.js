@@ -39,12 +39,20 @@ const supplierMember = (req, _res, next) => {
 
 /** Supplier must be verified before listing products or quoting. */
 const verifiedSupplier = asyncHandler(async (req, _res, next) => {
-  const [[v]] = await pool.query('SELECT verification_status FROM supplier_verification WHERE supplier_id = ?', [req.user.supplierId]);
-  if (!v || v.verification_status !== 'verified') {
+  const [[v]] = await pool.query(
+    `SELECT v.verification_status, s.account_status FROM supplier_verification v
+      JOIN suppliers s ON s.id=v.supplier_id WHERE v.supplier_id=?`, [req.user.supplierId]
+  );
+  if (!v || v.verification_status !== 'verified' || v.account_status !== 'active') {
     throw new ApiError(403, 'Your supplier account must be verified first', { code: 'SUPPLIER_NOT_VERIFIED' });
   }
   next();
 });
+
+const guardSupplierBusiness = (req, res, next) => {
+  if (req.user.type !== 'supplier_user') return next();
+  return supplierMember(req, res, err => err ? next(err) : verifiedSupplier(req, res, next));
+};
 
 const idParam = (req, name = 'id') => {
   const id = Number(req.params[name]);
@@ -52,4 +60,4 @@ const idParam = (req, name = 'id') => {
   return id;
 };
 
-module.exports = { BUYER_ROLES, hospitalMember, hospitalBuyer, verifiedHospital, supplierMember, verifiedSupplier, idParam };
+module.exports = { BUYER_ROLES, hospitalMember, hospitalBuyer, verifiedHospital, supplierMember, verifiedSupplier, guardSupplierBusiness, idParam };

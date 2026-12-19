@@ -53,7 +53,9 @@ router.get('/suppliers', asyncHandler(async (req, res) => {
   const [rows] = await pool.query(
     `SELECT s.id, s.company_name, s.supplier_type, s.city, s.state, s.gstin, s.created_at,
             sv.verification_status, sv.verified_at, sv.updated_at,
-            GREATEST(0, DATEDIFF(UTC_TIMESTAMP(), sv.updated_at)) AS age_days
+            GREATEST(0, TIMESTAMPDIFF(DAY, COALESCE(sv.submitted_at,s.created_at), NOW())) AS age_days,
+            (sv.verification_status IN ('pending','under_verification')
+              AND COALESCE(sv.submitted_at,s.created_at) <= NOW() - INTERVAL 48 HOUR) AS review_overdue
        FROM suppliers s JOIN supplier_verification sv ON sv.supplier_id = s.id
       ${where}
       ORDER BY s.created_at DESC, s.id DESC LIMIT ? OFFSET ?`,
