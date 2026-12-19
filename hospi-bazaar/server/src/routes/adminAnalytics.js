@@ -12,6 +12,7 @@ const { audit } = require('../utils/audit');
 const realtime = require('../services/realtime');
 const { authenticate, requireType, requireAdminRole } = require('../middleware/auth');
 const { idParam } = require('../middleware/guards');
+const { reportPeriod, inIndia, eventReport } = require('../services/reporting');
 
 const router = express.Router();
 router.use(authenticate, requireType('admin'));
@@ -54,7 +55,7 @@ const round2 = (v) => Math.round((Number(v) || 0) * 100) / 100;
 const pct = (numerator, denominator) => (denominator > 0 ? round2((numerator / denominator) * 100) : 0);
 
 const ANALYTICS_DEFINITIONS = {
-  range_basis: 'Inclusive UTC calendar days: created_at >= from 00:00:00 AND created_at < (to + 1 day) 00:00:00.',
+  range_basis: 'Inclusive India calendar days (Asia/Kolkata).',
   active_buyers: 'Distinct hospitals that created at least one non-cancelled RFQ or placed at least one non-cancelled order in the selected period.',
   repeat_buyer_rate: 'Percentage of hospitals with at least one non-cancelled order in the period that have 2 or more cumulative non-cancelled orders up to the period end date.',
   rfq_response_rate: 'Percentage of RFQ-supplier invitations sent in the period where the supplier submitted a quotation or explicitly declined.',
@@ -74,6 +75,7 @@ const ANALYTICS_DEFINITIONS = {
   avg_ticket_resolution_hours: 'Mean hours from service_requests.created_at to service_requests.resolved_at for tickets created in the period that are resolved or closed.',
   neutrality_note: 'All supplier metrics are factual operational measurements. Hospi Bazaar does not rank or label any supplier as "best".',
 };
+const PERFORMANCE_DEFINITIONS = { ...ANALYTICS_DEFINITIONS, range_basis: 'Inclusive UTC calendar days.' };
 
 const SENSITIVE_KEY_RE = /password|secret|token|signature|account_number|ifsc|authorization|api_?key/i;
 
@@ -105,8 +107,8 @@ const slugify = (name) => String(name || '')
 
 // GET /api/admin/analytics?from=YYYY-MM-DD&to=YYYY-MM-DD
 router.get('/analytics', ops, asyncHandler(async (req, res) => {
-  const range = parseRange(req.query, 90);
-  const { from, to } = range;
+  const window = reportPeriod(req.query, '90d');
+  const { range, period, start: from, lastDay: to } = window;
 
   const [
     [orderTotals],
@@ -123,6 +125,8 @@ router.get('/analytics', ops, asyncHandler(async (req, res) => {
     [backlog],
     monthlyRows,
     categoryRows,
+    [statuses],
+    events,
   ] = await Promise.all([
     pool.query(
       `SELECT COUNT(*) AS orders_total,
@@ -266,7 +270,7 @@ router.get('/analytics', ops, asyncHandler(async (req, res) => {
          (SELECT MAX(DATEDIFF(UTC_TIMESTAMP(), created_at)) FROM order_disputes WHERE status = 'open') AS disputes_oldest_days`
     ),
     pool.query(
-      `SELECT DATE_FORMAT(o.created_at, '%Y-%m') AS month,
+      `SELECT DATE_FORMAT(${inIndia('o.created_at')}, '%Y-%m') AS month,
               SUM(o.status <> 'cancelled') AS orders,
               COALESCE(SUM(IF(o.status <> 'cancelled', o.total_amount, 0)), 0) AS gmv,
               COALESCE(SUM(IF(o.status = 'completed', o.total_amount, 0)), 0) AS completed_gmv
@@ -292,6 +296,9 @@ router.get('/analytics', ops, asyncHandler(async (req, res) => {
         LIMIT 12`,
       [from, to]
     ),
+    pool.query(`SELECT o.status, COUNT(*) AS orders, SUM(o.total_amount) AS value FROM orders o
+                 WHERE o.created_at >= ? AND o.created_at < ? GROUP BY o.status ORDER BY orders DESC`, [from, window.end]),
+    eventReport({ party: 'admin', sql: '1 = 1', args: [] }, window),
   ]);
 
   const ot = orderTotals[0];
@@ -331,7 +338,7 @@ router.get('/analytics', ops, asyncHandler(async (req, res) => {
     completed_gmv: round2(m.completed_gmv),
   }]));
   const monthly = [];
-  for (let d = new Date(`${from.slice(0, 7)}-01T00:00:00Z`); utcYmd(d).slice(0, 7) <= to.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) {
+  for (let d = new Date(`${range.from.slice(0, 7)}-01T00:00:00Z`); utcYmd(d).slice(0, 7) <= range.to.slice(0, 7); d.setUTCMonth(d.getUTCMonth() + 1)) {
     const key = utcYmd(d).slice(0, 7);
     monthly.push(monthMap.get(key) || { month: key, orders: 0, gmv: 0, completed_gmv: 0 });
   }
@@ -348,7 +355,10 @@ router.get('/analytics', ops, asyncHandler(async (req, res) => {
 
   res.json({
     range,
-    timezone: 'UTC',
+    timezone: period.timezone,
+    period,
+    statuses,
+    events,
     kpis: {
       active_buyers: num(bt.active_buyers),
       ordering_buyers: orderingBuyers,
@@ -632,7 +642,7 @@ router.get('/suppliers/performance', ops, asyncHandler(async (req, res) => {
     range,
     timezone: 'UTC',
     suppliers,
-    definitions: ANALYTICS_DEFINITIONS,
+    definitions: PERFORMANCE_DEFINITIONS,
     ...pageMeta(total, page, limit),
   });
 }));
@@ -680,7 +690,7 @@ router.get('/suppliers/performance.xlsx', ops, asyncHandler(async (req, res) => 
   const defSheet = wb.addWorksheet('Definitions');
   defSheet.columns = [{ header: 'Metric', key: 'key', width: 32 }, { header: 'Definition', key: 'def', width: 90 }];
   defSheet.addRow({ key: 'Period (UTC)', def: `${range.from} to ${range.to}` });
-  for (const [key, def] of Object.entries(ANALYTICS_DEFINITIONS)) defSheet.addRow({ key, def });
+  for (const [key, def] of Object.entries(PERFORMANCE_DEFINITIONS)) defSheet.addRow({ key, def });
 
   const buf = await wb.xlsx.writeBuffer();
   res.set({

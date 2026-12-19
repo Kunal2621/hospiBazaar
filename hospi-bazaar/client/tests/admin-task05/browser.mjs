@@ -85,7 +85,7 @@ try {
   await sa.page.getByRole('button', { name: 'Show definitions' }).click();
   await sa.page.getByText(/Primary KPI/i).waitFor();
   await sa.page.getByRole('button', { name: 'Last 30 days' }).click();
-  await sa.page.getByText('GMV by month (UTC)').waitFor();
+  await sa.page.getByRole('heading', { name: 'Trend over time' }).waitFor();
 
   await sa.page.goto('/admin/supplier-performance', { waitUntil: 'domcontentloaded' });
   await sa.page.getByRole('heading', { name: 'Supplier performance' }).waitFor();

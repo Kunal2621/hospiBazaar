@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { validate } from '../../validation.js';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { inr, useLoad } from '../../lib.js';
-import { Loading, TextField } from '../../components/ui.jsx';
+import { Loading } from '../../components/ui.jsx';
 import { Empty, PageHead, Stat } from '../../components/common.jsx';
+
+import { ReportDownload, ReportFilters, ReportingCharts, useReportFilter } from '../../components/reporting.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
 const utcYmd = (d) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
@@ -26,66 +27,38 @@ export function utcPresets() {
   ];
 }
 
-function shortInr(n) {
-  if (n >= 1e7) return `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)} Cr`;
-  if (n >= 1e5) return `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)} L`;
-  if (n >= 1e3) return `₹${(n / 1e3).toFixed(0)}k`;
-  return `₹${Math.round(n)}`;
-}
-
-const monthText = (m) => new Date(`${m}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit', timeZone: 'UTC' });
-
 export default function Analytics() {
-  const list = utcPresets();
-  const [preset, setPreset] = useState('90d');
-  const [range, setRange] = useState({ from: list[1].from, to: list[1].to });
+  const filter = useReportFilter('90d');
   const [showDefs, setShowDefs] = useState(false);
-
-  const invalid = validate('from', range.from) || validate('to', range.to) ||
-    (range.from > range.to ? 'Choose an end date on or after the start date.' : '');
-  const { data, error, failure, reload } = useLoad(
-    invalid ? null : `/admin/analytics?from=${range.from}&to=${range.to}`
-  );
-
-  const pick = (p) => { setPreset(p.key); setRange({ from: p.from, to: p.to }); };
-  const custom = (k) => (e) => { setPreset('custom'); setRange((r) => ({ ...r, [k]: e.target.value })); };
-
+  const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/admin/analytics?${filter.query}`);
   const k = data?.kpis;
-  const maxMonth = data ? Math.max(1, ...data.monthly.map((m) => m.gmv)) : 1;
   const maxFunnel = data ? Math.max(1, ...data.funnel.map((f) => f.count)) : 1;
 
   return (
     <>
       <PageHead
         title="Analytics"
-        sub="Procurement funnel, conversion KPIs, GMV and queue health. Date filters use inclusive UTC calendar days."
+        sub="Procurement funnel, conversion KPIs, GMV and queue health. Dates use India Standard Time."
       >
+        <ReportDownload filter={filter} data={data} />
         <Link to="/admin/supplier-performance" className="btn btn--quiet btn--small">Supplier performance</Link>
       </PageHead>
 
-      <div className="toolbar" style={{ marginBottom: '1.25rem' }}>
-        <div className="segmented" role="group" aria-label="Period">
-          {list.map((p) => (
-            <button key={p.key} type="button" className="segmented__item" aria-pressed={preset === p.key} onClick={() => pick(p)}>{p.text}</button>
-          ))}
-        </div>
-        <TextField rule="from" field="from" error={!range.from ? invalid : undefined} label="From (UTC)" type="date" value={range.from} max={range.to} onChange={custom('from')} />
-        <TextField rule="to" field="to" error={range.from ? invalid : undefined} label="To (UTC)" type="date" value={range.to} min={range.from} onChange={custom('to')} />
-      </div>
+      <ReportFilters filter={filter} displayedRange={data?.range} older={['30d', '90d', 'fy', '12m']} />
 
       <ReadError compact failure={failure} reload={reload} />
-      {!invalid && !data && !error && <Loading />}
+      {!filter.invalid && !data && !error && <Loading />}
       {data && k && (
         <div className="stack stack--lg">
+          <ReportingCharts data={data} party="admin" itemTitle="Top categories"
+            items={data.categories.map((c) => ({ id: c.category_id, name: c.category_name, value: c.value_before_gst }))} />
           <div className="stats">
             <Stat value={`${k.rfq_to_completed_order_rate}%`} label={`RFQ → Completed (${k.rfqs_completed}/${k.rfqs_active})`} hot />
-            <Stat value={inr(k.gmv)} label="GMV (excl. cancelled)" />
             <Stat value={inr(k.completed_gmv)} label="Completed GMV" />
             <Stat value={inr(k.avg_order_value)} label="Average order value" />
             <Stat value={k.active_buyers} label={`Active buyers (${k.repeat_buyers} repeat · ${k.repeat_buyer_rate}%)`} />
             <Stat value={`${k.rfq_response_rate}%`} label={`Supplier RFQ response (${k.invitations_responded}/${k.invitations_sent})`} />
             <Stat value={k.avg_quotations_per_rfq} label="Avg quotations per RFQ" />
-            <Stat value={inr(k.platform_fee_earned)} label={`Platform fee earned (${inr(k.platform_fee_pending)} held)`} />
           </div>
 
           <div className="rgrid">
@@ -135,19 +108,6 @@ export default function Analytics() {
             </section>
           </div>
 
-          <section className="panel" aria-label="GMV by month">
-            <h2 style={{ fontSize: '1.1rem' }}>GMV by month (UTC)</h2>
-            <div className="rbars" role="img" aria-label={data.monthly.map((m) => `${monthText(m.month)}: ${inr(m.gmv)}`).join('. ')}>
-              {data.monthly.map((m) => (
-                <div key={m.month} className="rbar" title={`${monthText(m.month)}: ${inr(m.gmv)} GMV (${inr(m.completed_gmv)} completed) from ${m.orders} active orders`}>
-                  <span className="rbar__value">{m.gmv ? shortInr(m.gmv) : ''}</span>
-                  <span className="rbar__col" style={{ height: `${Math.max(m.gmv ? 3 : 0, (m.gmv / maxMonth) * 100)}%` }} />
-                  <span className="rbar__label">{monthText(m.month)}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-
           <div className="rgrid">
             <section className="panel">
               <h2 style={{ fontSize: '1.1rem' }}>Categories by value</h2>
@@ -178,8 +138,6 @@ export default function Analytics() {
                     <tr><td>Negotiations</td><td className="is-num">{k.negotiations_total} ({k.negotiations_agreed} agreed · {k.negotiation_agreement_rate}%)</td></tr>
                     <tr><td>Manual order requests</td><td className="is-num">{k.manual_requests_total} ({k.manual_requests_converted} converted · {k.manual_requests_closed} closed)</td></tr>
                     <tr><td>Manual orders placed</td><td className="is-num">{k.manual_orders}</td></tr>
-                    <tr><td>Payouts released</td><td className="is-num">{inr(k.payouts_released)}</td></tr>
-                    <tr><td>Payouts ready / held</td><td className="is-num">{inr(k.payouts_eligible)} / {inr(k.payouts_held)}</td></tr>
                     <tr><td>Service tickets</td><td className="is-num">{k.tickets_total} ({k.tickets_open} open · avg {k.avg_ticket_resolution_hours !== null ? `${k.avg_ticket_resolution_hours} h` : '—'})</td></tr>
                   </tbody>
                 </table>

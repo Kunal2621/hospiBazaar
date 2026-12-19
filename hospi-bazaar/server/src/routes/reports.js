@@ -5,10 +5,10 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
 const { pool } = require('../db');
-const { z } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { authenticate } = require('../middleware/auth');
 const { guardSupplierBusiness } = require('../middleware/guards');
+const { reportPeriod, inIndia, eventReport } = require('../services/reporting');
 
 const router = express.Router();
 router.use(authenticate, guardSupplierBusiness);
@@ -30,22 +30,8 @@ function scopeFor(req) {
   throw new ApiError(403, 'Your role cannot see reports');
 }
 
-const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-const rangeSchema = z.object({ from: z.string().regex(dateRe).optional(), to: z.string().regex(dateRe).optional() });
-
-function rangeFor(req) {
-  const q = rangeSchema.parse(req.query);
-  const now = new Date();
-  const from = q.from || ymd(new Date(now.getFullYear(), now.getMonth() - 11, 1));
-  const to = q.to || ymd(now);
-  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) throw new ApiError(400, 'Invalid date');
-  if (from > to) throw new ApiError(400, 'The start date must be before the end date');
-  if (Date.parse(to) - Date.parse(from) > 3 * 366 * 864e5) throw new ApiError(400, 'Choose a period of up to 3 years');
-  return { from, to };
-}
-
-function where(scope, range) {
-  return { sql: `${scope.sql} AND o.created_at >= ? AND o.created_at < DATE_ADD(?, INTERVAL 1 DAY)`, args: [...scope.args, range.from, range.to] };
+function where(scope, window) {
+  return { sql: `${scope.sql} AND o.created_at >= ? AND o.created_at < ?`, args: [...scope.args, window.start, window.end] };
 }
 
 const num = (v) => Number(v) || 0;
@@ -54,8 +40,9 @@ const num = (v) => Number(v) || 0;
 
 router.get('/summary', asyncHandler(async (req, res) => {
   const scope = scopeFor(req);
-  const range = rangeFor(req);
-  const W = where(scope, range);
+  const window = reportPeriod(req.query, '12m');
+  const { range, period } = window;
+  const W = where(scope, window);
   const q = async (sql, extra = []) => (await pool.query(sql, [...W.args, ...extra]))[0];
 
   const [t] = await q(
@@ -71,7 +58,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
   totals.average = totals.active ? Math.round((totals.value / totals.active) * 100) / 100 : 0;
 
   const months = await q(
-    `SELECT DATE_FORMAT(o.created_at, '%Y-%m') AS month, SUM(o.status <> 'cancelled') AS orders, SUM(IF(o.status <> 'cancelled', o.total_amount, 0)) AS value
+    `SELECT DATE_FORMAT(${inIndia('o.created_at')}, '%Y-%m') AS month, SUM(o.status <> 'cancelled') AS orders, SUM(IF(o.status <> 'cancelled', o.total_amount, 0)) AS value
        FROM orders o WHERE ${W.sql} GROUP BY month ORDER BY month`);
   const byMonth = new Map(months.map((m) => [m.month, { month: m.month, orders: num(m.orders), value: num(m.value) }]));
   const series = [];
@@ -116,19 +103,21 @@ router.get('/summary', asyncHandler(async (req, res) => {
     };
   }
 
-  res.json({ party: scope.party, range, totals, months: series, statuses, parties, products, money });
+  const events = await eventReport(scope, window);
+  res.json({ party: scope.party, range, period, totals, months: series, statuses, parties, products, money, events });
 }));
 
 // ------------------------------------------------------------ Excel
 
 router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   const scope = scopeFor(req);
-  const range = rangeFor(req);
-  const W = where(scope, range);
+  const window = reportPeriod(req.query, '12m');
+  const { range, period } = window;
+  const W = where(scope, window);
   const party = scope.party;
 
   const [orders] = await pool.query(
-    `SELECT o.id, o.order_number, o.po_number, DATE_FORMAT(o.created_at, '%Y-%m-%d') AS placed_on, o.status, o.source, o.created_via,
+    `SELECT o.id, o.order_number, o.po_number, DATE_FORMAT(${inIndia('o.created_at')}, '%Y-%m-%d') AS placed_on, o.status, o.source, o.created_via,
             h.hospital_name, s.company_name, o.subtotal, o.gst_total, o.freight_charge, o.installation_charge, o.service_charge, o.total_amount,
             (SELECT COALESCE(SUM(p.amount - (SELECT COALESCE(SUM(r.amount),0) FROM refunds r WHERE r.payment_id=p.id AND r.status='processed')), 0)
              FROM payments p WHERE p.order_id = o.id AND p.status IN ('captured','partially_refunded')) AS paid,
@@ -220,7 +209,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   const live = orders.filter((o) => o.status !== 'cancelled');
   const sum = (arr, k) => arr.reduce((a, o) => a + num(o[k]), 0);
   wsum.addRow(['Hospi Bazaar report']).font = { bold: true, size: 14 };
-  wsum.addRow(['Period', `${range.from} to ${range.to}`]);
+  wsum.addRow(['Period', `${range.from} to ${range.to} (${period.timezone})`]);
   wsum.addRow(['Who', party === 'admin' ? 'All orders on the platform' : party === 'hospital' ? 'Your hospital purchases' : 'Your sales']);
   if (truncated) wsum.addRow([`Only the newest ${MAX_ROWS} orders are listed. Choose a shorter period for the rest.`]).font = { color: { argb: 'FFB42318' } };
   wsum.addRow([]);
@@ -245,6 +234,15 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   wsum.addRow([]);
   wsum.addRow(['Amounts are in Indian rupees. Order status and totals are as of the time of download.']).font = { italic: true, color: { argb: 'FF5C6D68' } };
 
+  const events = await eventReport(scope, window);
+  const movement = wb.addWorksheet('Period activity');
+  movement.columns = [
+    { header: 'Period (IST)', key: 'bucket', width: 23 },
+    ...events.metrics.map(({ key, label }) => ({ header: label, key, width: label.length + 4, style: { numFmt: money } })),
+  ];
+  movement.addRow({ bucket: 'Total', ...events.totals }).font = { bold: true };
+  movement.addRows(events.series);
+  header(movement);
   wb.views = [{ activeTab: 0 }];
   const buf = await wb.xlsx.writeBuffer();
   res.set({
