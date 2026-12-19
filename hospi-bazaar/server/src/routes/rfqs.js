@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { supplierVerified, supplierVerificationJoin } = require('../utils/supplierVerification');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr, pincode } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
@@ -152,8 +153,8 @@ hospital.get('/:id', asyncHandler(async (req, res) => {
     `SELECT COUNT(*) AS sent, SUM(status IN ('viewed','quoted')) AS viewed, SUM(status = 'quoted') AS quoted, SUM(status = 'declined') AS declined
        FROM rfq_recipients WHERE rfq_id = ?`, [id]);
   const [quotations] = await pool.query(
-    `SELECT q.*, s.company_name, s.supplier_type, s.city AS supplier_city, s.state AS supplier_state
-       FROM quotations q JOIN suppliers s ON s.id = q.supplier_id
+    `SELECT q.*, s.company_name, s.supplier_type, s.city AS supplier_city, s.state AS supplier_state, ${supplierVerified} AS supplier_verified
+       FROM quotations q JOIN suppliers s ON s.id = q.supplier_id ${supplierVerificationJoin}
       WHERE q.rfq_id = ? AND q.status <> 'withdrawn' ORDER BY q.total_amount ASC`, [id]);
   for (const q of quotations) {
     const [qi] = await pool.query('SELECT * FROM quotation_items WHERE quotation_id = ?', [q.id]);

@@ -323,6 +323,9 @@ router.get('/hospitals', asyncHandler(async (req, res) => {
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM hospitals ${where}`, params);
   const [rows] = await pool.query(
     `SELECT id, hospital_name, hospital_type, city, state, gstin, registration_number, verification_status, created_at, updated_at,
+            (verification_status = 'verified' AND NOT EXISTS (
+              SELECT 1 FROM hospital_verification_evidence he WHERE he.hospital_id = hospitals.id
+            )) AS evidence_follow_up,
             GREATEST(0, DATEDIFF(UTC_TIMESTAMP(), updated_at)) AS age_days
        FROM hospitals ${where} ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
@@ -398,7 +401,11 @@ router.get('/hospitals/:id', asyncHandler(async (req, res) => {
   if (!h) throw new ApiError(404, 'Hospital not found');
   const mayReview = ['super_admin', 'verifier'].includes(req.user.adminRole);
   const evidence = mayReview ? await hospitalReview.readEvidence(pool, id) : null;
-  res.json({ hospital: h, evidence, duplicate_count: mayReview ? await hospitalReview.duplicates(pool, id) : 0,
+  const [[submittedBy]] = evidence ? await pool.query(
+    `SELECT u.full_name, u.email, u.email_verified_at, hu.role FROM users u
+       LEFT JOIN hospital_users hu ON hu.user_id = u.id AND hu.hospital_id = ? WHERE u.id = ?`, [id, evidence.submitted_by]
+  ) : [[]];
+  res.json({ hospital: h, evidence, submitted_by: submittedBy || null, duplicate_count: mayReview ? await hospitalReview.duplicates(pool, id) : 0,
     required_checks: mayReview ? hospitalReview.checks.map(([key,label]) => ({ key,label })) : [] });
 }));
 

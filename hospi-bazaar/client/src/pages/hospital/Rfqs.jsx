@@ -1,3 +1,4 @@
+import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
@@ -160,7 +161,7 @@ export function RfqDetail() {
         <h2 style={{ fontSize: '1.3rem' }}>Quotations</h2>
         {quotations.length === 0 ? <Empty title="No quotations yet">Suppliers have until {dateText(rfq.quotes_due_by)} to respond. You will be notified for each one.</Empty> : (
           <div className="compare"><table>
-            <thead><tr><th>Compare</th>{quotations.map((q) => <th key={q.id}>{q.company_name}<span className="rfq__who">{q.supplier_city}</span>{q.status !== 'submitted' && <StateBadge status={q.status} />}</th>)}</tr></thead>
+            <thead><tr><th>Compare</th>{quotations.map((q) => <th key={q.id}>{q.company_name} {Boolean(q.supplier_verified) && <VerifiedSupplierBadge />}<span className="rfq__who">{q.supplier_city}</span>{q.status !== 'submitted' && <StateBadge status={q.status} />}</th>)}</tr></thead>
             <tbody>
               {items.map((i) => (
                 <tr key={i.id}>

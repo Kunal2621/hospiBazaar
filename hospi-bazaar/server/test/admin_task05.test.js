@@ -156,6 +156,9 @@ after(async () => {
 });
 
 test('sub-role authorization matrix & non-admin denial across all Task 05 endpoints', async () => {
+  const approved = await api('get', '/api/admin/hospitals?status=verified', verifierAdmin.token);
+  assert.equal(approved.status, 200);
+  assert.equal(approved.body.hospitals.find(({ id }) => id === h1.hospitalId).evidence_follow_up, 1);
   // Unauthenticated -> 401
   for (const p of ['/api/admin/analytics', '/api/admin/suppliers/performance', '/api/admin/audit-logs', '/api/admin/categories']) {
     assert.equal((await api('get', p)).status, 401, p);

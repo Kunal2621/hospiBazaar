@@ -4,6 +4,7 @@
 // placed -> supplier confirms -> hospital pays -> supplier dispatches -> delivered -> (installed) -> completed
 // The supplier is paid only after the hospital confirms delivery (and installation), see decision 3.
 const express = require('express');
+const { supplierVerified, supplierVerificationJoin } = require('../utils/supplierVerification');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
@@ -119,9 +120,9 @@ router.get('/', asyncHandler(async (req, res) => {
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${fromSql} ${clause}`, params);
   const [rows] = await pool.query(
     `SELECT o.id, o.order_number, o.status, o.total_amount, o.source, o.created_via, o.created_at, o.delivery_city,
-            h.hospital_name, s.company_name, (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS item_count,
+            h.hospital_name, s.company_name, ${supplierVerified} AS supplier_verified, (SELECT COUNT(*) FROM order_items WHERE order_id = o.id) AS item_count,
             (SELECT item_name FROM order_items WHERE order_id = o.id ORDER BY id LIMIT 1) AS first_item
-       ${fromSql}
+       ${fromSql} ${supplierVerificationJoin}
       ${clause} ORDER BY o.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
   );
@@ -131,7 +132,8 @@ router.get('/', asyncHandler(async (req, res) => {
 router.get('/:id', asyncHandler(async (req, res) => {
   const { o, sc } = await loadOrder(pool, req);
   const [[h]] = await pool.query('SELECT hospital_name, gstin, city, state FROM hospitals WHERE id = ?', [o.hospital_id]);
-  const [[s]] = await pool.query('SELECT company_name, gstin, city, state, phone FROM suppliers WHERE id = ?', [o.supplier_id]);
+  const [[s]] = await pool.query(`SELECT s.company_name, s.gstin, s.city, s.state, s.phone, ${supplierVerified} AS supplier_verified
+       FROM suppliers s ${supplierVerificationJoin} WHERE s.id = ?`, [o.supplier_id]);
   const [items] = await pool.query('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', [o.id]);
   const [history] = await pool.query(
     `SELECT from_status, to_status, note, changed_at FROM order_status_history WHERE order_id = ? ORDER BY id`, [o.id]);

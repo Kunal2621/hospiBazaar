@@ -1,3 +1,4 @@
+import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { validate } from '../../validation.js';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
@@ -58,7 +59,7 @@ function WarrantyRow({ w, base, party }) {
   return (
     <tr>
       <td>{w.item_name}<span className="muted small"><br />{w.order_number}{w.model_number ? ` · ${w.model_number}` : ''}</span></td>
-      <td>{party === 'hospital' ? w.company_name : w.hospital_name}</td>
+      <td>{party === 'hospital' ? <>{w.company_name} {Boolean(w.supplier_verified) && <VerifiedSupplierBadge />}</> : w.hospital_name}</td>
       <td>{edit ? <div className="stack" style={{ gap: '0.4rem' }}><TextField rule="serial_number" label="Serial number" value={serial} onChange={(e) => setSerial(e.target.value)} /><TextField rule="installation_date" type="date" label="Installation date" value={date} onChange={(e) => setDate(e.target.value)} />{err && <span className="field__error">{err}</span>}</div> : (row.serial_number || <span className="muted">Not added</span>)}</td>
       <td>{w.expires_on ? dateText(w.expires_on) : '—'} {w.expired ? <span className="badge badge--bad">Expired</span> : null}</td>
       <td className="is-num">
@@ -88,7 +89,7 @@ export function ServiceList({ base, party }) {
           <div className="rowlist">{data.requests.map((r) => (
             <Link key={r.id} to={`${base}/service/${r.id}`} className="rowlist__item">
               <span className="rowlist__title">{r.ticket_number}: {r.issue_summary}</span>
-              <span className="rowlist__meta">{r.item_name} · {party === 'hospital' ? r.company_name : r.hospital_name} · {dateText(r.created_at)}</span>
+              <span className="rowlist__meta">{r.item_name} · {party === 'hospital' ? <>{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name} · {dateText(r.created_at)}</span>
               <span className="rowlist__side"><StateBadge status={r.status} />{['high', 'critical'].includes(r.priority) && <span className="badge badge--bad">{label(r.priority)}</span>}</span>
             </Link>
           ))}</div>
@@ -159,7 +160,7 @@ export function ServiceDetail({ base, party }) {
       <PageHead title={r.ticket_number} sub={r.issue_summary}><StateBadge status={r.status} /></PageHead>
       <Link to={`${base}/service`} className="small">Back to service requests</Link>
       <Alert>{problem}</Alert>
-      <section className="panel"><Facts rows={[['Item', r.item_name], ['Serial number', r.serial_number], ['Warranty until', dateText(r.expires_on)], [party === 'hospital' ? 'Supplier' : 'Hospital', party === 'hospital' ? r.company_name : r.hospital_name], ['Priority', label(r.priority)], ['Raised', dateTimeText(r.created_at)], ['Details', r.description]]} /></section>
+      <section className="panel"><Facts rows={[['Item', r.item_name], ['Serial number', r.serial_number], ['Warranty until', dateText(r.expires_on)], [party === 'hospital' ? 'Supplier' : 'Hospital', party === 'hospital' ? <>{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name], ['Priority', label(r.priority)], ['Raised', dateTimeText(r.created_at)], ['Details', r.description]]} /></section>
       <section className="stack"><h2 style={{ fontSize: '1.2rem' }}>Updates</h2>
         {data.updates.length === 0 ? <p className="muted">No updates yet.</p> : <div className="history">{data.updates.map((u) => <div key={u.id} className="history__item"><span className="history__when">{dateTimeText(u.created_at)}</span><span><strong>{u.full_name}</strong>{u.new_status ? ` (${label(u.new_status).toLowerCase()})` : ''}: {u.message}</span></div>)}</div>}
       </section>
