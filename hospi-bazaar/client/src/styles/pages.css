@@ -250,7 +250,7 @@
 .report-trend .panel__head { flex-wrap: wrap; gap: .6rem; }
 .report-trend select { max-width: 100%; font-size: .9rem; display: block; }
 .report-line { display: block; width: min(100%, 45rem); margin-inline: auto; }
-.report-line text { font: 8px var(--font, sans-serif); fill: var(--ink); }
+.report-line text { font: 8px var(--font-body); fill: var(--ink); }
 .report-trend summary { cursor: pointer; font-weight: 600; padding-block: .55rem; }
 .report-donut {
   display: grid; place-items: center; width: 8rem; aspect-ratio: 1; margin: 1rem auto;
