@@ -181,21 +181,37 @@ const HOSPITAL_BUYERS = ['hospital_admin', 'purchase_manager', 'purchase_executi
 const HOSPITAL_REPORT_ROLES = ['hospital_admin', 'purchase_manager'];
 const SUPPLIER_REPORT_ROLES = ['owner', 'operations'];
 
+function hospitalPageTitle(pathname) {
+  const [, , section, record] = pathname.split('/');
+  switch (section) {
+    case 'favorites': return 'Favorites';
+    case 'cart': return 'Cart & Checkout';
+    case 'rfqs': return record === 'new' ? 'New RFQ' : record ? 'RFQ Detail' : 'Hospital RFQs';
+    case 'negotiations': return record ? 'Negotiation Detail' : 'Negotiations';
+    case 'orders': return record ? 'Order Detail' : 'Hospital Orders';
+    case 'service': return record === 'new' ? 'New Service Ticket' : record ? 'Service Detail' : 'Service Tickets';
+    case 'warranty': return 'Warranty Registry';
+    case 'reports': return 'Procurement Reports';
+    case 'team': return 'Hospital Team';
+    default: return 'Hospital Overview';
+  }
+}
+
 const NAV = {
   hospital_user: {
     title: 'My Hospital',
     items: [
       { to: '/hospital', label: 'Overview', icon: LayoutDashboard, end: true },
-      { to: '/marketplace', label: 'Marketplace', icon: Store },
       { to: '/hospital/favorites', label: 'Favorites', icon: Heart },
-      { to: '/hospital/cart', label: 'Cart', icon: ShoppingCart, hospitalRoles: HOSPITAL_BUYERS },
-      { to: '/hospital/rfqs', label: 'RFQs and quotations', icon: FileText },
+      { to: '/hospital/cart', label: 'Cart & Checkout', icon: ShoppingCart, hospitalRoles: HOSPITAL_BUYERS },
+      { to: '/hospital/rfqs', label: 'RFQs', icon: FileText },
       { to: '/hospital/negotiations', label: 'Negotiations', icon: MessagesSquare, hospitalRoles: HOSPITAL_BUYERS },
       { to: '/hospital/orders', label: 'Orders', icon: ReceiptText },
-      { to: '/hospital/reports', label: 'Reports', icon: BarChart3, hospitalRoles: HOSPITAL_REPORT_ROLES },
-      { to: '/hospital/team', label: 'Team', icon: UserPlus, hospitalRoles: ['hospital_admin'] },
       { to: '/hospital/warranty', label: 'Warranty', icon: ShieldCheck },
       { to: '/hospital/service', label: 'Service requests', icon: Wrench },
+      { to: '/hospital/reports', label: 'Reports', icon: BarChart3, hospitalRoles: HOSPITAL_REPORT_ROLES },
+      { to: '/hospital/team', label: 'Team', icon: UserPlus, hospitalRoles: ['hospital_admin'] },
+      { to: '/marketplace', label: 'Marketplace', icon: Store },
     ],
   },
   supplier_user: {
@@ -342,15 +358,18 @@ function AppShell() {
     return () => document.removeEventListener('keydown', onKey);
   }, [open, isMobile]);
 
+  const hospitalPanel = user.type === 'hospital_user' && /^\/hospital(?:\/|$)/.test(pathname);
+  const hospitalOverview = pathname.replace(/\/$/, '') === '/hospital';
   const nav = NAV[user.type];
   const role = user.type === 'admin' ? user.adminRole : user.type === 'supplier_user' ? user.supplierRole : user.hospitalRole;
 
   return (
-    <div className="shell">
+    <div className={hospitalPanel ? "shell shell--hospital-panel" : "shell"}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className={`shell__scrim${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden />
       <aside id="app-sidebar" ref={sideRef} className={`shell__side${open ? ' is-open' : ''}`} aria-label="Sidebar" aria-hidden={isMobile && !open ? 'true' : undefined}>
         <Brand to={homeFor(user)} />
+        {hospitalOverview && <div id="overview-hospital-identity" />}
         <nav className="shell__nav" aria-label={nav.title}>
           <span className="shell__heading">{nav.title}</span>
           {nav.items.filter((item) => canAccessItem(user, item) && (!supplierLocked || item.to === '/supplier')).map((item) => {
@@ -385,7 +404,7 @@ function AppShell() {
       </aside>
       <div className="shell__main">
         <div className="shell__bar">
-          <Brand to={homeFor(user)} />
+          {hospitalPanel ? <strong>{hospitalPageTitle(pathname)}</strong> : <Brand to={homeFor(user)} />}
           <div className="shell__bar-actions">
             <NotificationBell homePath={homeFor(user)} />
             <button ref={menuToggleRef} type="button" className="icon-button" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="app-sidebar">
@@ -393,7 +412,11 @@ function AppShell() {
             </button>
           </div>
         </div>
-        <div className="topline"><NotificationBell homePath={homeFor(user)} /></div>
+        <div className="topline">
+          {hospitalPanel && <div className="overview-toolbar-title"><strong>{hospitalPageTitle(pathname)}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
+          <NotificationBell homePath={homeFor(user)} />
+          {hospitalPanel && HOSPITAL_BUYERS.includes(role) && <Link className="btn btn--small" to="/hospital/cart">Checkout</Link>}
+        </div>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />
           <main><ErrorBoundary embedded>
