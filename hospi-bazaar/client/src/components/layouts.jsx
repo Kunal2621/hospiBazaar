@@ -177,7 +177,7 @@ export function PublicLayout() {
 }
 
 /* ---------------- Signed-in shell ---------------- */
-const HOSPITAL_BUYERS = ['hospital_admin', 'purchase_manager', 'purchase_executive'];
+export const HOSPITAL_BUYERS = ['hospital_admin', 'purchase_manager', 'purchase_executive'];
 const HOSPITAL_REPORT_ROLES = ['hospital_admin', 'purchase_manager'];
 const SUPPLIER_REPORT_ROLES = ['owner', 'operations'];
 
