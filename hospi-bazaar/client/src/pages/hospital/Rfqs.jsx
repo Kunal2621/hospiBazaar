@@ -1,3 +1,4 @@
+import '../../styles/hospital-rfqs.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
@@ -19,24 +20,65 @@ export function RfqList() {
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
-    <>
-      <PageHead title="RFQs and quotations" sub="Describe what you need. Verified suppliers send quotations you can compare."><Link className="btn btn--small" to="/hospital/rfqs/new">New RFQ</Link></PageHead>
+    <div className="hrfq-page">
+      <PageHead title="RFQs and quotations" sub="Describe what you need. Verified suppliers send quotations you can compare.">
+        <Link className="btn btn--small hrfq-btn-primary" to="/hospital/rfqs/new">New RFQ</Link>
+      </PageHead>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
-      {data && data.rfqs.length === 0 && <Empty title="No RFQs yet">Use an RFQ for bulk or custom needs. For a single catalogue item, the marketplace is quicker.</Empty>}
-      {data && data.rfqs.length > 0 && (
-        <>
-          <div className="rowlist">{data.rfqs.map((r) => (
-            <Link key={r.id} to={`/hospital/rfqs/${r.id}`} className="rowlist__item">
-              <span className="rowlist__title">{r.rfq_number}: {r.title}</span>
-              <span className="rowlist__meta">{r.item_count} {r.item_count === 1 ? 'item' : 'items'} · sent to {r.recipient_count} {r.recipient_count === 1 ? 'supplier' : 'suppliers'} · {r.quotation_count} {r.quotation_count === 1 ? 'quotation' : 'quotations'} · {dateText(r.created_at)}</span>
-              <span className="rowlist__side"><StateBadge status={r.status} /></span>
-            </Link>
-          ))}</div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-        </>
+      {data && data.rfqs.length === 0 && (
+        <Empty title="No RFQs yet">Use an RFQ for bulk or custom needs. For a single catalogue item, the marketplace is quicker.</Empty>
       )}
-    </>
+      {data && data.rfqs.length > 0 && (
+        <div className="hrfq-card">
+          <div className="hrfq-card__bar">
+            <span className="hrfq-card__count">
+              {data.total} {data.total === 1 ? 'RFQ' : 'RFQs'}
+            </span>
+          </div>
+          <div className="hrfq-table-wrap">
+            <table className="hrfq-table">
+              <thead>
+                <tr>
+                  <th className="hrfq-th">RFQ No.</th>
+                  <th className="hrfq-th">Requirement</th>
+                  <th className="hrfq-th">Suppliers / Quotes</th>
+                  <th className="hrfq-th">Created</th>
+                  <th className="hrfq-th">Status</th>
+                  <th className="hrfq-th hrfq-th--right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rfqs.map((r) => (
+                  <tr key={r.id} className="hrfq-row">
+                    <td className="hrfq-td hrfq-td--nowrap">
+                      <Link to={`/hospital/rfqs/${r.id}`} className="hrfq-num-link">{r.rfq_number}</Link>
+                    </td>
+                    <td className="hrfq-td">
+                      <div className="hrfq-req-title">{r.title}</div>
+                      <div className="hrfq-req-sub">{r.item_count} {r.item_count === 1 ? 'item' : 'items'}</div>
+                    </td>
+                    <td className="hrfq-td hrfq-muted-cell">
+                      sent to {r.recipient_count} {r.recipient_count === 1 ? 'supplier' : 'suppliers'} · {r.quotation_count} {r.quotation_count === 1 ? 'quotation' : 'quotations'}
+                    </td>
+                    <td className="hrfq-td hrfq-td--nowrap hrfq-muted-cell">{dateText(r.created_at)}</td>
+                    <td className="hrfq-td hrfq-td--nowrap">
+                      <StateBadge status={r.status} />
+                    </td>
+                    <td className="hrfq-td hrfq-td--right hrfq-td--nowrap">
+                      <Link to={`/hospital/rfqs/${r.id}`} className="hrfq-action-link">Open detail</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="hrfq-card__foot">
+            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -67,37 +109,60 @@ export function RfqNew() {
   }
 
   return (
-    <>
-      <PageHead title="New RFQ" sub="The more specific you are, the better the quotations." />
-      <ValidatedForm serverErrors={errs} className="stack stack--lg" onSubmit={submit} noValidate>
+    <div className="hrfq-page hrfq-page--narrow">
+      <PageHead title="New RFQ" sub="The more specific you are, the better the quotations.">
+        <Link className="btn btn--quiet btn--small hrfq-btn-quiet" to="/hospital/rfqs">Cancel</Link>
+      </PageHead>
+      <ValidatedForm serverErrors={errs} className="hrfq-form" onSubmit={submit} noValidate>
         <Alert>{errs.form}</Alert>
-        <section className="panel">
-          <h2 style={{ fontSize: '1.15rem' }}>What you need</h2>
-          <TextField rule="title" field="title" label="Title" value={f.title} onChange={set('title')} error={errs.title} placeholder="ICU beds for the new wing" />
-          <div className="items-edit">
-            {items.map((it, idx) => (
-              <div key={it.key} className="item-card">
-                <div className="form-grid">
-                  <SelectField rule="category_id" field={`items.${idx}.category_id`} label="Category" value={it.category_id} onChange={(e) => setItem(it.key, 'category_id', e.target.value)}>
-                    <option value="">Choose</option>
-                    {cats.categories.map((g) => <optgroup key={g.id} label={g.name}>{g.children.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
-                  </SelectField>
-                  <TextField rule="item_name" field={`items.${idx}.item_name`} label="Item" value={it.item_name} onChange={(e) => setItem(it.key, 'item_name', e.target.value)} />
-                  <TextField rule="quantity" field={`items.${idx}.quantity`} label="Quantity" inputMode="numeric" value={it.quantity} onChange={(e) => setItem(it.key, 'quantity', e.target.value)} />
-                </div>
-                <AreaField rule="specifications" field={`items.${idx}.specifications`} label="Specifications" optional value={it.specifications} onChange={(e) => setItem(it.key, 'specifications', e.target.value)} hint="Size, features, standards, brand preferences" />
-                {items.length > 1 && <div><button type="button" className="text-button small" onClick={() => setItems(items.filter((x) => x.key !== it.key))}><Trash2 size={14} aria-hidden style={{ display: 'inline', verticalAlign: '-2px' }} /> Remove item</button></div>}
-              </div>
-            ))}
+        <section className="panel hrfq-card hrfq-form-card">
+          <div className="hrfq-card__head">
+            <h2 className="hrfq-section-title">What you need</h2>
+            <p className="hrfq-section-sub">Broadcast to verified suppliers matching each item category.</p>
           </div>
-          {errs.items && <span className="field__error">{errs.items}</span>}
-          <div><button type="button" className="btn btn--quiet btn--small" disabled={items.length >= 30} onClick={() => setItems([...items, newItem()])}><Plus size={16} aria-hidden /> Add another item</button>{items.length >= 30 && <span className="field__hint">Maximum 30 items per RFQ.</span>}</div>
+          <TextField rule="title" field="title" label="Title" value={f.title} onChange={set('title')} error={errs.title} placeholder="ICU beds for the new wing" />
+          <div className="hrfq-items-section">
+            <div className="hrfq-items-head">
+              <span className="hrfq-items-label">Requested items</span>
+              <button type="button" className="btn btn--quiet btn--small hrfq-items-add" disabled={items.length >= 30} onClick={() => setItems([...items, newItem()])}>
+                <Plus size={16} aria-hidden /> Add another item
+              </button>
+            </div>
+            <div className="hrfq-items-list">
+              {items.map((it, idx) => (
+                <div key={it.key} className="hrfq-item-card">
+                  <div className="hrfq-item-grid">
+                    <SelectField rule="category_id" field={`items.${idx}.category_id`} label="Category" value={it.category_id} onChange={(e) => setItem(it.key, 'category_id', e.target.value)}>
+                      <option value="">Choose</option>
+                      {cats.categories.map((g) => <optgroup key={g.id} label={g.name}>{g.children.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
+                    </SelectField>
+                    <TextField rule="item_name" field={`items.${idx}.item_name`} label="Item" value={it.item_name} onChange={(e) => setItem(it.key, 'item_name', e.target.value)} />
+                    <TextField rule="quantity" field={`items.${idx}.quantity`} label="Quantity" inputMode="numeric" value={it.quantity} onChange={(e) => setItem(it.key, 'quantity', e.target.value)} />
+                  </div>
+                  <AreaField rule="specifications" field={`items.${idx}.specifications`} label="Specifications" optional value={it.specifications} onChange={(e) => setItem(it.key, 'specifications', e.target.value)} hint="Size, features, standards, brand preferences" />
+                  {items.length > 1 && (
+                    <div className="hrfq-item-foot">
+                      <button type="button" className="text-button small hrfq-remove-btn" onClick={() => setItems(items.filter((x) => x.key !== it.key))}>
+                        <Trash2 size={14} aria-hidden className="hrfq-remove-icon" /> Remove item
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+            {errs.items && <span className="field__error">{errs.items}</span>}
+            {items.length >= 30 && <span className="field__hint">Maximum 30 items per RFQ.</span>}
+          </div>
         </section>
 
-        <section className="panel">
-          <h2 style={{ fontSize: '1.15rem' }}>Delivery and terms</h2>
-          <div className="form-grid">
-            <div style={{ gridColumn: '1 / -1' }}><TextField rule="delivery_address" field="delivery_address" label="Delivery address" value={f.delivery_address} onChange={set('delivery_address')} error={errs.delivery_address} /></div>
+        <section className="panel hrfq-card hrfq-form-card">
+          <div className="hrfq-card__head">
+            <h2 className="hrfq-section-title">Delivery and terms</h2>
+          </div>
+          <div className="hrfq-delivery-grid">
+            <div className="hrfq-span-full">
+              <TextField rule="delivery_address" field="delivery_address" label="Delivery address" value={f.delivery_address} onChange={set('delivery_address')} error={errs.delivery_address} />
+            </div>
             <TextField rule="delivery_city" field="delivery_city" label="City" value={f.delivery_city} onChange={set('delivery_city')} error={errs.delivery_city} />
             <TextField rule="delivery_state" field="delivery_state" label="State" value={f.delivery_state} onChange={set('delivery_state')} error={errs.delivery_state} />
             <TextField rule="delivery_pincode" field="delivery_pincode" label="Pincode" inputMode="numeric" value={f.delivery_pincode} onChange={set('delivery_pincode')} error={errs.delivery_pincode} />
@@ -108,9 +173,12 @@ export function RfqNew() {
           <CheckField checked={f.installation_required} onChange={(e) => setF({ ...f, installation_required: e.target.checked })}>Installation needed</CheckField>
           <AreaField rule="notes" field="notes" label="Notes for suppliers" optional hint="Please do not share phone numbers, emails or links. Contact details are shared after the order." value={f.notes} onChange={set('notes')} />
         </section>
-        <div><button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send RFQ to suppliers'}</button></div>
+        <div className="hrfq-form-actions">
+          <Link className="btn btn--quiet hrfq-btn-quiet" to="/hospital/rfqs">Cancel</Link>
+          <button className="btn hrfq-btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send RFQ to suppliers'}</button>
+        </div>
       </ValidatedForm>
-    </>
+    </div>
   );
 }
 
@@ -139,68 +207,150 @@ export function RfqDetail() {
   }
 
   const cell = (q, i) => q.items.find((x) => x.rfq_item_id === i.id);
-  return (
-    <>
-      {failure && <ReadError compact failure={failure} reload={reload} detail />}
-      <PageHead title={rfq.rfq_number} sub={rfq.title}><StateBadge status={rfq.status} /></PageHead>
-      <Link to="/hospital/rfqs" className="small">Back to RFQs</Link>
-      <Alert>{problem}</Alert>
-      {outcome.notice}
-      {manual && <Alert kind="info">{manual}</Alert>}
-      {data.manual_request && !manual && <Alert kind="info">This quotation is above the online order limit. Our team is arranging the order with you.</Alert>}
-      {data.order && <Alert kind="info">An order was placed from this RFQ. <Link to={`/hospital/orders/${data.order.id}`}>Open {data.order.order_number}</Link></Alert>}
+  const colClass = (q) => [q.status === 'accepted' && 'hrfq-col--accepted', q.expired && 'hrfq-col--expired'].filter(Boolean).join(' ');
 
-      <section className="panel">
+  return (
+    <div className="hrfq-page">
+      {failure && <ReadError compact failure={failure} reload={reload} detail />}
+      <div className="hrfq-topbar">
+        <Link to="/hospital/rfqs" className="hrfq-back-link">Back to RFQs</Link>
+      </div>
+      <PageHead title={rfq.rfq_number} sub={rfq.title}>
+        <StateBadge status={rfq.status} />
+      </PageHead>
+      <div className="hrfq-alerts">
+        <Alert>{problem}</Alert>
+        {outcome.notice}
+        {manual && <Alert kind="info">{manual}</Alert>}
+        {data.manual_request && !manual && <Alert kind="info">This quotation is above the online order limit. Our team is arranging the order with you.</Alert>}
+        {data.order && <Alert kind="info">An order was placed from this RFQ. <Link to={`/hospital/orders/${data.order.id}`}>Open {data.order.order_number}</Link></Alert>}
+      </div>
+
+      <section className="panel hrfq-card hrfq-summary-card">
         <Facts rows={[['Sent to', `${recipients.sent} ${recipients.sent === 1 ? 'supplier' : 'suppliers'} (${recipients.viewed} viewed, ${recipients.quoted} quoted, ${recipients.declined} declined)`], ['Quotes due', dateText(rfq.quotes_due_by)], ['Deliver to', `${rfq.delivery_address || ''}, ${rfq.delivery_city}, ${rfq.delivery_state} ${rfq.delivery_pincode}`],
           ['Needed within', rfq.required_within_days ? `${rfq.required_within_days} days` : ''], ['Warranty', rfq.warranty_years_required ? `${rfq.warranty_years_required} years` : ''], ['Installation', rfq.installation_required ? 'Needed' : 'Not needed'], ['Notes', rfq.notes]]} />
-        <div className="table-wrap"><table className="table"><thead><tr><th>Item</th><th>Category</th><th className="is-num">Quantity</th></tr></thead>
-          <tbody>{items.map((i) => <tr key={i.id}><td>{i.item_name}{i.specifications && <span className="muted small"><br />{i.specifications}</span>}</td><td>{i.category_name}</td><td className="is-num">{i.quantity}</td></tr>)}</tbody></table></div>
-      </section>
-
-      <section className="stack">
-        <h2 style={{ fontSize: '1.3rem' }}>Quotations</h2>
-        {quotations.length === 0 ? <Empty title="No quotations yet">Suppliers have until {dateText(rfq.quotes_due_by)} to respond. You will be notified for each one.</Empty> : (
-          <div className="compare"><table>
-            <thead><tr><th>Compare</th>{quotations.map((q) => <th key={q.id}>{q.company_name} {Boolean(q.supplier_verified) && <VerifiedSupplierBadge />}<span className="rfq__who">{q.supplier_city}</span>{q.status !== 'submitted' && <StateBadge status={q.status} />}</th>)}</tr></thead>
-            <tbody>
-              {items.map((i) => (
-                <tr key={i.id}>
-                  <td>{i.item_name} × {i.quantity}</td>
-                  {quotations.map((q) => {
-                    const c = cell(q, i);
-                    return (
-                      <td key={q.id}>
-                        {c ? (
-                          <>
-                            {inr(c.unit_price)}
-                            <span className="rfq__who">{[c.brand_model, `${c.gst_rate}% GST`].filter(Boolean).join(' · ')}</span>
-                          </>
-                        ) : '—'}
-                      </td>
-                    );
-                  })}
+        <div className="hrfq-subtable-wrap">
+          <h3 className="hrfq-subtable-title">Requested items</h3>
+          <div className="hrfq-table-wrap">
+            <table className="hrfq-table">
+              <thead>
+                <tr>
+                  <th className="hrfq-th">Item</th>
+                  <th className="hrfq-th">Category</th>
+                  <th className="hrfq-th hrfq-th--right">Quantity</th>
                 </tr>
-              ))}
-              <tr><td>Goods subtotal</td>{quotations.map((q) => <td key={q.id} className="num">{inr(q.subtotal)}</td>)}</tr>
-              <tr><td>GST</td>{quotations.map((q) => <td key={q.id} className="num">{inr(q.gst_total)}</td>)}</tr>
-              <tr><td>Freight charge</td>{quotations.map((q) => <td key={q.id} className="num">{inr(q.freight_charge)}</td>)}</tr>
-              <tr><td>Installation charge</td>{quotations.map((q) => <td key={q.id} className="num">{inr(q.installation_charge)}</td>)}</tr>
-              <tr><td>Service charge</td>{quotations.map((q) => <td key={q.id} className="num">{inr(q.service_charge)}</td>)}</tr>
-              <tr><td>Delivery time</td>{quotations.map((q) => <td key={q.id}>{q.delivery_days} days</td>)}</tr>
-              <tr><td>Warranty</td>{quotations.map((q) => <td key={q.id}>{q.warranty_months ? `${q.warranty_months} months` : '—'}</td>)}</tr>
-              <tr><td>Payment terms</td>{quotations.map((q) => <td key={q.id}>{q.payment_terms || '—'}</td>)}</tr>
-              <tr><td>Valid until</td>{quotations.map((q) => <td key={q.id}>{dateText(q.valid_until)}{q.expired ? ' (expired)' : ''}</td>)}</tr>
-              <tr><td><strong>Total with GST</strong></td>{quotations.map((q) => <td key={q.id} className="num"><strong>{inr(q.total_amount)}</strong></td>)}</tr>
-              {canAward && <tr><td />{quotations.map((q) => <td key={q.id}>{q.status === 'submitted' && !q.expired ? <button className="btn btn--small" disabled={busy || outcome.held} aria-label={`Accept quotation from ${q.company_name}`} onClick={() => accept(q)}>Accept</button> : null}</td>)}</tr>}
-            </tbody>
-          </table></div>
-        )}
-        {quotations.some((q) => q.notes || q.service_terms) && quotations.filter((q) => q.notes || q.service_terms).map((q) => <p key={q.id} className="small"><strong>{q.company_name}:</strong> {[q.notes, q.service_terms && `Service terms: ${q.service_terms}`].filter(Boolean).join(' ')}</p>)}
-        {canAward && <p className="muted small">Orders above {inr(data.online_order_cap)} are arranged with our team instead of being paid online.</p>}
+              </thead>
+              <tbody>
+                {items.map((i) => (
+                  <tr key={i.id} className="hrfq-row">
+                    <td className="hrfq-td">
+                      <div className="hrfq-req-title">{i.item_name}</div>
+                      {i.specifications && <div className="hrfq-item-spec">{i.specifications}</div>}
+                    </td>
+                    <td className="hrfq-td hrfq-muted-cell">{i.category_name}</td>
+                    <td className="hrfq-td hrfq-td--right hrfq-cell-num">{i.quantity}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
-      {canAward && <div><button className="btn btn--quiet" onClick={() => setCancel(true)}>Cancel this RFQ</button></div>}
+      <section className="hrfq-card">
+        <div className="hrfq-card__head hrfq-card__head--split">
+          <h2 className="hrfq-section-title">Quotations</h2>
+          {quotations.length > 0 && (
+            <span className="hrfq-deadline">Quotes due: {dateText(rfq.quotes_due_by)}</span>
+          )}
+        </div>
+        {quotations.length === 0 ? (
+          <Empty title="No quotations yet">Suppliers have until {dateText(rfq.quotes_due_by)} to respond. You will be notified for each one.</Empty>
+        ) : (
+          <div className="hrfq-compare-wrap">
+            <table className="hrfq-compare-table">
+              <thead>
+                <tr>
+                  <th className="hrfq-compare-sticky hrfq-th">Compare</th>
+                  {quotations.map((q) => (
+                    <th key={q.id} className={`hrfq-compare-head ${colClass(q)}`}>
+                      <div className="hrfq-supplier-name">
+                        <span>{q.company_name}</span>
+                        {Boolean(q.supplier_verified) && <VerifiedSupplierBadge />}
+                      </div>
+                      <span className="hrfq-supplier-meta">{q.supplier_city}</span>
+                      {q.status !== 'submitted' && (
+                        <div className="hrfq-supplier-status"><StateBadge status={q.status} /></div>
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {items.map((i) => (
+                  <tr key={i.id}>
+                    <td className="hrfq-compare-sticky">{i.item_name} × {i.quantity}</td>
+                    {quotations.map((q) => {
+                      const c = cell(q, i);
+                      return (
+                        <td key={q.id} className={colClass(q)}>
+                          {c ? (
+                            <>
+                              <div className="hrfq-cell-price">{inr(c.unit_price)}</div>
+                              <span className="hrfq-cell-sub">{[c.brand_model, `${c.gst_rate}% GST`].filter(Boolean).join(' · ')}</span>
+                            </>
+                          ) : <span className="hrfq-cell-empty">—</span>}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+                <tr><td className="hrfq-compare-sticky">Goods subtotal</td>{quotations.map((q) => <td key={q.id} className={`hrfq-cell-num ${colClass(q)}`}>{inr(q.subtotal)}</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">GST</td>{quotations.map((q) => <td key={q.id} className={`hrfq-cell-num ${colClass(q)}`}>{inr(q.gst_total)}</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">Freight charge</td>{quotations.map((q) => <td key={q.id} className={`hrfq-cell-num ${colClass(q)}`}>{inr(q.freight_charge)}</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">Installation charge</td>{quotations.map((q) => <td key={q.id} className={`hrfq-cell-num ${colClass(q)}`}>{inr(q.installation_charge)}</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">Service charge</td>{quotations.map((q) => <td key={q.id} className={`hrfq-cell-num ${colClass(q)}`}>{inr(q.service_charge)}</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">Delivery time</td>{quotations.map((q) => <td key={q.id} className={colClass(q)}>{q.delivery_days} days</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">Warranty</td>{quotations.map((q) => <td key={q.id} className={colClass(q)}>{q.warranty_months ? `${q.warranty_months} months` : '—'}</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">Payment terms</td>{quotations.map((q) => <td key={q.id} className={colClass(q)}>{q.payment_terms || '—'}</td>)}</tr>
+                <tr><td className="hrfq-compare-sticky">Valid until</td>{quotations.map((q) => <td key={q.id} className={colClass(q)}>{dateText(q.valid_until)}{q.expired ? ' (expired)' : ''}</td>)}</tr>
+                <tr className="hrfq-compare-total"><td className="hrfq-compare-sticky">Total with GST</td>{quotations.map((q) => <td key={q.id} className={`hrfq-cell-num ${colClass(q)}`}>{inr(q.total_amount)}</td>)}</tr>
+                {canAward && (
+                  <tr className="hrfq-compare-actions">
+                    <td className="hrfq-compare-sticky" />
+                    {quotations.map((q) => (
+                      <td key={q.id} className={colClass(q)}>
+                        {q.status === 'submitted' && !q.expired ? (
+                          <button className="btn btn--small hrfq-btn-primary" disabled={busy || outcome.held} aria-label={`Accept quotation from ${q.company_name}`} onClick={() => accept(q)}>Accept</button>
+                        ) : null}
+                      </td>
+                    ))}
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {quotations.some((q) => q.notes || q.service_terms) && (
+          <div className="hrfq-notes-list">
+            {quotations.filter((q) => q.notes || q.service_terms).map((q) => (
+              <p key={q.id} className="hrfq-note-item">
+                <strong>{q.company_name}:</strong> {[q.notes, q.service_terms && `Service terms: ${q.service_terms}`].filter(Boolean).join(' ')}
+              </p>
+            ))}
+          </div>
+        )}
+        {canAward && (
+          <p className="hrfq-footnote">Orders above {inr(data.online_order_cap)} are arranged with our team instead of being paid online.</p>
+        )}
+      </section>
+
+      {canAward && (
+        <div className="hrfq-footer-actions">
+          <button className="btn btn--quiet hrfq-btn-danger-ghost" onClick={() => setCancel(true)}>Cancel this RFQ</button>
+        </div>
+      )}
       <ReasonDialog open={cancel} onClose={() => setCancel(false)} title="Cancel this RFQ" prompt="Reason (optional)" minLength={0} confirmText="Cancel RFQ" danger onSubmit={() => api(`/rfqs/${id}/cancel`, { method: 'POST' }).then(() => { toast('RFQ cancelled'); reload(); })} />
-    </>
+    </div>
   );
 }

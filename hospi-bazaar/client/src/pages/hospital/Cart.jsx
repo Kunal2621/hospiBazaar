@@ -1,3 +1,4 @@
+import '../../styles/hospital-cart.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { validate } from '../../validation.js';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
@@ -66,92 +67,188 @@ export default function Cart() {
 
   if (manual) {
     return (
-      <>
+      <div className="hc-cart">
         <PageHead title="We have your request" />
-        <Alert kind="info">{manual.message}</Alert>
-        <p>Our team will contact you to arrange the order and payment. You can follow updates under Orders once it is created.</p>
-        <div><Link className="btn" to="/marketplace">Keep browsing</Link></div>
-      </>
+        <div className="hc-cart__card hc-cart__manual">
+          <Alert kind="info">{manual.message}</Alert>
+          <p className="hc-cart__manual-copy">Our team will contact you to arrange the order and payment. You can follow updates under Orders once it is created.</p>
+          <div className="hc-cart__manual-actions">
+            <Link className="btn" to="/marketplace">Keep browsing</Link>
+          </div>
+        </div>
+      </div>
     );
   }
 
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   if (data.items.length === 0) {
     return (
-      <>
+      <div className="hc-cart">
         <PageHead title="Cart" />
-        <Empty title="Your cart is empty" action={<Link className="btn btn--small" to="/marketplace">Browse products</Link>}>Add products from the marketplace, or negotiate a price first.</Empty>
-      </>
+        <div className="hc-cart__card hc-cart__empty">
+          <Empty title="Your cart is empty" action={<Link className="btn btn--small" to="/marketplace">Browse products</Link>}>Add products from the marketplace, or negotiate a price first.</Empty>
+        </div>
+      </div>
     );
   }
 
   return (
-    <>
+    <div className="hc-cart">
       {failure && <ReadError compact failure={failure} reload={reload} />}
       <PageHead title="Cart" sub="Orders are split by supplier. Each supplier confirms its own order." />
-      {data.items.some((i) => i.price_reverted) && <Alert kind="warn">The price hold on a negotiated item ended, so it is back at the listed price.</Alert>}
-      {data.items.some((i) => i.price_changed) && <Alert kind="warn">A product price changed since you added it. Review the updated total before placing your order.</Alert>}
-      <div className="rowlist">
-        {data.items.map((i) => (
-          <div key={i.id} className="cart-line">
-            <div className="cart-line__img">{i.image_url ? <img src={i.image_url} alt="" /> : <ImageOff size={20} aria-hidden />}</div>
-            <div className="stack" style={{ gap: '0.15rem' }}>
-              <Link to={`/products/${i.slug}`} className="rowlist__title">{i.name}</Link>
-              <span className="muted small">{i.supplier_name} {Boolean(i.supplier_verified) && <VerifiedSupplierBadge />} · {inr(i.unit_price)} + {i.gst_rate}% GST</span>
-              {i.negotiation_id && <span className="badge badge--ok" style={{ justifySelf: 'start' }}>Negotiated price{i.price_locked_until ? `, held until ${dateTimeText(i.price_locked_until)}` : ''}</span>}
-              {!i.available && <span className="field__error">No longer available. Remove it to continue.</span>}
-              {i.available && i.out_of_stock && <span className="field__error">Out of stock. Remove it to continue.</span>}
-            </div>
-            <div className="stack" style={{ justifyItems: 'end', gap: '0.4rem' }}>
-              <div className="qty">
-                {i.negotiation_id ? <span className="muted small">Quantity {i.quantity}, fixed</span> : (
-                  <div>
-                    <input className="input" inputMode="numeric" defaultValue={i.quantity} key={i.quantity}
-                      id={`qty-${i.id}`} aria-label={`Quantity for ${i.name}`}
-                      aria-describedby={`qty-error-${i.id}`} aria-invalid={!!quantities[i.id]}
-                      readOnly={quantities[i.id] === 'Updating quantity…'}
-                      onChange={e => {
-                        const value = e.target.value;
-                        if (quantities[i.id]) setQuantities(old => ({ ...old, [i.id]: validate('quantity', value, { minimum: i.min_order_qty }) }));
-                      }}
-                      onBlur={e => {
-                        const value = e.target.value;
-                        const problem = validate('quantity', value, { minimum: i.min_order_qty });
-                        if (problem || Number(value) === Number(i.quantity)) setQuantities(old => ({ ...old, [i.id]: problem }));
-                        else setQty(i, Number(value));
-                      }} />
-                    <span className="field__error" role="status" id={`qty-error-${i.id}`}>{quantities[i.id]}</span>
-                  </div>
-                )}
+
+      <div className="hc-cart__alerts">
+        {gate && <Alert kind="warn">Your hospital needs to be verified before the first order. <Link to="/hospital">Request verification</Link>. You can keep this cart.</Alert>}
+        {data.items.some((i) => i.price_reverted) && <Alert kind="warn">The price hold on a negotiated item ended, so it is back at the listed price.</Alert>}
+        {data.items.some((i) => i.price_changed) && <Alert kind="warn">A product price changed since you added it. Review the updated total before placing your order.</Alert>}
+        {data.over_cap && <Alert kind="warn">{data.cap_message} Your total is above {inr(data.online_order_cap)}, so our team will arrange this order with you after you send the request.</Alert>}
+      </div>
+
+      <section className="hc-cart__card" aria-labelledby="cart-items-heading">
+        <div className="hc-cart__card-head">
+          <div className="hc-cart__card-title-group">
+            <h2 id="cart-items-heading" className="hc-cart__card-title">Procurement Cart</h2>
+            <span className="hc-cart__count">{data.items.length} {data.items.length === 1 ? 'item' : 'items'}</span>
+          </div>
+          <Link className="hc-cart__browse-link" to="/marketplace">Browse products</Link>
+        </div>
+        <div className="hc-cart__table-wrap">
+          <table className="hc-cart__table">
+            <thead>
+              <tr>
+                <th scope="col" className="hc-cart__th hc-cart__th--item">Item &amp; Supplier</th>
+                <th scope="col" className="hc-cart__th">Unit Price</th>
+                <th scope="col" className="hc-cart__th">Qty / MOQ</th>
+                <th scope="col" className="hc-cart__th hc-cart__th--right">Goods</th>
+                <th scope="col" className="hc-cart__th hc-cart__th--right hc-cart__th--action">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((i) => {
+                const hasIssue = !i.available || i.out_of_stock;
+                return (
+                  <tr key={i.id} className={`hc-cart__row${hasIssue ? ' hc-cart__row--issue' : ''}`}>
+                    <td className="hc-cart__td hc-cart__td--item">
+                      <div className="hc-cart__item">
+                        <div className="hc-cart__thumb">
+                          {i.image_url ? <img src={i.image_url} alt="" /> : <ImageOff size={20} aria-hidden />}
+                        </div>
+                        <div className="hc-cart__item-meta">
+                          <Link to={`/products/${i.slug}`} className="hc-cart__item-title">{i.name}</Link>
+                          <span className="hc-cart__supplier">
+                            <span>{i.supplier_name}</span>
+                            {Boolean(i.supplier_verified) && <VerifiedSupplierBadge />}
+                          </span>
+                          {i.negotiation_id && (
+                            <span className="hc-cart__badge hc-cart__badge--ok">
+                              Negotiated price{i.price_locked_until ? `, held until ${dateTimeText(i.price_locked_until)}` : ''}
+                            </span>
+                          )}
+                          {!i.available && <span className="field__error hc-cart__item-error">No longer available. Remove it to continue.</span>}
+                          {i.available && i.out_of_stock && <span className="field__error hc-cart__item-error">Out of stock. Remove it to continue.</span>}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="hc-cart__td hc-cart__td--price num">
+                      <div className="hc-cart__price">{inr(i.unit_price)}</div>
+                      <div className="hc-cart__gst">+{i.gst_rate}% GST</div>
+                    </td>
+                    <td className="hc-cart__td hc-cart__td--qty">
+                      {i.negotiation_id ? (
+                        <span className="hc-cart__qty-fixed">Quantity {i.quantity}, fixed</span>
+                      ) : (
+                        <div className="hc-cart__qty-wrap">
+                          <input
+                            className="input hc-cart__qty-input"
+                            inputMode="numeric"
+                            defaultValue={i.quantity}
+                            key={i.quantity}
+                            id={`qty-${i.id}`}
+                            aria-label={`Quantity for ${i.name}`}
+                            aria-describedby={`qty-error-${i.id}`}
+                            aria-invalid={!!quantities[i.id]}
+                            readOnly={quantities[i.id] === 'Updating quantity…'}
+                            onChange={e => {
+                              const value = e.target.value;
+                              if (quantities[i.id]) setQuantities(old => ({ ...old, [i.id]: validate('quantity', value, { minimum: i.min_order_qty }) }));
+                            }}
+                            onBlur={e => {
+                              const value = e.target.value;
+                              const problem = validate('quantity', value, { minimum: i.min_order_qty });
+                              if (problem || Number(value) === Number(i.quantity)) setQuantities(old => ({ ...old, [i.id]: problem }));
+                              else setQty(i, Number(value));
+                            }}
+                          />
+                          {Boolean(i.min_order_qty) && <span className="hc-cart__moq">MOQ {i.min_order_qty}</span>}
+                          <span className="field__error hc-cart__qty-error" role="status" id={`qty-error-${i.id}`}>{quantities[i.id]}</span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="hc-cart__td hc-cart__td--right hc-cart__td--total num">
+                      <strong className="hc-cart__line-total">{inr(i.line_subtotal)}</strong>
+                    </td>
+                    <td className="hc-cart__td hc-cart__td--right hc-cart__td--action">
+                      <button type="button" className="text-button small hc-cart__remove" onClick={() => remove(i)}>
+                        <Trash2 size={14} aria-hidden />
+                        <span>Remove</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <ValidatedForm serverErrors={errs} className="hc-cart__checkout-grid" onSubmit={checkout}>
+        <section className="hc-cart__card hc-cart__delivery" aria-labelledby="cart-delivery-heading">
+          <div className="hc-cart__card-head">
+            <h2 id="cart-delivery-heading" className="hc-cart__card-title">Delivery Address</h2>
+          </div>
+          <div className="hc-cart__card-body">
+            <Alert>{errs.form}</Alert>
+            {outcome.notice}
+            <div className="hc-cart__form-grid">
+              <div className="hc-cart__field-full">
+                <TextField rule="delivery_address" field="delivery_address" label="Address" value={f.delivery_address} onChange={set('delivery_address')} error={errs.delivery_address} autoComplete="street-address" />
               </div>
-              <strong className="num">{inr(i.line_subtotal)}</strong>
-              <button className="text-button small" onClick={() => remove(i)}><Trash2 size={14} aria-hidden style={{ display: 'inline', verticalAlign: '-2px' }} /> Remove</button>
+              <TextField rule="delivery_city" field="delivery_city" label="City" value={f.delivery_city} onChange={set('delivery_city')} error={errs.delivery_city} />
+              <TextField rule="delivery_state" field="delivery_state" label="State" value={f.delivery_state} onChange={set('delivery_state')} error={errs.delivery_state} hint="Decides whether CGST and SGST or IGST applies" />
+              <TextField rule="delivery_pincode" field="delivery_pincode" label="Pincode" inputMode="numeric" value={f.delivery_pincode} onChange={set('delivery_pincode')} error={errs.delivery_pincode} />
+            </div>
+            <div className="hc-cart__install">
+              <CheckField checked={f.installation_required} onChange={(e) => setF({ ...f, installation_required: e.target.checked })}>Installation needed. The supplier is paid only after you confirm it.</CheckField>
             </div>
           </div>
-        ))}
-      </div>
-      <div className="totals num">
-        <div className="totals__row"><span>Goods</span><span>{inr(data.subtotal)}</span></div>
-        <div className="totals__row"><span>GST</span><span>{inr(data.gst_total)}</span></div>
-        <div className="totals__row totals__row--grand"><span>Total</span><span>{inr(data.total)}</span></div>
-      </div>
+        </section>
 
-      {data.over_cap && <Alert kind="warn">{data.cap_message} Your total is above {inr(data.online_order_cap)}, so our team will arrange this order with you after you send the request.</Alert>}
-      {gate && <Alert kind="warn">Your hospital needs to be verified before the first order. <Link to="/hospital">Request verification</Link>. You can keep this cart.</Alert>}
-
-      <ValidatedForm serverErrors={errs} className="panel" onSubmit={checkout}>
-        <h2 style={{ fontSize: '1.2rem' }}>Delivery</h2>
-        <Alert>{errs.form}</Alert>
-        {outcome.notice}
-        <div className="form-grid">
-          <div style={{ gridColumn: '1 / -1' }}><TextField rule="delivery_address" field="delivery_address" label="Address" value={f.delivery_address} onChange={set('delivery_address')} error={errs.delivery_address} autoComplete="street-address" /></div>
-          <TextField rule="delivery_city" field="delivery_city" label="City" value={f.delivery_city} onChange={set('delivery_city')} error={errs.delivery_city} />
-          <TextField rule="delivery_state" field="delivery_state" label="State" value={f.delivery_state} onChange={set('delivery_state')} error={errs.delivery_state} hint="Decides whether CGST and SGST or IGST applies" />
-          <TextField rule="delivery_pincode" field="delivery_pincode" label="Pincode" inputMode="numeric" value={f.delivery_pincode} onChange={set('delivery_pincode')} error={errs.delivery_pincode} />
-        </div>
-        <CheckField checked={f.installation_required} onChange={(e) => setF({ ...f, installation_required: e.target.checked })}>Installation needed. The supplier is paid only after you confirm it.</CheckField>
-        <div><button className="btn" disabled={busy || outcome.held}>{data.over_cap ? 'Send request to our team' : 'Place order'}</button></div>
+        <aside className="hc-cart__card hc-cart__summary" aria-labelledby="cart-summary-heading">
+          <div className="hc-cart__card-head">
+            <h2 id="cart-summary-heading" className="hc-cart__card-title">Order Summary</h2>
+          </div>
+          <div className="hc-cart__card-body hc-cart__summary-body">
+            <div className="hc-cart__totals num">
+              <div className="hc-cart__total-row">
+                <span>Goods</span>
+                <span>{inr(data.subtotal)}</span>
+              </div>
+              <div className="hc-cart__total-row">
+                <span>GST</span>
+                <span>{inr(data.gst_total)}</span>
+              </div>
+              <div className="hc-cart__total-row hc-cart__total-row--grand">
+                <span>Total</span>
+                <span>{inr(data.total)}</span>
+              </div>
+            </div>
+            <p className="hc-cart__summary-note">Orders are split by supplier. Each supplier confirms its own order.</p>
+            <button type="submit" className="btn hc-cart__submit" disabled={busy || outcome.held}>
+              {data.over_cap ? 'Send request to our team' : 'Place order'}
+            </button>
+          </div>
+        </aside>
       </ValidatedForm>
-    </>
+    </div>
   );
 }

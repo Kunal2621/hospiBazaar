@@ -1,3 +1,4 @@
+import '../styles/hospital-dashboard.css';
 import { ReadError } from '../components/errors/ReadError.jsx';
 import VerificationEvidence from './hospital/VerificationEvidence.jsx';
 import { Link } from 'react-router-dom';
@@ -28,36 +29,33 @@ export default function HospitalDashboard() {
 
   const load = profile.reload;
 
-
   if (!data) return profile.failure ? <ReadError {...profile} /> : <Loading />;
   const h = data.hospital;
   const isBuyer = ['hospital_admin', 'purchase_manager', 'purchase_executive'].includes(data.role);
   const canAsk = ['unverified', 'rejected'].includes(h.verification_status) && ['hospital_admin', 'purchase_manager'].includes(data.role);
 
   return (
-    <>
-      <header className="page-head">
-        <div className="page-head__row">
-          <h1 style={{ fontSize: '1.9rem' }}>{h.hospital_name}</h1>
+    <div className="hd-overview">
+      <header className="hd-header">
+        <div className="hd-header__row">
+          <h1 className="hd-header__title">{h.hospital_name}</h1>
           <StatusBadge status={h.verification_status} />
         </div>
-        <p className="page-head__sub">{h.city}, {h.state}</p>
+        <p className="hd-header__sub">{h.city}, {h.state}</p>
       </header>
 
       <ReadError compact {...profile} />
 
-      <section className="panel" aria-labelledby="verif">
-        <div className="panel__head"><h2 id="verif" style={{ fontSize: '1.2rem' }}>Hospital verification</h2></div>
-        <Timeline label="Verification progress" steps={timeline(h.verification_status)} />
-        <p>{STATUS_COPY[h.verification_status]}</p>
-        {h.rejection_reason && <Alert>Reason from our team: {h.rejection_reason}</Alert>}
-        {canAsk && <VerificationEvidence hospital={h} evidence={data.evidence} reload={load} />}
-      </section>
-
       {summary && (
-        <section aria-labelledby="today" className="stack">
-          <h2 id="today" style={{ fontSize: '1.2rem' }}>Where things stand</h2>
-          <div className="stats">
+        <section aria-labelledby="today" className="hd-section">
+          <div className="hd-section__head">
+            <h2 id="today" className="hd-section__title">Where things stand</h2>
+            <div className="hd-section__links">
+              <Link className="hd-link" to="/hospital/rfqs">All RFQs</Link>
+              <Link className="hd-link" to="/hospital/orders">All Orders</Link>
+            </div>
+          </div>
+          <div className="hd-stats">
             <Stat to="/hospital/orders" value={summary.orders_need_action} label="Orders needing you" hot />
             {isBuyer && <Stat to="/hospital/negotiations" value={summary.negotiations_awaiting_you} label="Offers waiting for your reply" hot />}
             <Stat to="/hospital/rfqs" value={summary.new_quotations} label="Quotations to compare" hot />
@@ -67,9 +65,58 @@ export default function HospitalDashboard() {
             <Stat to="/hospital/warranty" value={summary.warranties_expiring} label="Warranties ending in 60 days" />
             <Stat to="/hospital/service" value={summary.open_tickets} label="Open service requests" />
           </div>
-          <div className="row"><Link className="btn" to="/marketplace">Browse products</Link>{isBuyer && <Link className="btn btn--quiet" to="/hospital/rfqs/new">New RFQ</Link>}</div>
         </section>
       )}
-    </>
+
+      <div className="hd-grid">
+        <section className="hd-card hd-card--main" aria-labelledby="verif">
+          <div className="hd-card__head">
+            <h2 id="verif" className="hd-card__title">Hospital verification</h2>
+          </div>
+          <div className="hd-card__body">
+            <Timeline label="Verification progress" steps={timeline(h.verification_status)} />
+            <p className="hd-copy">{STATUS_COPY[h.verification_status]}</p>
+            {h.rejection_reason && <Alert>Reason from our team: {h.rejection_reason}</Alert>}
+            {canAsk && <VerificationEvidence hospital={h} evidence={data.evidence} reload={load} />}
+          </div>
+        </section>
+
+        <aside className="hd-card hd-card--side" aria-labelledby="quick-actions">
+          <div className="hd-card__head">
+            <h2 id="quick-actions" className="hd-card__title">Quick actions</h2>
+          </div>
+          <div className="hd-card__body">
+            <div className="hd-actions">
+              <Link className="btn" to="/marketplace">Browse products</Link>
+              {isBuyer && <Link className="btn btn--quiet" to="/hospital/rfqs/new">New RFQ</Link>}
+            </div>
+            <nav className="hd-list" aria-label="Hospital shortcuts">
+              <Link className="hd-list__item" to="/hospital/rfqs">
+                <span className="hd-list__label">RFQs &amp; quotations</span>
+                <span className="hd-list__action">Open</span>
+              </Link>
+              <Link className="hd-list__item" to="/hospital/orders">
+                <span className="hd-list__label">Orders</span>
+                <span className="hd-list__action">View</span>
+              </Link>
+              {isBuyer && (
+                <Link className="hd-list__item" to="/hospital/negotiations">
+                  <span className="hd-list__label">Negotiations</span>
+                  <span className="hd-list__action">Review</span>
+                </Link>
+              )}
+              <Link className="hd-list__item" to="/hospital/warranty">
+                <span className="hd-list__label">Warranties</span>
+                <span className="hd-list__action">Check</span>
+              </Link>
+              <Link className="hd-list__item" to="/hospital/service">
+                <span className="hd-list__label">Service requests</span>
+                <span className="hd-list__action">Track</span>
+              </Link>
+            </nav>
+          </div>
+        </aside>
+      </div>
+    </div>
   );
 }
