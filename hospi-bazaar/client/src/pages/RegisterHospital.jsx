@@ -1,16 +1,16 @@
+import '../styles/register-hospital.css';
 import { registrationErrors } from '../validation.js';
 import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api.js';
 import { useAuth, homeFor } from '../auth.jsx';
-import { Wizard, StepPanel } from '../components/Wizard.jsx';
 import { Alert, CheckField, SelectField, TextField, focusFirstError, useFields } from '../components/ui.jsx';
 
 const STEPS = [
-  { id: 'hospital', label: 'Hospital details' },
-  { id: 'contact', label: 'Contact person' },
-  { id: 'account', label: 'Your account' },
+  { id: 'hospital', label: 'Hospital details', description: 'These details appear on your RFQs and orders.' },
+  { id: 'contact', label: 'Contact person', description: 'Suppliers and our team will use these details to reach you about quotes and orders.' },
+  { id: 'account', label: 'Your account', description: 'You will be the Hospital Admin and can invite colleagues later.' },
 ];
 
 const STEP_FIELDS = {
@@ -43,6 +43,7 @@ export default function RegisterHospital() {
 
   const errorSteps = useMemo(() => new Set(Object.keys(errors).filter(k => errors[k]).map(stepOf).filter(Boolean)), [errors]);
   const idx = STEPS.findIndex((s) => s.id === step);
+  const currentStep = STEPS[idx] || STEPS[0];
   const err = (name) => errors[name];
 
   function bind(name) {
@@ -84,11 +85,16 @@ export default function RegisterHospital() {
     focusFirstError();
     return false;
   }
+
   const next = () => {
     if (checkStep(step)) {
       setFormError('');
       setStep(STEPS[idx + 1].id);
     }
+  };
+
+  const goTo = (id) => {
+    if (STEPS.findIndex((s) => s.id === id) < idx || checkStep(step)) setStep(id);
   };
 
   async function submit(e) {
@@ -128,72 +134,149 @@ export default function RegisterHospital() {
   const t = (label, name, extra = {}) => <TextField label={label} error={err(name)} {...bind(name)} {...extra} />;
 
   return (
-    <ValidatedForm onSubmit={submit} noValidate>
-      <Wizard
-        title="Register your hospital"
-        intro="You can browse, request quotes and negotiate straight away. We verify your hospital before your first order."
-        steps={STEPS} current={step} onGo={id => { if (STEPS.findIndex(s => s.id === id) < idx || checkStep(step)) setStep(id); }} errorSteps={errorSteps}
-      >
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          <Alert>{formError}</Alert>
+    <div className="rh-page">
+      <div className="rh-card">
+        <header className="rh-header">
+          <div className="rh-heading-group">
+            <h1 className="rh-title">Register your hospital</h1>
+            <p className="rh-intro">You can browse, request quotes and negotiate straight away. We verify your hospital before your first order.</p>
+          </div>
+          <span className="rh-step-pill">Step {idx + 1} of {STEPS.length}</span>
+        </header>
 
-          {step === 'hospital' && (
-            <StepPanel title="Hospital details" description="These details appear on your RFQs and orders." onNext={next}>
-              <div className="form-grid">
-                {t('Hospital name', 'hospital_name', { autoComplete: 'organization' })}
-                <SelectField label="Hospital type" error={err('hospital_type')} {...bind('hospital_type')}>
-                  <option value="private">Private</option>
-                  <option value="government">Government</option>
-                  <option value="trust">Trust</option>
-                  <option value="clinic">Clinic</option>
-                  <option value="nursing_home">Nursing home</option>
-                </SelectField>
-                {t('Registration number', 'registration_number', { hint: 'Use the number on the licence or government establishment order. After signup you will enter the issuing authority and upload the certificate.' })}
-                {t('GSTIN', 'gstin', { placeholder: '23ABCDE1234F1Z5' })}
-                {t('PAN', 'pan', { placeholder: 'ABCDE1234F' })}
-                {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}
-                {t('Hospital email', 'email', { type: 'email' })}
-                {t('Website', 'website', { optional: true, placeholder: 'https://' })}
-              </div>
-              <div className="form-grid form-grid--full">
-                {t('Registered address', 'registered_address', { autoComplete: 'street-address' })}
-              </div>
-              <div className="form-grid">
-                {t('City', 'city')}
-                {t('State', 'state')}
-                {t('Pincode', 'pincode', { inputMode: 'numeric' })}
-              </div>
-            </StepPanel>
-          )}
+        <nav className="rh-steps" aria-label="Registration steps">
+          {STEPS.map((s, i) => {
+            const isActive = s.id === step;
+            const hasError = errorSteps.has(s.id);
+            const isDone = i < idx && !hasError;
+            const cls = [
+              'rh-step',
+              isActive ? 'rh-step--active' : '',
+              isDone ? 'rh-step--done' : '',
+              hasError ? 'rh-step--error' : '',
+            ].filter(Boolean).join(' ');
+            return (
+              <button
+                key={s.id}
+                type="button"
+                className={cls}
+                onClick={() => goTo(s.id)}
+                aria-current={isActive ? 'step' : undefined}
+              >
+                <span className="rh-step-label">{i + 1}. {s.label}</span>
+                {hasError && (
+                  <>
+                    <span className="rh-step-alert" aria-hidden="true">!</span>
+                    <span className="rh-sr-only"> (needs attention)</span>
+                  </>
+                )}
+              </button>
+            );
+          })}
+        </nav>
 
-          {step === 'contact' && (
-            <StepPanel title="Contact person" description="Suppliers and our team will use these details to reach you about quotes and orders." onBack={() => setStep('hospital')} onNext={next}>
-              <div className="form-grid">
-                {t('Name', 'contact_person_name')}
-                {t('Designation', 'contact_person_designation')}
-                {t('Mobile', 'contact_person_mobile', { inputMode: 'numeric', hint: '10-digit Indian mobile number' })}
-                {t('Email', 'contact_person_email', { type: 'email' })}
-              </div>
-            </StepPanel>
-          )}
+        <ValidatedForm onSubmit={submit} noValidate>
+          <div className="rh-form">
+            <Alert>{formError}</Alert>
 
-          {step === 'account' && (
-            <StepPanel title="Your account" description="You will be the Hospital Admin and can invite colleagues later." onBack={() => setStep('contact')} last busy={busy} nextLabel="Create account">
-              <div className="form-grid">
-                {t('Your full name', 'full_name', { autoComplete: 'name' })}
-                {t('Your email', 'user_email', { type: 'email', autoComplete: 'email' })}
-                {t('Your mobile', 'user_mobile', { inputMode: 'numeric', autoComplete: 'tel-national' })}
-                {t('Password', 'password', { type: 'password', autoComplete: 'new-password', hint: 'At least 8 characters with a letter and a number' })}
+            <section className="rh-panel" aria-labelledby={`rh-step-heading-${currentStep.id}`}>
+              <div className="rh-step-head">
+                <h2 id={`rh-step-heading-${currentStep.id}`} className="rh-step-title">{currentStep.label}</h2>
+                <p className="rh-step-desc">{currentStep.description}</p>
               </div>
-              <CheckField error={err('terms_accepted')} {...bind('terms_accepted')} checked={values.terms_accepted}>
-                I accept the {terms ? <a href={terms.document_url} target="_blank" rel="noreferrer">Terms &amp; Conditions (version {terms.version})</a> : 'Terms & Conditions'}
-              </CheckField>
-            </StepPanel>
-          )}
 
-          <p className="muted small">Already registered? <Link to="/login">Sign in</Link></p>
-        </div>
-      </Wizard>
-    </ValidatedForm>
+              {step === 'hospital' && (
+                <div className="rh-grid">
+                  <div className="rh-span-2">
+                    {t('Hospital name', 'hospital_name', { autoComplete: 'organization' })}
+                  </div>
+                  <SelectField label="Hospital type" error={err('hospital_type')} {...bind('hospital_type')}>
+                    <option value="private">Private</option>
+                    <option value="government">Government</option>
+                    <option value="trust">Trust</option>
+                    <option value="clinic">Clinic</option>
+                    <option value="nursing_home">Nursing home</option>
+                  </SelectField>
+                  {t('Registration number', 'registration_number', { hint: 'Use the number on the licence or government establishment order. After signup you will enter the issuing authority and upload the certificate.' })}
+                  <div className="rh-field-upper">
+                    {t('GSTIN', 'gstin', { placeholder: '23ABCDE1234F1Z5' })}
+                  </div>
+                  <div className="rh-field-upper">
+                    {t('PAN', 'pan', { placeholder: 'ABCDE1234F' })}
+                  </div>
+                  {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}
+                  {t('Hospital email', 'email', { type: 'email' })}
+                  <div className="rh-span-2">
+                    {t('Website', 'website', { optional: true, placeholder: 'https://' })}
+                  </div>
+                  <div className="rh-span-2">
+                    {t('Registered address', 'registered_address', { autoComplete: 'street-address' })}
+                  </div>
+                  {t('City', 'city')}
+                  <div className="rh-subgrid">
+                    {t('State', 'state')}
+                    {t('Pincode', 'pincode', { inputMode: 'numeric' })}
+                  </div>
+                  <div className="rh-note rh-span-2">
+                    Note: Licence evidence (certificate or government establishment order) and issuing authority details are uploaded securely after sign-in.
+                  </div>
+                </div>
+              )}
+
+              {step === 'contact' && (
+                <div className="rh-grid">
+                  {t('Name', 'contact_person_name')}
+                  {t('Designation', 'contact_person_designation')}
+                  {t('Mobile', 'contact_person_mobile', { inputMode: 'numeric', hint: '10-digit Indian mobile number' })}
+                  {t('Email', 'contact_person_email', { type: 'email' })}
+                </div>
+              )}
+
+              {step === 'account' && (
+                <div className="rh-grid">
+                  {t('Your full name', 'full_name', { autoComplete: 'name' })}
+                  {t('Your email', 'user_email', { type: 'email', autoComplete: 'email' })}
+                  {t('Your mobile', 'user_mobile', { inputMode: 'numeric', autoComplete: 'tel-national' })}
+                  {t('Password', 'password', { type: 'password', autoComplete: 'new-password', hint: 'At least 8 characters with a letter and a number' })}
+                  <div className="rh-terms rh-span-2">
+                    <CheckField error={err('terms_accepted')} {...bind('terms_accepted')} checked={values.terms_accepted}>
+                      I accept the {terms ? <a href={terms.document_url} target="_blank" rel="noreferrer">Terms &amp; Conditions (version {terms.version})</a> : 'Terms & Conditions'}
+                    </CheckField>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            <div className="rh-actions">
+              {idx > 0 && (
+                <button
+                  type="button"
+                  className="rh-btn rh-btn--secondary"
+                  disabled={busy}
+                  onClick={() => setStep(STEPS[idx - 1].id)}
+                >
+                  <span aria-hidden="true">←</span> Back
+                </button>
+              )}
+              <div className="rh-actions-right">
+                {step !== 'account' ? (
+                  <button type="button" className="rh-btn rh-btn--primary" onClick={next}>
+                    Continue <span aria-hidden="true">→</span>
+                  </button>
+                ) : (
+                  <button type="submit" className="rh-btn rh-btn--primary" disabled={busy} aria-busy={busy || undefined}>
+                    {busy ? 'Creating account…' : 'Create account'}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        </ValidatedForm>
+
+        <footer className="rh-footer">
+          <p className="rh-footer-text">Already registered? <Link to="/login" className="rh-footer-link">Sign in</Link></p>
+        </footer>
+      </div>
+    </div>
   );
 }
