@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang=en><head><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1">
+<title>HospiBazaar · Mobile backlog</title><style>
+*{box-sizing:border-box}body{margin:0;color:#26282a;font:15px/1.5 'Poppins',system-ui,sans-serif;background:#f7f7f5}
+header,main,nav{max-width:1320px;margin:auto;padding:18px 4%}header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+b{color:#4a4a4a}header b{border-left:8px solid #ff7a00;padding-left:12px;font-size:19px}small{color:#645f5a}
+nav{display:flex;flex-wrap:wrap;gap:10px;padding-block:0}select,input,button{background:white;border:1px solid #ccc;border-radius:9px;font:inherit;color:inherit;padding:10px;max-width:100%}
+input{flex:1;min-width:158px}button{cursor:pointer}button:hover{background:#ffefdd}main{display:grid;grid-template-columns:35% minmax(0,1fr);gap:20px}
+aside{max-height:77vh;overflow:auto}aside button{width:100%;text-align:left;margin-bottom:5px;border-color:#e7e6e5}
+aside button.active{background:#fff2e5;border-color:#e06600;box-shadow:inset 4px 0 #ff7a00}
+article{background:white;padding:clamp(18px,3vw,36px);border:1px solid #e7e6e5;border-radius:13px;overflow-wrap:anywhere}
+h1{line-height:1.25;font-size:25px;margin:.5em 0}h2{font-size:16px;margin:18px 0 4px}p{margin:3px 0 8px}
+textarea{width:100%;height:12em;color:#303030;background:#faf9f6;border:1px solid #ddd;padding:12px;font:14px/1.6 monospace}
+.copy{background:#333;color:white;margin:14px 0}.copy:hover{background:#555}a{color:#954100}
+@media(max-width:720px){main{grid-template-columns:1fr}aside{max-height:29vh}header{flex-wrap:wrap}}
+</style></head><body>
+<header><b>HospiBazaar / Mobile delivery</b><small>Planning snapshot · Track live progress in Notion</small></header>
+<nav><select id="area" aria-label="Track"></select><select id="phase" aria-label="Phase"></select><input type="search" id="query" placeholder="Find a ticket, feature or API" aria-label="Find tickets"></nav>
+<main><aside><p id="count" aria-live="polite"></p><div id="list"></div></aside><article id="detail"></article></main>
+<script>
+const rows=/*DATA*/;
+const byId=id=>document.getElementById(id);
+const [area,phase,query,count,list,detail]=['area','phase','query','count','list','detail'].map(byId);
+const add=(parent,tag,text)=>{const e=document.createElement(tag);e.textContent=text;parent.append(e);return e};
+for(const [sel,key,label] of [[area,'Track','All tracks'],[phase,'Phase','All phases']]){
+ sel.add(new Option(label,''));for(const v of new Set(rows.map(r=>r[key])))sel.add(new Option(v,v))
+}
+function show(row){
+ detail.replaceChildren();
+ if(!row){add(detail,'p','No tickets match. Clear your search or change the filters.');return}
+ for(const item of list.children)item.classList.toggle('active',item.dataset.id===row.ID);
+ add(detail,'small',row.ID+'  /  '+row.Track+'  /  '+row.Phase+'  /  '+row.Status);
+ add(detail,'h1',row.Ticket.split(' · ').slice(1).join(' · '));
+ add(detail,'p','Queue '+row.Queue+' · Parent '+row.Parent+' · '+row.Access);
+ add(detail,'b','Needs '+row.Needs);
+ for(const k of ['Work steps','Acceptance','Evidence required','Boundary','API reference','Web paths','Web source','Branch']){
+ add(detail,'h2',k);add(detail,'p',row[k])}
+ const copy=add(detail,'button','Copy Antigravity prompt');copy.className='copy';
+ const field=add(detail,'textarea',row.Antigravity);field.readOnly=true;field.setAttribute('aria-label','Ticket prompt');
+ copy.onclick=async()=>{try{await navigator.clipboard.writeText(row.Antigravity);copy.textContent='Copied'}catch{field.focus();field.select();copy.textContent='Selected · use Ctrl+C'}};
+ add(detail,'h2','Independent review');add(detail,'p',row['Codex review'])
+}
+function filter(){
+ const visible=rows.filter(r=>(!area.value||area.value===r.Track)&&(!phase.value||phase.value===r.Phase)&&r.Antigravity.toLowerCase().includes(query.value.trim().toLowerCase()));
+ count.textContent=visible.length+' of '+rows.length+' tickets';list.replaceChildren();
+ for(const row of visible){const b=add(list,'button','');b.dataset.id=row.ID;add(b,'small',row.Queue+' · '+row.ID+' · '+row.Stage);add(b,'div',row.Ticket.split(' · ').at(-1));b.onclick=()=>show(row)}
+ show(visible[0]);list.parentNode.scrollTop=0
+}
+area.onchange=phase.onchange=query.oninput=filter;filter()
+</script></body></html>
