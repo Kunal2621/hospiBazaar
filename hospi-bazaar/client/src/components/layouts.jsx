@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { buildQueryKey, scopeKeyFor } from '../query.js';
+import { Cross } from 'lucide-react';
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
  Activity, BarChart3, Building2, ClipboardList, FileText, FolderTree, Heart, History, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, UserPlus, Users, Wallet, Wrench, X,
@@ -17,6 +20,18 @@ export function Brand({ to = '/' }) {
       <img src="/hospi-logo.png" alt="Hospi Bazaar" width="720" height="262" />
     </Link>
   );
+}
+
+function HospitalIdentity({ user }) {
+  // Reuse the profile loaded by Overview when navigating between hospital screens.
+  const { data } = useQuery({
+    queryKey: buildQueryKey('/hospitals/me', scopeKeyFor(user)),
+    enabled: false,
+  });
+  return <div className="overview-identity">
+    <strong>{data?.hospital?.hospital_name || 'Hospital Portal'}</strong>
+    {data?.hospital?.city && <small>{data.hospital.city} · Hospital Portal</small>}
+  </div>;
 }
 
 /* ---------------- Route titles ---------------- */
@@ -205,8 +220,8 @@ function hospitalHeaderAction(pathname, role) {
   if (section === 'negotiations' && !record) return ['/hospital/rfqs', 'View RFQs'];
   if (section === 'service' && record) return ['/hospital/service', 'Back to Service'];
   if (section === 'service' || section === 'warranty') return ['/hospital/service/new', 'New Service Ticket'];
-  if (buyer && (section === 'favorites' || section === 'rfqs')) return ['/hospital/rfqs/new', 'New RFQ'];
-  if (buyer && !section) return ['/hospital/cart', 'Checkout'];
+  if (buyer && section === 'favorites') return ['/hospital/rfqs/new', 'New RFQ'];
+  if (buyer && section === 'orders' && !record) return ['/hospital/cart', 'Cart'];
   return null;
 }
 
@@ -383,10 +398,12 @@ function AppShell() {
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className={`shell__scrim${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden />
       <aside id="app-sidebar" ref={sideRef} className={`shell__side${open ? ' is-open' : ''}`} aria-label="Sidebar" aria-hidden={isMobile && !open ? 'true' : undefined}>
-        <Brand to={homeFor(user)} />
-        {hospitalOverview && <div id="overview-hospital-identity" />}
+        {hospitalPanel ? <>
+          <Link to="/hospital" className="hospital-brand"><Cross aria-hidden size={28} />HospiBazaar</Link>
+          <HospitalIdentity user={user} />
+        </> : <Brand to={homeFor(user)} />}
         <nav className="shell__nav" aria-label={nav.title}>
-          <span className="shell__heading">{nav.title}</span>
+          {!hospitalPanel && <span className="shell__heading">{nav.title}</span>}
           {nav.items.filter((item) => canAccessItem(user, item) && (!supplierLocked || item.to === '/supplier')).map((item) => {
             const Icon = item.icon;
             if (!item.to) {
@@ -431,6 +448,7 @@ function AppShell() {
           {hospitalPanel && <div className="overview-toolbar-title"><strong>{hospitalPageTitle(pathname)}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
           <NotificationBell homePath={homeFor(user)} />
           {hospitalAction && <Link className="btn btn--small" to={hospitalAction[0]}>{hospitalAction[1]}</Link>}
+          {hospitalOverview && <div id="hospital-cart-action" />}
         </div>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />

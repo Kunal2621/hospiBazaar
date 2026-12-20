@@ -89,7 +89,7 @@ export function NegotiationsList({ base, party }) {
                     </td>
                     <td className="neg-td neg-td--right">
                       <Link to={`${base}/negotiations/${n.id}`} className="neg-action-link">
-                        {n.awaiting_me ? 'Respond' : 'View'}
+                        {n.awaiting_me ? 'Respond' : party === 'hospital' ? 'Open Thread' : 'View'}
                       </Link>
                     </td>
                   </tr>
@@ -239,6 +239,7 @@ export function NegotiationDetail({ base }) {
             ))}
           </section>
 
+          {n.side === 'buyer' && n.in_cart && !n.ordered && <Link className="btn" to={`${base}/cart`}>View Cart</Link>}
           {n.can_add_to_cart && (
             <div className="neg-cart-bar">
               <button type="button" className="btn neg-btn-primary" onClick={toCart} disabled={busy}>

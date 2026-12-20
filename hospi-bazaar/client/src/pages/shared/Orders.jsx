@@ -73,7 +73,9 @@ export function OrdersList({ base, party }) {
         {!data && !error && <div className="ol-state"><Loading /></div>}
         {data && data.orders.length === 0 && (
           <div className="ol-state">
-            <Empty title="No orders here">{party === 'hospital' ? 'Orders appear here after you check out your cart or accept a quotation.' : 'Orders show up when a hospital buys from you.'}</Empty>
+            {party === 'hospital' && (q || status) ?
+              <Empty title="No matching orders">Change the search or status to see more orders.</Empty> :
+              <Empty title="No orders here">{party === 'hospital' ? 'Orders appear here after you check out your cart or accept a quotation.' : 'Orders show up when a hospital buys from you.'}</Empty>}
           </div>
         )}
         {data && data.orders.length > 0 && (
@@ -349,12 +351,13 @@ function OrderView({ base, id }) {
 
       <section className="od-card od-card--flush">
         <div className="od-card__head">
-          <h2 className="od-title">Items</h2>
+          <h2 className="od-title">{side === 'hospital' ? 'Line Items' : 'Items'}</h2>
         </div>
         <div className="table-wrap od-table-wrap"><table className="table od-table">
-          <thead><tr><th>Item</th><th className="is-num">Quantity</th><th className="is-num">Unit price</th><th className="is-num">GST</th><th className="is-num">Amount</th></tr></thead>
+          <thead><tr><th>Item</th><th className="is-num">Quantity</th><th className="is-num">Unit price</th><th className="is-num">GST</th><th className="is-num">{side === 'hospital' ? 'Goods total' : 'Amount'}</th></tr></thead>
           <tbody>{items.map((i) => (
-            <tr key={i.id}><td><span className="od-item-name">{i.item_name}</span>{i.model_number && <span className="muted small"><br />Model {i.model_number}</span>}</td><td className="is-num">{i.quantity}</td><td className="is-num">{inr(i.unit_price)}</td><td className="is-num">{i.gst_rate}%</td><td className="is-num od-strong">{inr(i.line_subtotal + i.line_gst)}</td></tr>
+            <tr key={i.id}><td><span className="od-item-name">{i.item_name}</span>{i.model_number && <span className="muted small"><br />Model {i.model_number}</span>}</td><td className="is-num">{i.quantity}</td><td className="is-num">{inr(i.unit_price)}</td><td className="is-num">{i.gst_rate}%</td><td className="is-num od-strong">{side === 'hospital' ? inr(i.line_subtotal) :
+              inr(i.line_subtotal + i.line_gst)}</td></tr>
           ))}</tbody>
         </table></div>
         <div className="od-totals-wrap">

@@ -111,7 +111,7 @@ export default function Cart() {
             <h2 id="cart-items-heading" className="hc-cart__card-title">Procurement Cart</h2>
             <span className="hc-cart__count">{data.items.length} {data.items.length === 1 ? 'item' : 'items'}</span>
           </div>
-          <Link className="hc-cart__browse-link" to="/marketplace">Browse products</Link>
+          <Link className="hc-cart__browse-link" to="/hospital/favorites">Add from Favorites</Link>
         </div>
         <div className="hc-cart__table-wrap">
           <table className="hc-cart__table">

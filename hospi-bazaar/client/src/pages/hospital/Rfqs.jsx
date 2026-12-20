@@ -1,5 +1,8 @@
 import '../../styles/hospital-rfqs.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
+import HospitalPageFilters from '../../components/HospitalPageFilters.jsx';
+import { HOSPITAL_BUYERS } from '../../components/layouts.jsx';
+import { useAuth } from '../../auth.jsx';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
@@ -13,18 +16,27 @@ import { Alert, AreaField, CheckField, Loading, SelectField, TextField, focusFir
 import { Empty, Facts, PageHead, Pagination, ReasonDialog, StateBadge } from '../../components/common.jsx';
 
 export function RfqList() {
+  const { user } = useAuth();
+  const [search, setSearch] = useState('');
+  const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
     withPageParams('/rfqs', { page, limit: 20 }),
     { keepPrevious: true }
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
+  const term = search.trim().toLowerCase();
+  const rows = (data?.rfqs || []).filter(r => (!status || r.status === status) &&
+    [r.rfq_number, r.title].some(value => value?.toLowerCase().includes(term)));
   return (
     <div className="hrfq-page">
       <div className="hospital-list-toolbar">
-        <h1>Hospital RFQs</h1>
+        <h1 className="sr-only">Hospital RFQs</h1>
+        <HospitalPageFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus}
+          statuses={data?.rfqs.map(r => r.status) || []} placeholder="RFQ number or requirement" />
         <Link className="btn btn--quiet btn--small" to="/hospital">Back</Link>
-        <Link className="btn btn--small hrfq-btn-primary" to="/hospital/rfqs/new">New RFQ</Link>
+        {HOSPITAL_BUYERS.includes(user?.hospitalRole) &&
+          <Link className="btn btn--small hrfq-btn-primary" to="/hospital/rfqs/new">New RFQ</Link>}
       </div>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -45,13 +57,13 @@ export function RfqList() {
                   <th className="hrfq-th">RFQ No.</th>
                   <th className="hrfq-th">Requirement</th>
                   <th className="hrfq-th">Suppliers / Quotes</th>
-                  <th className="hrfq-th">Created</th>
                   <th className="hrfq-th">Status</th>
                   <th className="hrfq-th hrfq-th--right">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {data.rfqs.map((r) => (
+                {rows.length === 0 && <tr><td colSpan={5} className="hrfq-td">No matching RFQs on this page.</td></tr>}
+                {rows.map((r) => (
                   <tr key={r.id} className="hrfq-row">
                     <td className="hrfq-td hrfq-td--nowrap">
                       <Link to={`/hospital/rfqs/${r.id}`} className="hrfq-num-link">{r.rfq_number}</Link>
@@ -63,7 +75,6 @@ export function RfqList() {
                     <td className="hrfq-td hrfq-muted-cell">
                       sent to {r.recipient_count} {r.recipient_count === 1 ? 'supplier' : 'suppliers'} · {r.quotation_count} {r.quotation_count === 1 ? 'quotation' : 'quotations'}
                     </td>
-                    <td className="hrfq-td hrfq-td--nowrap hrfq-muted-cell">{dateText(r.created_at)}</td>
                     <td className="hrfq-td hrfq-td--nowrap">
                       <StateBadge status={r.status} />
                     </td>
@@ -97,14 +108,13 @@ export function RfqNew() {
   const [busy, setBusy] = useState(false);
   if (failure && !cats) return <ReadError failure={failure} reload={reload} />;
   if (!cats) return <Loading />;
-  const subs = cats.categories.flatMap((g) => g.children.map((c) => ({ ...c, group: g.name })));
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const setItem = (key, k, v) => setItems(items.map((i) => (i.key === key ? { ...i, [k]: v } : i)));
 
   async function submit(e) {
     e.preventDefault(); setErrs({}); setBusy(true);
     try {
-      const body = { ...f, installation_required: f.installation_required, items: items.map(({ key, ...i }) => ({ ...i, product_id: i.product_id || undefined })) };
+      const body = { ...f, items: items.map(({ key, groupId, ...i }) => ({ ...i, product_id: i.product_id || undefined })) };
       const r = await api('/rfqs', { method: 'POST', body });
       toast(`RFQ sent to ${r.recipients ?? 'matching'} suppliers`); navigate(`/hospital/rfqs/${r.id}`);
     } catch (err) { setErrs(err instanceof ApiError && Object.keys(err.fields).length ? err.fields : { form: err.message }); focusFirstError(); } finally { setBusy(false); }
@@ -112,15 +122,13 @@ export function RfqNew() {
 
   return (
     <div className="hrfq-page hrfq-page--narrow">
-      <PageHead title="Create Request for Quotation" sub="Send your equipment requirements to eligible suppliers.">
-        <Link className="btn btn--quiet btn--small hrfq-btn-quiet" to="/hospital/rfqs">Cancel</Link>
-      </PageHead>
       <ValidatedForm serverErrors={errs} className="hrfq-form" onSubmit={submit} noValidate>
         <Alert>{errs.form}</Alert>
         <section className="panel hrfq-card hrfq-form-card">
-          <div className="hrfq-card__head">
-            <h2 className="hrfq-section-title">What you need</h2>
-            <p className="hrfq-section-sub">Broadcast to verified suppliers matching each item category.</p>
+          <div className="hrfq-items-head">
+            <div><h1 className="hrfq-section-title">Create Request for Quotation</h1>
+              <p className="hrfq-section-sub">Broadcast to verified suppliers matching each item category.</p></div>
+            <Link className="btn btn--quiet btn--small" to="/hospital/rfqs">Cancel</Link>
           </div>
           <TextField rule="title" field="title" label="Title" value={f.title} onChange={set('title')} error={errs.title} placeholder="ICU beds for the new wing" />
           <div className="hrfq-items-section">
@@ -131,12 +139,22 @@ export function RfqNew() {
               </button>
             </div>
             <div className="hrfq-items-list">
-              {items.map((it, idx) => (
+              {items.map((it, idx) => {
+                const group = cats.categories.find(g => it.groupId != null ? String(g.id) === it.groupId :
+                  g.children.some(c => String(c.id) === String(it.category_id)));
+                return (
                 <div key={it.key} className="hrfq-item-card">
                   <div className="hrfq-item-grid">
-                    <SelectField rule="category_id" field={`items.${idx}.category_id`} label="Category" value={it.category_id} onChange={(e) => setItem(it.key, 'category_id', e.target.value)}>
+                    <SelectField label="Category" value={group?.id ?? ''} onChange={e => {
+                      const groupId = e.target.value;
+                      setItems(rows => rows.map(row => row.key === it.key ? { ...row, groupId, category_id: '' } : row));
+                    }}>
+                      <option value="">Choose category</option>
+                      {cats.categories.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+                    </SelectField>
+                    <SelectField rule="category_id" field={`items.${idx}.category_id`} label="Subcategory" value={it.category_id} onChange={(e) => setItem(it.key, 'category_id', e.target.value)}>
                       <option value="">Choose</option>
-                      {cats.categories.map((g) => <optgroup key={g.id} label={g.name}>{g.children.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</optgroup>)}
+                      {group?.children.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                     </SelectField>
                     <TextField rule="item_name" field={`items.${idx}.item_name`} label="Item" value={it.item_name} onChange={(e) => setItem(it.key, 'item_name', e.target.value)} />
                     <TextField rule="quantity" field={`items.${idx}.quantity`} label="Quantity" inputMode="numeric" value={it.quantity} onChange={(e) => setItem(it.key, 'quantity', e.target.value)} />
@@ -150,7 +168,8 @@ export function RfqNew() {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
             {errs.items && <span className="field__error">{errs.items}</span>}
             {items.length >= 30 && <span className="field__hint">Maximum 30 items per RFQ.</span>}
@@ -177,7 +196,7 @@ export function RfqNew() {
         </section>
         <div className="hrfq-form-actions">
           <Link className="btn btn--quiet hrfq-btn-quiet" to="/hospital/rfqs">Cancel</Link>
-          <button className="btn hrfq-btn-primary" disabled={busy}>{busy ? 'Sending…' : 'Send RFQ to suppliers'}</button>
+          <button className="btn hrfq-btn-primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish RFQ'}</button>
         </div>
       </ValidatedForm>
     </div>
@@ -185,6 +204,7 @@ export function RfqNew() {
 }
 
 export function RfqDetail() {
+  const { user } = useAuth();
   const { id } = useParams();
   const { data, error, failure, reload } = useLoad(`/rfqs/${id}`);
   const toast = useToast();
@@ -197,7 +217,7 @@ export function RfqDetail() {
   if (failure && !data) return <ReadError failure={failure} reload={reload} detail />;
   if (!data) return <Loading />;
   const { rfq, items, quotations, recipients } = data;
-  const canAward = ['open', 'quotes_received'].includes(rfq.status);
+  const canAward = HOSPITAL_BUYERS.includes(user?.hospitalRole) && ['open', 'quotes_received'].includes(rfq.status);
 
   async function accept(q) {
     setBusy(true); setProblem('');

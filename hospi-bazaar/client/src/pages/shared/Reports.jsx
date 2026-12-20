@@ -1,4 +1,5 @@
 import '../../styles/shared-reports.css';
+import { useAuth } from '../../auth.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { inr, useLoad } from '../../lib.js';
 import { Loading } from '../../components/ui.jsx';
@@ -6,6 +7,8 @@ import { PageHead, Stat } from '../../components/common.jsx';
 import { ReportDownload, ReportFilters, ReportingCharts, useReportFilter } from '../../components/reporting.jsx';
 
 export default function Reports() {
+  const { user } = useAuth();
+  const hospital = user?.type === 'hospital_user';
   const filter = useReportFilter('12m');
   const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/reports/summary?${filter.query}`);
   const t = data?.totals;
@@ -13,14 +16,15 @@ export default function Reports() {
 
   return (
     <div className="hb-reports">
-      <div className="hb-rpt-head">
+      {hospital ? <h1 className="sr-only">Procurement Reports (IST)</h1> : <div className="hb-rpt-head">
         <PageHead title="Reports" sub={intro}>
           <ReportDownload filter={filter} data={data} />
         </PageHead>
-      </div>
+      </div>}
 
       <section className="hb-rpt-filter-card" aria-label="Report filters">
         <ReportFilters filter={filter} displayedRange={data?.range} older={['fy', '12m']} />
+        {hospital && <ReportDownload filter={filter} data={data} />}
       </section>
 
       <div className="hb-rpt-feedback">
