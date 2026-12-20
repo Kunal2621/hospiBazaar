@@ -104,7 +104,8 @@ export default function Cart() {
         {data.over_cap && <Alert kind="warn">{data.cap_message} Your total is above {inr(data.online_order_cap)}, so our team will arrange this order with you after you send the request.</Alert>}
       </div>
 
-      <section className="hc-cart__card" aria-labelledby="cart-items-heading">
+      <div className="hospital-cart-layout">
+      <section className="hc-cart__card hospital-cart-items" aria-labelledby="cart-items-heading">
         <div className="hc-cart__card-head">
           <div className="hc-cart__card-title-group">
             <h2 id="cart-items-heading" className="hc-cart__card-title">Procurement Cart</h2>
@@ -249,6 +250,7 @@ export default function Cart() {
           </div>
         </aside>
       </ValidatedForm>
+      </div>
     </div>
   );
 }

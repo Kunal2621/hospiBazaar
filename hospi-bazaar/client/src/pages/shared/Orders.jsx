@@ -54,6 +54,7 @@ export function OrdersList({ base, party }) {
       <ReadError compact failure={failure} reload={reload} />
       <div className="ol-card">
         <div className="toolbar ol-toolbar">
+          {party === 'hospital' && <Link className="btn btn--quiet btn--small" to={base}>Back</Link>}
           <div className="segmented ol-segmented" role="group" aria-label="Filter by status">
             {FILTERS.map(([v, t]) => <button key={v} className="segmented__item" aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{t}</button>)}
           </div>

@@ -36,7 +36,7 @@ export function NegotiationsList({ base, party }) {
         <section className="neg-card">
           <div className="neg-card__header">
             <h2 className="neg-card__title">
-              {party === 'hospital' ? 'Your Negotiations' : 'Hospital Negotiations'}
+              {party === 'hospital' ? 'Active Price Negotiations' : 'Hospital Negotiations'}
             </h2>
             <Link to={base} className="neg-btn-outline">Back</Link>
           </div>
@@ -162,7 +162,7 @@ export function NegotiationDetail({ base }) {
         <StateBadge status={n.status} />
       </PageHead>
 
-      <div className="neg-detail-stack">
+      <div className={base === '/hospital' ? 'neg-detail-stack hospital-negotiation-layout' : 'neg-detail-stack'}>
         <Alert>{problem}</Alert>
         {open && (
           <Alert kind="info">
