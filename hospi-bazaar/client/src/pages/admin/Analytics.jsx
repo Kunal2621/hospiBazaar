@@ -1,10 +1,10 @@
+import '../../styles/admin-analytics.css';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { inr, useLoad } from '../../lib.js';
 import { Loading } from '../../components/ui.jsx';
 import { Empty, PageHead, Stat } from '../../components/common.jsx';
-
 import { ReportDownload, ReportFilters, ReportingCharts, useReportFilter } from '../../components/reporting.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -35,7 +35,7 @@ export default function Analytics() {
   const maxFunnel = data ? Math.max(1, ...data.funnel.map((f) => f.count)) : 1;
 
   return (
-    <>
+    <div className="admin-analytics">
       <PageHead
         title="Analytics"
         sub="Procurement funnel, conversion KPIs, GMV and queue health. Dates use India Standard Time."
@@ -44,63 +44,104 @@ export default function Analytics() {
         <Link to="/admin/supplier-performance" className="btn btn--quiet btn--small">Supplier performance</Link>
       </PageHead>
 
-      <ReportFilters filter={filter} displayedRange={data?.range} older={['30d', '90d', 'fy', '12m']} />
+      <div className="admin-analytics__filters">
+        <ReportFilters filter={filter} displayedRange={data?.range} older={['30d', '90d', 'fy', '12m']} />
+      </div>
 
       <ReadError compact failure={failure} reload={reload} />
       {!filter.invalid && !data && !error && <Loading />}
+
       {data && k && (
-        <div className="stack stack--lg">
-          <ReportingCharts data={data} party="admin" itemTitle="Top categories"
-            items={data.categories.map((c) => ({ id: c.category_id, name: c.category_name, value: c.value_before_gst }))} />
-          <div className="stats">
+        <div className="admin-analytics__content stack stack--lg">
+          <div className="admin-analytics__charts">
+            <ReportingCharts
+              data={data}
+              party="admin"
+              itemTitle="Top categories"
+              items={data.categories.map((c) => ({ id: c.category_id, name: c.category_name, value: c.value_before_gst }))}
+            />
+          </div>
+
+          <section className="stats admin-analytics__kpis" aria-label="Key metrics">
             <Stat value={`${k.rfq_to_completed_order_rate}%`} label={`RFQ → Completed (${k.rfqs_completed}/${k.rfqs_active})`} hot />
             <Stat value={inr(k.completed_gmv)} label="Completed GMV" />
             <Stat value={inr(k.avg_order_value)} label="Average order value" />
             <Stat value={k.active_buyers} label={`Active buyers (${k.repeat_buyers} repeat · ${k.repeat_buyer_rate}%)`} />
             <Stat value={`${k.rfq_response_rate}%`} label={`Supplier RFQ response (${k.invitations_responded}/${k.invitations_sent})`} />
             <Stat value={k.avg_quotations_per_rfq} label="Avg quotations per RFQ" />
-          </div>
+          </section>
 
-          <div className="rgrid">
-            <section className="panel" aria-label="Procurement funnel">
-              <h2 style={{ fontSize: '1.1rem' }}>Procurement funnel</h2>
-              <div className="stack" style={{ gap: '0.6rem' }}>
+          <div className="rgrid admin-analytics__grid">
+            <section className="panel admin-analytics__card" aria-label="Procurement funnel">
+              <div className="admin-analytics__section-head">
+                <h2 className="admin-analytics__title">Procurement funnel</h2>
+              </div>
+              <div className="admin-analytics__funnel stack">
                 {data.funnel.map((step) => (
-                  <div key={step.key} className="funnel-row">
+                  <div key={step.key} className="funnel-row admin-analytics__funnel-row">
                     <div className="row row--between small">
-                      <span>{step.label}</span>
-                      <strong className="num">{step.count}</strong>
+                      <span className="admin-analytics__funnel-label">{step.label}</span>
+                      <strong className="num admin-analytics__funnel-count">{step.count}</strong>
                     </div>
-                    <div className="progress" aria-hidden>
-                      <div className="progress__bar" style={{ width: `${Math.max(step.count ? 2 : 0, (step.count / maxFunnel) * 100)}%` }} />
+                    <div className="progress admin-analytics__progress" aria-hidden>
+                      <div
+                        className="progress__bar admin-analytics__progress-bar"
+                        style={{ width: `${Math.max(step.count ? 2 : 0, (step.count / maxFunnel) * 100)}%` }}
+                      />
                     </div>
                   </div>
                 ))}
               </div>
-              <p className="muted small">
+              <p className="admin-analytics__meta muted small">
                 Avg RFQ response time: {k.avg_rfq_response_hours !== null ? `${k.avg_rfq_response_hours} h` : '—'} ·
                 {' '}Cancellation rate: {k.cancellation_rate}% ({k.orders_cancelled}/{k.orders_total}) ·
                 {' '}Dispute rate: {k.dispute_rate}% ({k.disputed_orders}/{k.orders_active})
               </p>
             </section>
 
-            <section className="panel" aria-label="Queue health and period throughput">
-              <h2 style={{ fontSize: '1.1rem' }}>Queue backlog & throughput</h2>
-              <div className="table-wrap">
-                <table className="table">
+            <section className="panel admin-analytics__card admin-analytics__card--table" aria-label="Queue health and period throughput">
+              <div className="admin-analytics__card-head">
+                <h2 className="admin-analytics__title">Queue backlog &amp; throughput</h2>
+              </div>
+              <div className="table-wrap admin-analytics__table-wrap">
+                <table className="table admin-analytics__table">
                   <thead>
-                    <tr><th scope="col">Queue</th><th scope="col" className="is-num">Waiting</th><th scope="col" className="is-num">Oldest</th></tr>
+                    <tr>
+                      <th scope="col">Queue</th>
+                      <th scope="col" className="is-num">Waiting</th>
+                      <th scope="col" className="is-num">Oldest</th>
+                    </tr>
                   </thead>
                   <tbody>
-                    <tr><td><Link to="/admin/suppliers">Supplier verification</Link></td><td className="is-num">{data.backlog.suppliers_pending}</td><td className="is-num">{data.backlog.suppliers_oldest_days}d</td></tr>
-                    <tr><td><Link to="/admin/hospitals">Hospital verification</Link></td><td className="is-num">{data.backlog.hospitals_pending}</td><td className="is-num">{data.backlog.hospitals_oldest_days}d</td></tr>
-                    <tr><td><Link to="/admin/products">Product approvals</Link></td><td className="is-num">{data.backlog.products_pending}</td><td className="is-num">{data.backlog.products_oldest_days}d</td></tr>
-                    <tr><td><Link to="/admin/manual">Manual requests</Link></td><td className="is-num">{data.backlog.manual_open}</td><td className="is-num">{data.backlog.manual_oldest_days}d</td></tr>
-                    <tr><td><Link to="/admin/disputes">Open disputes</Link></td><td className="is-num">{data.backlog.disputes_open}</td><td className="is-num">{data.backlog.disputes_oldest_days}d</td></tr>
+                    <tr>
+                      <td><Link to="/admin/suppliers">Supplier verification</Link></td>
+                      <td className="is-num">{data.backlog.suppliers_pending}</td>
+                      <td className="is-num">{data.backlog.suppliers_oldest_days}d</td>
+                    </tr>
+                    <tr>
+                      <td><Link to="/admin/hospitals">Hospital verification</Link></td>
+                      <td className="is-num">{data.backlog.hospitals_pending}</td>
+                      <td className="is-num">{data.backlog.hospitals_oldest_days}d</td>
+                    </tr>
+                    <tr>
+                      <td><Link to="/admin/products">Product approvals</Link></td>
+                      <td className="is-num">{data.backlog.products_pending}</td>
+                      <td className="is-num">{data.backlog.products_oldest_days}d</td>
+                    </tr>
+                    <tr>
+                      <td><Link to="/admin/manual">Manual requests</Link></td>
+                      <td className="is-num">{data.backlog.manual_open}</td>
+                      <td className="is-num">{data.backlog.manual_oldest_days}d</td>
+                    </tr>
+                    <tr>
+                      <td><Link to="/admin/disputes">Open disputes</Link></td>
+                      <td className="is-num">{data.backlog.disputes_open}</td>
+                      <td className="is-num">{data.backlog.disputes_oldest_days}d</td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
-              <p className="muted small">
+              <p className="admin-analytics__card-foot muted small">
                 Decisions in period: {data.throughput.suppliers_verified} suppliers verified ({data.throughput.suppliers_rejected} rejected) ·
                 {' '}{data.throughput.hospitals_verified} hospitals verified ({data.throughput.hospitals_rejected} rejected) ·
                 {' '}{data.throughput.products_approved} products approved ({data.throughput.products_rejected} rejected).
@@ -108,20 +149,38 @@ export default function Analytics() {
             </section>
           </div>
 
-          <div className="rgrid">
-            <section className="panel">
-              <h2 style={{ fontSize: '1.1rem' }}>Categories by value</h2>
-              {data.categories.length === 0 ? <Empty title="No category sales in this period" /> : (
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead><tr><th scope="col">Category</th><th scope="col" className="is-num">Orders</th><th scope="col" className="is-num">Units</th><th scope="col" className="is-num">Value excl. GST</th></tr></thead>
+          <div className="rgrid admin-analytics__grid">
+            <section className="panel admin-analytics__card admin-analytics__card--table">
+              <div className="admin-analytics__card-head">
+                <h2 className="admin-analytics__title">Categories by value</h2>
+                {data.categories.length > 0 && (
+                  <span className="admin-analytics__pill">
+                    {data.categories.length} {data.categories.length === 1 ? 'category' : 'categories'}
+                  </span>
+                )}
+              </div>
+              {data.categories.length === 0 ? (
+                <div className="admin-analytics__empty">
+                  <Empty title="No category sales in this period" />
+                </div>
+              ) : (
+                <div className="table-wrap admin-analytics__table-wrap">
+                  <table className="table admin-analytics__table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Category</th>
+                        <th scope="col" className="is-num">Orders</th>
+                        <th scope="col" className="is-num">Units</th>
+                        <th scope="col" className="is-num">Value excl. GST</th>
+                      </tr>
+                    </thead>
                     <tbody>
                       {data.categories.map((c) => (
                         <tr key={c.category_id}>
-                          <td>{c.category_name}</td>
+                          <td className="admin-analytics__cell-strong">{c.category_name}</td>
                           <td className="is-num">{c.orders}</td>
                           <td className="is-num">{c.units}</td>
-                          <td className="is-num">{inr(c.value_before_gst)}</td>
+                          <td className="is-num admin-analytics__cell-strong">{inr(c.value_before_gst)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -130,30 +189,49 @@ export default function Analytics() {
               )}
             </section>
 
-            <section className="panel">
-              <h2 style={{ fontSize: '1.1rem' }}>Negotiations, manual & service</h2>
-              <div className="table-wrap">
-                <table className="table">
+            <section className="panel admin-analytics__card admin-analytics__card--table">
+              <div className="admin-analytics__card-head">
+                <h2 className="admin-analytics__title">Negotiations, manual &amp; service</h2>
+              </div>
+              <div className="table-wrap admin-analytics__table-wrap">
+                <table className="table admin-analytics__table">
                   <tbody>
-                    <tr><td>Negotiations</td><td className="is-num">{k.negotiations_total} ({k.negotiations_agreed} agreed · {k.negotiation_agreement_rate}%)</td></tr>
-                    <tr><td>Manual order requests</td><td className="is-num">{k.manual_requests_total} ({k.manual_requests_converted} converted · {k.manual_requests_closed} closed)</td></tr>
-                    <tr><td>Manual orders placed</td><td className="is-num">{k.manual_orders}</td></tr>
-                    <tr><td>Service tickets</td><td className="is-num">{k.tickets_total} ({k.tickets_open} open · avg {k.avg_ticket_resolution_hours !== null ? `${k.avg_ticket_resolution_hours} h` : '—'})</td></tr>
+                    <tr>
+                      <td>Negotiations</td>
+                      <td className="is-num admin-analytics__cell-strong">{k.negotiations_total} ({k.negotiations_agreed} agreed · {k.negotiation_agreement_rate}%)</td>
+                    </tr>
+                    <tr>
+                      <td>Manual order requests</td>
+                      <td className="is-num admin-analytics__cell-strong">{k.manual_requests_total} ({k.manual_requests_converted} converted · {k.manual_requests_closed} closed)</td>
+                    </tr>
+                    <tr>
+                      <td>Manual orders placed</td>
+                      <td className="is-num admin-analytics__cell-strong">{k.manual_orders}</td>
+                    </tr>
+                    <tr>
+                      <td>Service tickets</td>
+                      <td className="is-num admin-analytics__cell-strong">{k.tickets_total} ({k.tickets_open} open · avg {k.avg_ticket_resolution_hours !== null ? `${k.avg_ticket_resolution_hours} h` : '—'})</td>
+                    </tr>
                   </tbody>
                 </table>
               </div>
             </section>
           </div>
 
-          <section className="panel">
-            <div className="panel__head">
-              <h2 style={{ fontSize: '1.05rem' }}>Metric definitions</h2>
-              <button type="button" className="btn btn--quiet btn--small" aria-expanded={showDefs} onClick={() => setShowDefs((v) => !v)}>
+          <section className="panel admin-analytics__card">
+            <div className="panel__head admin-analytics__defs-head">
+              <h2 className="admin-analytics__title">Metric definitions</h2>
+              <button
+                type="button"
+                className="btn btn--quiet btn--small"
+                aria-expanded={showDefs}
+                onClick={() => setShowDefs((v) => !v)}
+              >
                 {showDefs ? 'Hide definitions' : 'Show definitions'}
               </button>
             </div>
             {showDefs && (
-              <dl className="facts">
+              <dl className="facts admin-analytics__defs">
                 {Object.entries(data.definitions).map(([key, val]) => (
                   <div key={key} style={{ display: 'contents' }}>
                     <dt>{key.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())}</dt>
@@ -165,6 +243,6 @@ export default function Analytics() {
           </section>
         </div>
       )}
-    </>
+    </div>
   );
 }
