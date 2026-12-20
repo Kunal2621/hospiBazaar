@@ -20,10 +20,10 @@
 .site-footer__fine { grid-column: 1 / -1; padding-top: 1.25rem; border-top: 1px solid var(--line); font-size: 0.86rem; color: var(--ink-3); }
 
 /* ---------- App shell ---------- */
-.shell { min-height: 100vh; display: grid; grid-template-columns: 15.5rem 1fr; }
+.shell { min-height: 100vh; display: grid; grid-template-columns: 210px minmax(0, 1fr); }
 .shell__side {
   position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; gap: 1.5rem;
-  padding: 1.1rem 0.9rem; background: var(--surface); border-right: 1px solid var(--line);
+  padding: .75rem; background: #fafafa; border-right: 1px solid var(--border);
 }
 .shell__nav { display: grid; gap: 2px; }
 .shell__heading { padding: 0.25rem 0.75rem; font-size: 0.82rem; font-weight: 600; color: var(--ink-3); }
@@ -41,7 +41,16 @@
 
 .shell__main { min-width: 0; }
 .shell__bar { display: none; }
-.shell__content { width: 100%; min-width: 0; max-width: 66rem; padding: 2rem var(--gutter) 4rem; display: grid; gap: 2rem; align-content: start; }
+.shell__content { width: 100%; min-width: 0; max-width: 1156px; padding: 1.25rem var(--gutter) 4rem; display: grid; gap: 1rem; align-content: start; }
+.shell__main > .topline {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  min-height: 56px;
+  padding-inline: var(--gutter);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
 .shell__scrim { display: none; }
 .icon-button { width: 2.75rem; height: 2.75rem; display: grid; place-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-md); background: var(--surface); cursor: pointer; }
 .site-nav__toggle { display: none; }

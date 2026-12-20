@@ -104,7 +104,7 @@ a.stat:hover { border-color: var(--scrub); color: inherit; }
   .market { grid-template-columns: 1fr; }
   .market__filters { position: static; }
   .pdp { grid-template-columns: 1fr; }
-  .shell__content > .topline { display: none; }
+  .shell__main > .topline { display: none; }
 }
 @media (min-width: 901px) { .shell__bar-actions .bell { display: none; } }
 @media (max-width: 560px) {
