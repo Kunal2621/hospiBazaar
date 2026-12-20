@@ -342,15 +342,17 @@ function AppShell() {
     return () => document.removeEventListener('keydown', onKey);
   }, [open, isMobile]);
 
+  const hospitalOverview = pathname.replace(/\/$/, '') === '/hospital';
   const nav = NAV[user.type];
   const role = user.type === 'admin' ? user.adminRole : user.type === 'supplier_user' ? user.supplierRole : user.hospitalRole;
 
   return (
-    <div className="shell">
+    <div className={hospitalOverview ? "shell shell--hospital-overview" : "shell"}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className={`shell__scrim${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden />
       <aside id="app-sidebar" ref={sideRef} className={`shell__side${open ? ' is-open' : ''}`} aria-label="Sidebar" aria-hidden={isMobile && !open ? 'true' : undefined}>
         <Brand to={homeFor(user)} />
+        {hospitalOverview && <div id="overview-hospital-identity" />}
         <nav className="shell__nav" aria-label={nav.title}>
           <span className="shell__heading">{nav.title}</span>
           {nav.items.filter((item) => canAccessItem(user, item) && (!supplierLocked || item.to === '/supplier')).map((item) => {
@@ -393,7 +395,11 @@ function AppShell() {
             </button>
           </div>
         </div>
-        <div className="topline"><NotificationBell homePath={homeFor(user)} /></div>
+        <div className="topline">
+          {hospitalOverview && <div className="overview-toolbar-title"><strong>Hospital Overview</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
+          <NotificationBell homePath={homeFor(user)} />
+          {hospitalOverview && ['hospital_admin', 'purchase_manager', 'purchase_executive'].includes(role) && <Link className="btn btn--small" to="/hospital/cart">Checkout</Link>}
+        </div>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />
           <main><ErrorBoundary embedded>
