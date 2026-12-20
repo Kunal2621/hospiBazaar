@@ -1,3 +1,4 @@
+import '../../styles/shared-orders.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { useCheckout } from './useCheckout.js';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
@@ -38,6 +39,9 @@ export function OrdersList({ base, party }) {
     { keepPrevious: true }
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
+
+  const partyLabel = party === 'hospital' ? 'Supplier' : party === 'admin' ? 'Hospital / Supplier' : 'Hospital';
+
   return (
     <>
       <PageHead title="Orders" sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : party === 'admin' ? 'All orders on the platform.' : 'Orders from hospitals.'}>
@@ -47,32 +51,73 @@ export function OrdersList({ base, party }) {
           </button>
         )}
       </PageHead>
-      <div className="toolbar" style={{ marginBottom: '0.75rem' }}>
-        <div className="segmented" role="group" aria-label="Filter by status">
-          {FILTERS.map(([v, t]) => <button key={v} className="segmented__item" aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{t}</button>)}
-        </div>
-        <div className="usearch" style={{ margin: 0, flex: '1 1 14rem' }}>
-          <Search size={18} aria-hidden />
-          <input className="input" type="search" aria-label="Search orders" placeholder="Search order no., hospital or supplier" value={search} onChange={(e) => setSearch(e.target.value)} />
-        </div>
-      </div>
       <ReadError compact failure={failure} reload={reload} />
-      {!data && !error && <Loading />}
-      {data && data.orders.length === 0 && <Empty title="No orders here">{party === 'hospital' ? 'Orders appear here after you check out your cart or accept a quotation.' : 'Orders show up when a hospital buys from you.'}</Empty>}
-      {data && data.orders.length > 0 && (
-        <>
-          <div className="rowlist">
-            {data.orders.map((o) => (
-              <Link key={o.id} to={`${base}/orders/${o.id}`} className="rowlist__item">
-                <span className="rowlist__title">{o.order_number}: {o.first_item}{o.item_count > 1 ? ` and ${o.item_count - 1} more` : ''}</span>
-                <span className="rowlist__meta">{party === 'hospital' ? o.company_name : party === 'admin' ? `${o.hospital_name} buying from ${o.company_name}` : o.hospital_name} {(party === 'hospital' || party === 'admin') && Boolean(o.supplier_verified) && <VerifiedSupplierBadge />} · {dateText(o.created_at)}{o.created_via === 'manual_admin' ? ' · Arranged by our team' : ''}</span>
-                <span className="rowlist__side"><strong className="num">{inr(o.total_amount)}</strong><StateBadge status={o.status} /></span>
-              </Link>
-            ))}
+      <div className="ol-card">
+        <div className="toolbar ol-toolbar">
+          <div className="segmented ol-segmented" role="group" aria-label="Filter by status">
+            {FILTERS.map(([v, t]) => <button key={v} className="segmented__item" aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{t}</button>)}
           </div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-        </>
-      )}
+          <div className="usearch ol-search">
+            <Search size={18} aria-hidden />
+            <input className="input" type="search" aria-label="Search orders" placeholder="Search order no., hospital or supplier" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+        </div>
+        {!data && !error && <div className="ol-state"><Loading /></div>}
+        {data && data.orders.length === 0 && (
+          <div className="ol-state">
+            <Empty title="No orders here">{party === 'hospital' ? 'Orders appear here after you check out your cart or accept a quotation.' : 'Orders show up when a hospital buys from you.'}</Empty>
+          </div>
+        )}
+        {data && data.orders.length > 0 && (
+          <>
+            <div className="ol-table-wrap">
+              <table className="ol-table">
+                <thead>
+                  <tr>
+                    <th>Order ID</th>
+                    <th>Equipment</th>
+                    <th>{partyLabel}</th>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th className="ol-th-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.orders.map((o) => (
+                    <tr key={o.id}>
+                      <td className="ol-cell-id">
+                        <Link to={`${base}/orders/${o.id}`} className="ol-id">{o.order_number}</Link>
+                      </td>
+                      <td>
+                        <div className="ol-equip">{o.first_item}{o.item_count > 1 ? ` and ${o.item_count - 1} more` : ''}</div>
+                        <div className="ol-meta">{dateText(o.created_at)}{o.created_via === 'manual_admin' ? ' · Arranged by our team' : ''}</div>
+                      </td>
+                      <td>
+                        <div className="ol-party">
+                          <span>{party === 'hospital' ? o.company_name : party === 'admin' ? `${o.hospital_name} buying from ${o.company_name}` : o.hospital_name}</span>
+                          {(party === 'hospital' || party === 'admin') && Boolean(o.supplier_verified) && <VerifiedSupplierBadge />}
+                        </div>
+                      </td>
+                      <td className="ol-cell-amount">
+                        <strong className="num ol-amount">{inr(o.total_amount)}</strong>
+                      </td>
+                      <td className="ol-cell-status">
+                        <StateBadge status={o.status} />
+                      </td>
+                      <td className="ol-cell-action">
+                        <Link to={`${base}/orders/${o.id}`} className="ol-action">View Detail</Link>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="ol-footer">
+              <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
+            </div>
+          </>
+        )}
+      </div>
     </>
   );
 }
@@ -173,121 +218,161 @@ function OrderView({ base, id }) {
     } catch (err) { if (outcome.uncertain(err)) { setDialog(''); return; } setRecErr(err instanceof ApiError && Object.keys(err.fields).length ? err.fields : { form: err.message }); } finally { setBusy(false); }
   }
 
+  const showActions = !checkout.review && !outcome.held && (actions.length > 0 || (side === 'admin' && ['pending_supplier_confirmation', 'payment_pending'].includes(o.status)));
+
   return (
-    <>
+    <div className="od-page">
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
-      <PageHead title={o.order_number} sub={<>{side === 'supplier' ? hospital.hospital_name : supplier.company_name} {side !== 'supplier' && Boolean(supplier.supplier_verified) && <VerifiedSupplierBadge />} · placed {dateText(o.created_at)}</>}>
-        <StateBadge status={o.status} />
-        {o.created_via === 'manual_admin' && <span className="badge">Arranged by our team</span>}
-      </PageHead>
-      <Link to={`${base}/orders`} className="small">Back to orders</Link>
+
+      <header className="od-card od-header">
+        <PageHead
+          title={o.order_number}
+          sub={
+            <span className="od-header__sub">
+              <span>{side === 'supplier' ? hospital.hospital_name : supplier.company_name}</span>
+              {side !== 'supplier' && Boolean(supplier.supplier_verified) && <VerifiedSupplierBadge />}
+              <span className="od-sep" aria-hidden="true">·</span>
+              <span>placed {dateText(o.created_at)}</span>
+              <span className="od-sep" aria-hidden="true">·</span>
+              <span className="num">Total <strong className="od-strong">{inr(o.total_amount)}</strong></span>
+            </span>
+          }
+        >
+          <StateBadge status={o.status} />
+          {o.created_via === 'manual_admin' && <span className="badge">Arranged by our team</span>}
+          <Link to={`${base}/orders`} className="btn btn--quiet small od-back">Back to orders</Link>
+        </PageHead>
+      </header>
+
       <Alert>{problem}</Alert>
       {outcome.notice}
-      {checkout.review && <div className="alert alert--warn" role="alert">
-        <div>
-          <p>{checkout.busy ? 'Checking payment status…' : 'We couldn’t confirm your payment yet. Check its status before paying again.'}</p>
-          <button type="button" className="btn btn--quiet" disabled={checkout.busy} onClick={checkout.check}>
-            {checkout.busy ? 'Checking…' : 'Refresh and review'}
-          </button>
+      {checkout.review && (
+        <div className="alert alert--warn" role="alert">
+          <div>
+            <p>{checkout.busy ? 'Checking payment status…' : 'We couldn’t confirm your payment yet. Check its status before paying again.'}</p>
+            <button type="button" className="btn btn--quiet" disabled={checkout.busy} onClick={checkout.check}>
+              {checkout.busy ? 'Checking…' : 'Refresh and review'}
+            </button>
+          </div>
         </div>
-      </div>}
+      )}
       {dispute && dispute.status === 'open' && <Alert kind="warn">A dispute is open on this order: {dispute.reason}. Our team will decide the outcome.</Alert>}
       {dispute && dispute.status !== 'open' && <Alert kind="info">{{ resolved_release: 'Dispute resolved in the supplier\'s favour', resolved_refund: 'Dispute resolved with a refund', closed: 'Dispute closed' }[dispute.status]}: {dispute.resolution_note}</Alert>}
       {data.manual_payment_note && ['pending_supplier_confirmation', 'payment_pending'].includes(o.status) && <Alert kind="info">{data.manual_payment_note}</Alert>}
 
-      <section className="panel"><Timeline label="Order progress" steps={steps(o, o.installation_required)} /></section>
-
-      {!checkout.review && !outcome.held && (actions.length > 0 || (side === 'admin' && ['pending_supplier_confirmation', 'payment_pending'].includes(o.status))) && (
-        <section className="panel" aria-label="What to do next">
-          <h2 style={{ fontSize: '1.15rem' }}>What to do next</h2>
-          <div className="row">
-            {has('confirm') && <button className="btn" onClick={() => run('confirm', {}, 'Order confirmed')} disabled={busy}>Confirm order</button>}
-            {has('reject') && <button className="btn btn--quiet" onClick={() => setDialog('reject')}>Decline order</button>}
-            {checkout.busy && <p role="status">Payment in progress. Please wait.</p>}
-            {!checkout.busy && has('pay') && payments.some(p => ['created', 'failed'].includes(p.status)) &&
-              <button className="btn btn--quiet" disabled={busy} onClick={checkout.check}>Check payment status</button>}
-            {!checkout.busy && has('pay') && <button className="btn" onClick={() => startPayment(false)} disabled={busy}>Pay {inr(balance)}</button>}
-            {!checkout.busy && has('pay') && data.emi_eligible && <button className="btn btn--quiet" onClick={() => startPayment(true)} disabled={busy}>Pay via EMI</button>}
-            {has('dispatch') && <button className="btn" onClick={() => setDialog('dispatch')}>Mark as dispatched</button>}
-            {has('mark_delivered') && <button className="btn" onClick={() => run('mark-delivered', {}, 'Marked as delivered')} disabled={busy}>Mark as delivered</button>}
-            {has('mark_installed') && <button className="btn" onClick={() => run('mark-installed', {}, 'Marked as installed')} disabled={busy}>Mark as installed</button>}
-            {has('confirm_delivery') && <button className="btn" onClick={() => run('confirm-delivery', {}, 'Delivery confirmed')} disabled={busy}>Confirm delivery</button>}
-            {has('confirm_installation') && <button className="btn" onClick={() => run('confirm-installation', {}, 'Installation confirmed')} disabled={busy}>Confirm installation</button>}
-            {has('dispute') && <button className="btn btn--quiet" onClick={() => setDialog('dispute')}>Report a problem</button>}
-            {!checkout.busy && has('cancel') && <button className="btn btn--quiet" onClick={() => setDialog('cancel')}>Cancel order</button>}
-            {side === 'admin' && o.status === 'payment_pending' && <button className="btn" onClick={() => { setRec({ amount: String(balance), reference: '', method: 'bank_transfer' }); setRecErr({}); setDialog('record'); }}>Record a payment</button>}
+      <div className="od-grid">
+        <section className="od-card od-fulfilment">
+          <h2 className="od-title">Fulfilment timeline</h2>
+          <div className="od-timeline">
+            <Timeline label="Order progress" steps={steps(o, o.installation_required)} />
           </div>
-          {side === 'admin' && o.status === 'pending_supplier_confirmation' && <p className="muted small">Waiting for the supplier to confirm this order before offline payment can be recorded.</p>}
-          {!checkout.busy && has('pay') && <p className="muted small">{data.emi_eligible ? `EMI via Razorpay is available on eligible cards (subject to bank/Razorpay minimum, typically ${inr(data.emi_min_amount || 3000)}+). Hospi Bazaar receives the full amount.` : `Online EMI options generally start at ${inr(data.emi_min_amount || 3000)} per bank/Razorpay eligibility.`}</p>}
-          {has('confirm_delivery') && <p className="muted small">{data.dispute_note} {delivery?.auto_confirm_at && `If you do nothing, delivery is confirmed on ${dateText(delivery.auto_confirm_at)}.`}</p>}
-          {has('confirm_installation') && delivery?.auto_confirm_at && <p className="muted small">If you do nothing, installation is confirmed on {dateText(delivery.auto_confirm_at)}.</p>}
+          <div className="od-delivery">
+            <h3 className="od-subtitle">Delivery</h3>
+            <Facts rows={[['Address', `${o.delivery_address}, ${o.delivery_city}, ${o.delivery_state} ${o.delivery_pincode}`], ['Installation', o.installation_required ? 'Needed' : 'Not needed'],
+              ['Carrier', delivery?.carrier_name], ['Tracking', delivery?.tracking_reference], ['Dispatched', dateText(delivery?.dispatched_at)], ['Delivered', dateText(delivery?.delivered_at)],
+              ['Installed', dateText(delivery?.installed_at)], ['Supplier invoice', o.supplier_invoice_number], ['Payment terms', o.payment_terms]]} />
+            {o.supplier_invoice_url && <div className="od-delivery__link"><FileLink url={o.supplier_invoice_url}>View supplier invoice</FileLink></div>}
+          </div>
         </section>
-      )}
 
-      <section className="stack">
-        <h2 style={{ fontSize: '1.2rem' }}>Items</h2>
-        <div className="table-wrap"><table className="table">
+        <div className="od-side">
+          {showActions && (
+            <section className="od-card od-actions" aria-label="What to do next">
+              <h2 className="od-title">What to do next</h2>
+              <div className="row od-actions__row">
+                {has('confirm') && <button className="btn" onClick={() => run('confirm', {}, 'Order confirmed')} disabled={busy}>Confirm order</button>}
+                {has('reject') && <button className="btn btn--quiet" onClick={() => setDialog('reject')}>Decline order</button>}
+                {checkout.busy && <p role="status" className="small od-status-msg">Payment in progress. Please wait.</p>}
+                {!checkout.busy && has('pay') && payments.some(p => ['created', 'failed'].includes(p.status)) &&
+                  <button className="btn btn--quiet" disabled={busy} onClick={checkout.check}>Check payment status</button>}
+                {!checkout.busy && has('pay') && <button className="btn" onClick={() => startPayment(false)} disabled={busy}>Pay {inr(balance)}</button>}
+                {!checkout.busy && has('pay') && data.emi_eligible && <button className="btn btn--quiet" onClick={() => startPayment(true)} disabled={busy}>Pay via EMI</button>}
+                {has('dispatch') && <button className="btn" onClick={() => setDialog('dispatch')}>Mark as dispatched</button>}
+                {has('mark_delivered') && <button className="btn" onClick={() => run('mark-delivered', {}, 'Marked as delivered')} disabled={busy}>Mark as delivered</button>}
+                {has('mark_installed') && <button className="btn" onClick={() => run('mark-installed', {}, 'Marked as installed')} disabled={busy}>Mark as installed</button>}
+                {has('confirm_delivery') && <button className="btn" onClick={() => run('confirm-delivery', {}, 'Delivery confirmed')} disabled={busy}>Confirm delivery</button>}
+                {has('confirm_installation') && <button className="btn" onClick={() => run('confirm-installation', {}, 'Installation confirmed')} disabled={busy}>Confirm installation</button>}
+                {has('dispute') && <button className="btn btn--quiet" onClick={() => setDialog('dispute')}>Report a problem</button>}
+                {!checkout.busy && has('cancel') && <button className="btn btn--quiet" onClick={() => setDialog('cancel')}>Cancel order</button>}
+                {side === 'admin' && o.status === 'payment_pending' && <button className="btn" onClick={() => { setRec({ amount: String(balance), reference: '', method: 'bank_transfer' }); setRecErr({}); setDialog('record'); }}>Record a payment</button>}
+              </div>
+              {side === 'admin' && o.status === 'pending_supplier_confirmation' && <p className="muted small od-note">Waiting for the supplier to confirm this order before offline payment can be recorded.</p>}
+              {!checkout.busy && has('pay') && <p className="muted small od-note">{data.emi_eligible ? `EMI via Razorpay is available on eligible cards (subject to bank/Razorpay minimum, typically ${inr(data.emi_min_amount || 3000)}+). Hospi Bazaar receives the full amount.` : `Online EMI options generally start at ${inr(data.emi_min_amount || 3000)} per bank/Razorpay eligibility.`}</p>}
+              {has('confirm_delivery') && <p className="muted small od-note">{data.dispute_note} {delivery?.auto_confirm_at && `If you do nothing, delivery is confirmed on ${dateText(delivery.auto_confirm_at)}.`}</p>}
+              {has('confirm_installation') && delivery?.auto_confirm_at && <p className="muted small od-note">If you do nothing, installation is confirmed on {dateText(delivery.auto_confirm_at)}.</p>}
+            </section>
+          )}
+
+          <section className="od-card od-payment">
+            <h2 className="od-title">Payment</h2>
+            {payments.length === 0 ? <p className="muted od-empty">No payment yet.</p> : (
+              <div className="doc-list od-doc-list">{payments.map((p) => <div key={p.id} className="doc-list__item"><span>{inr(p.amount)} {p.refunded_amount > 0 && <span>· Refunded {inr(p.refunded_amount)} </span>}<span className="muted small">{label(p.method || 'online')}{p.is_emi && p.method !== 'emi' ? ' (EMI)' : ''} · {dateText(p.captured_at || p.created_at)}</span></span><StateBadge status={p.status} /></div>)}</div>
+            )}
+            {o.status !== 'cancelled' && balance > 0 && payments.some((p) => p.status === 'captured') && <p className="small od-balance">Balance due <strong className="num">{inr(balance)}</strong></p>}
+            {side === 'admin' && refunds.length > 0 && (
+              <div className="od-refunds">
+                <h3 className="od-subtitle">Refunds</h3>
+                <div className="doc-list od-doc-list">{refunds.map((rf) => (
+                  <div key={rf.id} className="doc-list__item">
+                    <span>
+                      {inr(rf.amount)}{' '}
+                      <span className="muted small">
+                        {rf.refund_channel === 'offline' ? 'Offline refund' : `Razorpay${rf.razorpay_refund_id ? ` · ${rf.razorpay_refund_id}` : ''}`}
+                        {rf.gateway_status === 'ambiguous' ? ' · unconfirmed timeout' : ''}
+                      </span>
+                      {rf.failure_reason && <span className="field__error od-block-err">{rf.failure_reason}</span>}
+                    </span>
+                    <StateBadge status={rf.status} />
+                  </div>
+                ))}</div>
+              </div>
+            )}
+            {['paid', 'dispatched', 'delivered', 'installed', 'completed'].includes(o.status) && (
+              <button type="button" className="btn btn--quiet od-invoice-btn" onClick={() => openPdf(`/orders/${o.id}/invoice`).catch((e) => toast(e.message, 'bad'))}>Download invoice</button>
+            )}
+            {payout && (
+              <div className="od-payout">
+                <Facts rows={[['Platform fee', `${inr(payout.platform_fee)} (${payout.platform_fee_rate}% of goods)`], [side === 'supplier' ? 'Your payout' : 'Supplier payout', `${inr(payout.net_amount)}, ${label(payout.status).toLowerCase()}`], ['Bank reference', payout.bank_reference]]} />
+              </div>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <section className="od-card od-card--flush">
+        <div className="od-card__head">
+          <h2 className="od-title">Items</h2>
+        </div>
+        <div className="table-wrap od-table-wrap"><table className="table od-table">
           <thead><tr><th>Item</th><th className="is-num">Quantity</th><th className="is-num">Unit price</th><th className="is-num">GST</th><th className="is-num">Amount</th></tr></thead>
           <tbody>{items.map((i) => (
-            <tr key={i.id}><td>{i.item_name}{i.model_number && <span className="muted small"><br />Model {i.model_number}</span>}</td><td className="is-num">{i.quantity}</td><td className="is-num">{inr(i.unit_price)}</td><td className="is-num">{i.gst_rate}%</td><td className="is-num">{inr(i.line_subtotal + i.line_gst)}</td></tr>
+            <tr key={i.id}><td><span className="od-item-name">{i.item_name}</span>{i.model_number && <span className="muted small"><br />Model {i.model_number}</span>}</td><td className="is-num">{i.quantity}</td><td className="is-num">{inr(i.unit_price)}</td><td className="is-num">{i.gst_rate}%</td><td className="is-num od-strong">{inr(i.line_subtotal + i.line_gst)}</td></tr>
           ))}</tbody>
         </table></div>
-        <div className="totals num">
-          <div className="totals__row"><span>Goods</span><span>{inr(o.subtotal)}</span></div>
-          {o.freight_charge > 0 && <div className="totals__row"><span>Freight</span><span>{inr(o.freight_charge)}</span></div>}
-          {o.installation_charge > 0 && <div className="totals__row"><span>Installation</span><span>{inr(o.installation_charge)}</span></div>}
-          {o.service_charge > 0 && <div className="totals__row"><span>Service</span><span>{inr(o.service_charge)}</span></div>}
-          {o.gst_type === 'intra_state' ? (
-            <>
-              <div className="totals__row"><span>CGST</span><span>{inr(o.cgst_total)}</span></div>
-              <div className="totals__row"><span>SGST</span><span>{inr(o.sgst_total)}</span></div>
-            </>
-          ) : <div className="totals__row"><span>IGST</span><span>{inr(o.igst_total)}</span></div>}
-          <div className="totals__row totals__row--grand"><span>Total</span><span>{inr(o.total_amount)}</span></div>
+        <div className="od-totals-wrap">
+          <div className="totals num od-totals">
+            <div className="totals__row"><span>Goods</span><span>{inr(o.subtotal)}</span></div>
+            {o.freight_charge > 0 && <div className="totals__row"><span>Freight</span><span>{inr(o.freight_charge)}</span></div>}
+            {o.installation_charge > 0 && <div className="totals__row"><span>Installation</span><span>{inr(o.installation_charge)}</span></div>}
+            {o.service_charge > 0 && <div className="totals__row"><span>Service</span><span>{inr(o.service_charge)}</span></div>}
+            {o.gst_type === 'intra_state' ? (
+              <>
+                <div className="totals__row"><span>CGST</span><span>{inr(o.cgst_total)}</span></div>
+                <div className="totals__row"><span>SGST</span><span>{inr(o.sgst_total)}</span></div>
+              </>
+            ) : <div className="totals__row"><span>IGST</span><span>{inr(o.igst_total)}</span></div>}
+            <div className="totals__row totals__row--grand"><span>Total</span><span>{inr(o.total_amount)}</span></div>
+          </div>
         </div>
       </section>
 
-      <div className="form-grid" style={{ alignItems: 'start' }}>
-        <section className="panel"><h2 style={{ fontSize: '1.1rem' }}>Delivery</h2>
-          <Facts rows={[['Address', `${o.delivery_address}, ${o.delivery_city}, ${o.delivery_state} ${o.delivery_pincode}`], ['Installation', o.installation_required ? 'Needed' : 'Not needed'],
-            ['Carrier', delivery?.carrier_name], ['Tracking', delivery?.tracking_reference], ['Dispatched', dateText(delivery?.dispatched_at)], ['Delivered', dateText(delivery?.delivered_at)],
-            ['Installed', dateText(delivery?.installed_at)], ['Supplier invoice', o.supplier_invoice_number], ['Payment terms', o.payment_terms]]} />
-          {o.supplier_invoice_url && <FileLink url={o.supplier_invoice_url}>View supplier invoice</FileLink>}
-        </section>
-        <section className="panel"><h2 style={{ fontSize: '1.1rem' }}>Payment</h2>
-          {payments.length === 0 ? <p className="muted">No payment yet.</p> : (
-            <div className="doc-list">{payments.map((p) => <div key={p.id} className="doc-list__item"><span>{inr(p.amount)} {p.refunded_amount > 0 && <span>· Refunded {inr(p.refunded_amount)} </span>}<span className="muted small">{label(p.method || 'online')}{p.is_emi && p.method !== 'emi' ? ' (EMI)' : ''} · {dateText(p.captured_at || p.created_at)}</span></span><StateBadge status={p.status} /></div>)}</div>
-          )}
-          {o.status !== 'cancelled' && balance > 0 && payments.some((p) => p.status === 'captured') && <p className="small">Balance due {inr(balance)}</p>}
-          {side === 'admin' && refunds.length > 0 && (
-            <div className="stack" style={{ gap: '0.4rem', marginTop: '0.75rem' }}>
-              <h3 style={{ fontSize: '0.95rem' }}>Refunds</h3>
-              <div className="doc-list">{refunds.map((rf) => (
-                <div key={rf.id} className="doc-list__item">
-                  <span>
-                    {inr(rf.amount)}{' '}
-                    <span className="muted small">
-                      {rf.refund_channel === 'offline' ? 'Offline refund' : `Razorpay${rf.razorpay_refund_id ? ` · ${rf.razorpay_refund_id}` : ''}`}
-                      {rf.gateway_status === 'ambiguous' ? ' · unconfirmed timeout' : ''}
-                    </span>
-                    {rf.failure_reason && <span className="field__error" style={{ display: 'block' }}>{rf.failure_reason}</span>}
-                  </span>
-                  <StateBadge status={rf.status} />
-                </div>
-              ))}</div>
-            </div>
-          )}
-                    {['paid', 'dispatched', 'delivered', 'installed', 'completed'].includes(o.status) && (
-            <button type="button" className="btn btn--quiet" style={{ marginTop: '0.75rem' }} onClick={() => openPdf(`/orders/${o.id}/invoice`).catch((e) => toast(e.message, 'bad'))}>Download invoice</button>
-          )}
-          {payout && (
-            <Facts rows={[['Platform fee', `${inr(payout.platform_fee)} (${payout.platform_fee_rate}% of goods)`], [side === 'supplier' ? 'Your payout' : 'Supplier payout', `${inr(payout.net_amount)}, ${label(payout.status).toLowerCase()}`], ['Bank reference', payout.bank_reference]]} />
-          )}
-        </section>
-      </div>
-
-      <section className="panel"><h2 style={{ fontSize: '1.1rem' }}>History</h2>
-        <div className="history">{history.map((h, i) => <div key={i} className="history__item"><span className="history__when">{dateTimeText(h.changed_at)}</span><span>{h.note || label(h.to_status)}</span></div>)}</div>
+      <section className="od-card od-card--flush">
+        <div className="od-card__head">
+          <h2 className="od-title">History</h2>
+        </div>
+        <div className="od-history-wrap">
+          <div className="history">{history.map((h, i) => <div key={i} className="history__item"><span className="history__when">{dateTimeText(h.changed_at)}</span><span>{h.note || label(h.to_status)}</span></div>)}</div>
+        </div>
       </section>
 
       <ReasonDialog open={dialog === 'reject'} onClose={() => setDialog('')} title="Decline this order" prompt="Why are you declining?" confirmText="Decline order" danger onSubmit={(r) => api(`/orders/${id}/reject`, { method: 'POST', body: { reason: r } }).then(() => { toast('Order declined'); reload(); })} />
@@ -323,6 +408,6 @@ function OrderView({ base, id }) {
           <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setDialog('')}>Back</button><button className="btn" disabled={busy}>Record payment</button></div>
         </ValidatedForm>
       </Dialog>
-    </>
+    </div>
   );
 }
