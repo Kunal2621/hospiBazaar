@@ -197,6 +197,19 @@ function hospitalPageTitle(pathname) {
   }
 }
 
+function hospitalHeaderAction(pathname, role) {
+  const [, , section, record] = pathname.split('/');
+  const buyer = HOSPITAL_BUYERS.includes(role);
+  if (section === 'cart' || section === 'team') return ['/hospital', 'Back to Overview'];
+  if (section === 'rfqs' && record) return ['/hospital/rfqs', 'Back to RFQs'];
+  if (section === 'negotiations' && !record) return ['/hospital/rfqs', 'View RFQs'];
+  if (section === 'service' && record) return ['/hospital/service', 'Back to Service'];
+  if (section === 'service' || section === 'warranty') return ['/hospital/service/new', 'New Service Ticket'];
+  if (buyer && (section === 'favorites' || section === 'rfqs')) return ['/hospital/rfqs/new', 'New RFQ'];
+  if (buyer && !section) return ['/hospital/cart', 'Checkout'];
+  return null;
+}
+
 const NAV = {
   hospital_user: {
     title: 'My Hospital',
@@ -363,6 +376,8 @@ function AppShell() {
   const nav = NAV[user.type];
   const role = user.type === 'admin' ? user.adminRole : user.type === 'supplier_user' ? user.supplierRole : user.hospitalRole;
 
+  const hospitalAction = hospitalPanel ? hospitalHeaderAction(pathname, role) : null;
+
   return (
     <div className={hospitalPanel ? "shell shell--hospital-panel" : "shell"}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
@@ -415,7 +430,7 @@ function AppShell() {
         <div className="topline">
           {hospitalPanel && <div className="overview-toolbar-title"><strong>{hospitalPageTitle(pathname)}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
           <NotificationBell homePath={homeFor(user)} />
-          {hospitalPanel && HOSPITAL_BUYERS.includes(role) && <Link className="btn btn--small" to="/hospital/cart">Checkout</Link>}
+          {hospitalAction && <Link className="btn btn--small" to={hospitalAction[0]}>{hospitalAction[1]}</Link>}
         </div>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />

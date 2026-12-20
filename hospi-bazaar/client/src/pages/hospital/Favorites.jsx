@@ -42,9 +42,10 @@ export default function Favorites() {
           <div className="hf-card-header">
             <div className="hf-card-heading-group">
               <h2 id="hf-card-heading" className="hf-card-title">Saved Equipment Favorites</h2>
-              <p className="hf-card-sub">Products saved to your account</p>
+              <p className="hf-card-sub">Your personal shortlist</p>
             </div>
             <div className="hf-header-actions">
+              <Link className="hf-btn-secondary" to="/hospital">Back to Overview</Link>
               <Link className="hf-btn-secondary" to="/marketplace">Browse marketplace</Link>
             </div>
           </div>

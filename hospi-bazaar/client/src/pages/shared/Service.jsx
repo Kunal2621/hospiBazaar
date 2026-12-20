@@ -27,7 +27,7 @@ export function WarrantyList({ base, party }) {
       {data && data.warranties.length > 0 && (
         <section className="hb-ws-card">
           <div className="hb-ws-card__head">
-            <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Active Warranty Obligations' : 'Warranty records'}</h2>
+            <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Active Warranty Obligations' : 'Active Equipment Warranties'}</h2>
             {typeof data.total === 'number' && (
               <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'record' : 'records'}</span>
             )}
@@ -141,8 +141,8 @@ export function ServiceList({ base, party }) {
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
     <div className="hb-ws-page">
-      <PageHead title="Service requests" sub="Issues raised on items under warranty.">
-        {party === 'hospital' && <Link className="btn btn--small hb-ws-btn-primary" to={`${base}/service/new`}>New request</Link>}
+      <PageHead title={party === 'hospital' ? 'Service Tickets' : 'Service requests'} sub="Issues raised on items under warranty.">
+        {party === 'hospital' && <Link className="btn btn--small hb-ws-btn-primary" to={`${base}/service/new`}>New Service Ticket</Link>}
       </PageHead>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -164,8 +164,9 @@ export function ServiceList({ base, party }) {
               <thead>
                 <tr className="hb-ws-thead-row">
                   <th className="hb-ws-th">Ticket</th>
+                  {party === 'hospital' && <th className="hb-ws-th">Equipment</th>}
                   <th className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
-                  <th className="hb-ws-th">Item</th>
+                  <th className="hb-ws-th">{party === 'hospital' ? 'Priority' : 'Item'}</th>
                   <th className="hb-ws-th">Status</th>
                   <th className="hb-ws-th hb-ws-th--num">Action</th>
                 </tr>
@@ -175,8 +176,12 @@ export function ServiceList({ base, party }) {
                   <tr key={r.id} className="hb-ws-tr">
                     <td className="hb-ws-td">
                       <Link to={`${base}/service/${r.id}`} className="hb-ws-ticket-link">{r.ticket_number}</Link>
-                      <div className="hb-ws-cell-sub">{r.issue_summary}</div>
+                      {party !== 'hospital' && <div className="hb-ws-cell-sub">{r.issue_summary}</div>}
                     </td>
+                    {party === 'hospital' && <td className="hb-ws-td">
+                      <div className="hb-ws-cell-main">{r.item_name}</div>
+                      <div className="hb-ws-cell-sub">{r.issue_summary}</div>
+                    </td>}
                     <td className="hb-ws-td">
                       {party === 'hospital' ? (
                         <span className="hb-ws-inline-group">{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
@@ -185,13 +190,15 @@ export function ServiceList({ base, party }) {
                       )}
                     </td>
                     <td className="hb-ws-td">
-                      <div className="hb-ws-cell-main">{r.item_name}</div>
-                      <div className="hb-ws-cell-sub">{dateText(r.created_at)}</div>
+                      {party === 'hospital' ? label(r.priority) || '—' : <>
+                        <div className="hb-ws-cell-main">{r.item_name}</div>
+                        <div className="hb-ws-cell-sub">{dateText(r.created_at)}</div>
+                      </>}
                     </td>
                     <td className="hb-ws-td">
                       <div className="hb-ws-badges">
                         <StateBadge status={r.status} />
-                        {['high', 'critical'].includes(r.priority) && <span className="badge badge--bad">{label(r.priority)}</span>}
+                        {party !== 'hospital' && ['high', 'critical'].includes(r.priority) && <span className="badge badge--bad">{label(r.priority)}</span>}
                       </div>
                     </td>
                     <td className="hb-ws-td hb-ws-td--num">
@@ -238,7 +245,7 @@ export function ServiceNew({ base }) {
   }
   return (
     <div className="hb-ws-page">
-      <PageHead title="New service request" />
+      <PageHead title="Raise New Service Ticket" />
       <ValidatedForm serverErrors={errs} className="hb-ws-card hb-ws-card--narrow" onSubmit={submit}>
         <div className="hb-ws-card__head">
           <div>
@@ -360,9 +367,10 @@ export function ServiceDetail({ base, party }) {
           />
         </div>
       </section>
+      <div className={party === 'hospital' ? 'hospital-service-layout' : undefined} style={party === 'hospital' ? undefined : { display: 'contents' }}>
       <section className="hb-ws-card hb-ws-card--narrow">
         <div className="hb-ws-card__head">
-          <h2 className="hb-ws-card__title">Updates</h2>
+          <h2 className="hb-ws-card__title">{party === 'hospital' ? 'Service Log & Engineer Notes' : 'Updates'}</h2>
           <span className="hb-ws-meta-pill">{data.updates.length}</span>
         </div>
         <div className="hb-ws-card__body">
@@ -411,6 +419,7 @@ export function ServiceDetail({ base, party }) {
           </div>
         </ValidatedForm>
       )}
+      </div>
     </div>
   );
 }

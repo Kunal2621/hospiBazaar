@@ -35,12 +35,13 @@ export default function Reports() {
 
       {data && (
         <section className="hb-rpt-charts" aria-label="Reporting charts">
-          <ReportingCharts data={data} items={data.products} itemTitle="Top items" />
+          <ReportingCharts data={data} items={data.products} itemTitle={data.party === 'hospital' ? 'Top Products / Category' : 'Top items'} />
         </section>
       )}
 
       {data && t.orders > 0 && (
         <div className="stack stack--lg hb-rpt-body">
+          {(data.party !== 'hospital' || !data.events?.series?.length) && (
           <section className="stats hb-rpt-kpis" aria-label="Order summary">
             <div className="hb-rpt-kpi-card">
               <Stat value={t.active} label={`Orders${t.cancelled ? ` (${t.cancelled} cancelled)` : ''}`} />
@@ -52,6 +53,7 @@ export default function Reports() {
               <Stat value={inr(t.awaiting_payment)} label="Waiting for payment" />
             </div>
           </section>
+          )}
 
           <div className="rgrid hb-rpt-grid">
             {data.parties.map((p) => (

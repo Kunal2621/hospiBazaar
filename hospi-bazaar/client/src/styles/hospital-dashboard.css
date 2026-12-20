@@ -38,3 +38,67 @@
   .overview-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
   .shell--hospital-panel .shell__content { padding: 1rem; }
 }
+
+/* Hospital-only interiors. Shared transaction components keep their other layouts. */
+.shell--hospital-panel .page-head__row > h1 { font-size: 18px !important; }
+.shell--hospital-panel .page-head__sub { font-size: 13px; }
+.hospital-list-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+  padding: .75rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+}
+.hospital-list-toolbar h1 { margin-right: auto; font-size: 18px; }
+.hospital-cart-layout, .hospital-service-layout { display: grid; gap: 1rem; min-width: 0; }
+.hospital-service-layout > .hb-ws-card { width: 100%; max-width: none; }
+.hospital-quotation-table th, .hospital-quotation-table td {
+  padding: .75rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+}
+.hospital-quotation-table summary { cursor: pointer; font-size: 12px; }
+.shell--hospital-panel .hrfq-page--narrow { max-width: 920px; }
+.shell--hospital-panel .hb-ws-page:has(.hb-ws-form-stack) { max-width: 780px; }
+
+@media (min-width: 1024px) {
+  .hospital-cart-layout,
+  .hospital-service-layout,
+  .shell--hospital-panel .hospital-negotiation-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+  }
+  .hospital-cart-layout > .hc-cart__checkout-grid { display: contents; }
+  .hospital-cart-items { grid-column: 1; grid-row: 1; align-self: start; }
+  .hospital-cart-layout .hc-cart__delivery { grid-column: 1; grid-row: 2; }
+  .hospital-cart-layout .hc-cart__summary { grid-column: 2; grid-row: 1 / span 2; }
+  .hospital-negotiation-layout > :not(.neg-card) { grid-column: 1 / -1; }
+  .shell--hospital-panel .hb-rpt-charts > .stack {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+  }
+  .shell--hospital-panel .hb-rpt-charts > .stack > :is(p, .stats) { grid-column: 1 / -1; }
+  .shell--hospital-panel .hb-rpt-charts .rgrid { display: contents; }
+}
+.shell--hospital-panel .shell__side .brand { width: 7.5rem; align-self: flex-start; }
+.shell--hospital-panel .shell__side { gap: 1rem; }
+.shell--hospital-panel .shell__link { font-size: 13px; gap: .55rem; min-height: 2.35rem; }
+.shell--hospital-panel .shell__link.is-active { color: var(--marigold-ink); box-shadow: inset 1px 0 var(--primary); }
+.shell--hospital-panel .shell__user {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: .65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.shell--hospital-panel .shell__user > div { grid-column: 1 / -1; }
+.shell--hospital-panel .shell__user > :is(a, button) { font-size: 12px; gap: .2rem; padding-inline: .25rem; justify-content: center; }
+.shell--hospital-panel .shell__user > :is(a, button) svg { display: none; }
+.hrfq-summary-card > summary { cursor: pointer; font-size: 13px; font-weight: 600; }

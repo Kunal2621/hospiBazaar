@@ -1,8 +1,9 @@
+import { Link } from 'react-router-dom';
 import '../../styles/hospital-team.css';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useState } from 'react';
-import { Ban, Clock, KeyRound, Mail, Phone, RotateCcw, UserPlus } from 'lucide-react';
+import { Ban, Clock, KeyRound, Mail, Phone, RotateCcw } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { dateTimeText, label, useLoad } from '../../lib.js';
 import { Alert, Dialog, Loading, SelectField, TextField, useFields, useToast } from '../../components/ui.jsx';
@@ -22,7 +23,6 @@ const PAGE_SIZE = 8;
 export default function Team() {
   const toast = useToast();
   const { data, error, failure, reload } = useLoad('/team');
-  const [inviting, setInviting] = useState(false);
   const [confirm, setConfirm] = useState(null);
   const [page, setPage] = useState(1);
 
@@ -62,10 +62,8 @@ export default function Team() {
 
   return (
     <div className="hospital-team">
-      <PageHead title="Team" sub="People who can sign in for your hospital. Each person has their own login and role.">
-        <button type="button" className="btn btn--small" onClick={() => setInviting(true)}>
-          <UserPlus size={16} aria-hidden /> Invite someone
-        </button>
+      <PageHead title="Team">
+        <Link to="/hospital" className="btn btn--quiet btn--small">Back to Overview</Link>
       </PageHead>
 
       <ReadError compact failure={failure} reload={reload} />
@@ -234,6 +232,7 @@ export default function Team() {
           </section>
 
           <aside className="hospital-team__aside">
+            <Invite onDone={(out) => { toast(sent(out)); reload(); }} />
             <div className="hospital-team__card hospital-team__card--padded">
               <h2 className="hospital-team__aside-title">Seat usage</h2>
               <div className="hospital-team__seat-row">
@@ -292,12 +291,11 @@ export default function Team() {
           </div>
         </div>
       </Dialog>
-      <Invite open={inviting} onClose={() => setInviting(false)} onDone={(out) => { setInviting(false); toast(sent(out)); reload(); }} />
     </div>
   );
 }
 
-function Invite({ open, onClose, onDone }) {
+function Invite({ onDone }) {
   const empty = { full_name: '', email: '', mobile: '', role: 'purchase_executive' };
   const { values, setValues, bind } = useFields(empty);
   const [errors, setErrors] = useState({});
@@ -323,8 +321,9 @@ function Invite({ open, onClose, onDone }) {
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="Invite someone">
-      <ValidatedForm serverErrors={errors} onSubmit={submit} className="dialog__body" style={{ padding: 0 }} noValidate>
+    <section className="hospital-team__card hospital-team__card--padded" aria-labelledby="invite-staff">
+      <h2 className="hospital-team__aside-title" id="invite-staff">Invite Staff Member</h2>
+      <ValidatedForm serverErrors={errors} onSubmit={submit} className="stack" noValidate>
         <p className="muted small">They get an email with a link to choose a password. The link works for 3 days.</p>
         <Alert>{error}</Alert>
         <TextField rule="full_name" field="full_name" label="Full name" error={errors.full_name} {...bind('full_name')} />
@@ -334,10 +333,9 @@ function Invite({ open, onClose, onDone }) {
           {ROLES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </SelectField>
         <div className="dialog__actions">
-          <button type="button" className="btn btn--quiet" onClick={onClose}>Back</button>
           <button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
         </div>
       </ValidatedForm>
-    </Dialog>
+    </section>
   );
 }
