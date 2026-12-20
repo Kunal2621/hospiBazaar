@@ -393,9 +393,9 @@ function AppShell() {
             </button>
           </div>
         </div>
+        <div className="topline"><NotificationBell homePath={homeFor(user)} /></div>
         <div className="shell__content" id="main-content" tabIndex={-1}>
-          <div className="topline"><NotificationBell homePath={homeFor(user)} /></div>
-                    <VerifyEmailBanner />
+          <VerifyEmailBanner />
           <main><ErrorBoundary embedded>
             {supplierLocked && pathname.startsWith('/supplier/') ? (
               !supplierProfile.data && !supplierProfile.failure ? <Loading /> : <Navigate to="/supplier" replace />
