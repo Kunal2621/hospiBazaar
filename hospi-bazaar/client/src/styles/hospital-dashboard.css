@@ -102,3 +102,9 @@
 .shell--hospital-panel .shell__user > :is(a, button) { font-size: 12px; gap: .2rem; padding-inline: .25rem; justify-content: center; }
 .shell--hospital-panel .shell__user > :is(a, button) svg { display: none; }
 .hrfq-summary-card > summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+
+.shell--hospital-panel .ol-toolbar { justify-content: flex-start; }
+.hospital-order-status { width: auto; min-width: 9rem; }
+.hospital-order-back { margin-left: auto; }
+.hospital-service-thread { display: grid; gap: 1rem; min-width: 0; }
+.service-detail-thread { display: contents; }
