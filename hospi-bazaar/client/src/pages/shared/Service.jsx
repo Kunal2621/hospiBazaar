@@ -1,3 +1,4 @@
+import '../../styles/shared-service.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { validate } from '../../validation.js';
 import { ReadError } from '../../components/errors/ReadError.jsx';
@@ -18,23 +19,43 @@ export function WarrantyList({ base, party }) {
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
-    <>
+    <div className="hb-ws-page">
       <PageHead title="Warranty" sub="Created automatically when an order is completed." />
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.warranties.length === 0 && <Empty title="No warranties yet">Warranty details appear here once an order is completed.</Empty>}
       {data && data.warranties.length > 0 && (
-        <>
-          <div className="table-wrap"><table className="table">
-            <thead><tr><th>Item</th><th>{party === 'hospital' ? 'Supplier' : 'Hospital'}</th><th>Serial number</th><th>Covered until</th><th /></tr></thead>
-            <tbody>{data.warranties.map((w) => (
-              <WarrantyRow key={w.id} w={w} base={base} party={party} />
-            ))}</tbody>
-          </table></div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-        </>
+        <section className="hb-ws-card">
+          <div className="hb-ws-card__head">
+            <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Active Warranty Obligations' : 'Warranty records'}</h2>
+            {typeof data.total === 'number' && (
+              <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'record' : 'records'}</span>
+            )}
+          </div>
+          <div className="hb-ws-table-scroll">
+            <table className="hb-ws-table">
+              <thead>
+                <tr className="hb-ws-thead-row">
+                  <th className="hb-ws-th">Item</th>
+                  <th className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
+                  <th className="hb-ws-th">Serial number</th>
+                  <th className="hb-ws-th">Covered until</th>
+                  <th className="hb-ws-th hb-ws-th--num">{party === 'hospital' ? 'Action' : ''}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.warranties.map((w) => (
+                  <WarrantyRow key={w.id} w={w} base={base} party={party} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="hb-ws-pagination">
+            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
+          </div>
+        </section>
       )}
-    </>
+    </div>
   );
 }
 
@@ -53,19 +74,59 @@ function WarrantyRow({ w, base, party }) {
       return;
     }
     setErr('');
-    try { await api(`/warranties/${w.id}`, { method: 'PATCH', body: { serial_number: serial, installation_date: date || undefined } }); toast('Saved'); setEdit(false); setRow({ ...row, serial_number: serial }); }
-    catch (e) { setErr(e.message); }
+    try {
+      await api(`/warranties/${w.id}`, { method: 'PATCH', body: { serial_number: serial, installation_date: date || undefined } });
+      toast('Saved');
+      setEdit(false);
+      setRow({ ...row, serial_number: serial });
+    } catch (e) {
+      setErr(e.message);
+    }
   }
   return (
-    <tr>
-      <td>{w.item_name}<span className="muted small"><br />{w.order_number}{w.model_number ? ` · ${w.model_number}` : ''}</span></td>
-      <td>{party === 'hospital' ? <>{w.company_name} {Boolean(w.supplier_verified) && <VerifiedSupplierBadge />}</> : w.hospital_name}</td>
-      <td>{edit ? <div className="stack" style={{ gap: '0.4rem' }}><TextField rule="serial_number" label="Serial number" value={serial} onChange={(e) => setSerial(e.target.value)} /><TextField rule="installation_date" type="date" label="Installation date" value={date} onChange={(e) => setDate(e.target.value)} />{err && <span className="field__error">{err}</span>}</div> : (row.serial_number || <span className="muted">Not added</span>)}</td>
-      <td>{w.expires_on ? dateText(w.expires_on) : '—'} {w.expired ? <span className="badge badge--bad">Expired</span> : null}</td>
-      <td className="is-num">
-        {party === 'hospital' && (edit
-          ? <div className="row"><button className="btn btn--small" onClick={save}>Save</button><button className="btn btn--quiet btn--small" onClick={() => setEdit(false)}>Cancel</button></div>
-          : <div className="row" style={{ justifyContent: 'flex-end' }}><button className="btn btn--quiet btn--small" onClick={() => setEdit(true)}>Edit serial</button><Link className="btn btn--small" to={`${base}/service/new?warranty=${w.id}`}>Raise request</Link></div>)}
+    <tr className="hb-ws-tr">
+      <td className="hb-ws-td">
+        <div className="hb-ws-cell-strong">{w.item_name}</div>
+        <div className="hb-ws-cell-sub">{w.order_number}{w.model_number ? ` · ${w.model_number}` : ''}</div>
+      </td>
+      <td className="hb-ws-td">
+        {party === 'hospital' ? (
+          <span className="hb-ws-inline-group">{w.company_name} {Boolean(w.supplier_verified) && <VerifiedSupplierBadge />}</span>
+        ) : (
+          w.hospital_name
+        )}
+      </td>
+      <td className="hb-ws-td">
+        {edit ? (
+          <div className="hb-ws-edit-stack">
+            <TextField rule="serial_number" label="Serial number" value={serial} onChange={(e) => setSerial(e.target.value)} />
+            <TextField rule="installation_date" type="date" label="Installation date" value={date} onChange={(e) => setDate(e.target.value)} />
+            {err && <span className="field__error">{err}</span>}
+          </div>
+        ) : (
+          row.serial_number || <span className="hb-ws-muted">Not added</span>
+        )}
+      </td>
+      <td className="hb-ws-td">
+        <div className="hb-ws-badges">
+          <span>{w.expires_on ? dateText(w.expires_on) : '—'}</span>
+          {w.expired ? <span className="badge badge--bad">Expired</span> : null}
+        </div>
+      </td>
+      <td className="hb-ws-td hb-ws-td--num">
+        {party === 'hospital' && (
+          edit ? (
+            <div className="hb-ws-actions">
+              <button className="btn btn--small hb-ws-btn-primary" onClick={save}>Save</button>
+              <button className="btn btn--quiet btn--small hb-ws-btn-secondary" onClick={() => setEdit(false)}>Cancel</button>
+            </div>
+          ) : (
+            <div className="hb-ws-actions">
+              <button className="btn btn--quiet btn--small hb-ws-btn-secondary" onClick={() => setEdit(true)}>Edit serial</button>
+              <Link className="btn btn--small hb-ws-btn-primary" to={`${base}/service/new?warranty=${w.id}`}>Raise request</Link>
+            </div>
+          )
+        )}
       </td>
     </tr>
   );
@@ -79,24 +140,74 @@ export function ServiceList({ base, party }) {
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
-    <>
-      <PageHead title="Service requests" sub="Issues raised on items under warranty.">{party === 'hospital' && <Link className="btn btn--small" to={`${base}/service/new`}>New request</Link>}</PageHead>
+    <div className="hb-ws-page">
+      <PageHead title="Service requests" sub="Issues raised on items under warranty.">
+        {party === 'hospital' && <Link className="btn btn--small hb-ws-btn-primary" to={`${base}/service/new`}>New request</Link>}
+      </PageHead>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
-      {data && data.requests.length === 0 && <Empty title="No service requests">{party === 'hospital' ? 'Raise a request from the Warranty page when something needs attention.' : 'Requests from hospitals show up here.'}</Empty>}
-      {data && data.requests.length > 0 && (
-        <>
-          <div className="rowlist">{data.requests.map((r) => (
-            <Link key={r.id} to={`${base}/service/${r.id}`} className="rowlist__item">
-              <span className="rowlist__title">{r.ticket_number}: {r.issue_summary}</span>
-              <span className="rowlist__meta">{r.item_name} · {party === 'hospital' ? <>{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name} · {dateText(r.created_at)}</span>
-              <span className="rowlist__side"><StateBadge status={r.status} />{['high', 'critical'].includes(r.priority) && <span className="badge badge--bad">{label(r.priority)}</span>}</span>
-            </Link>
-          ))}</div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-        </>
+      {data && data.requests.length === 0 && (
+        <Empty title="No service requests">
+          {party === 'hospital' ? 'Raise a request from the Warranty page when something needs attention.' : 'Requests from hospitals show up here.'}
+        </Empty>
       )}
-    </>
+      {data && data.requests.length > 0 && (
+        <section className="hb-ws-card">
+          <div className="hb-ws-card__head">
+            <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Service & Calibration Queue' : 'Service requests'}</h2>
+            {typeof data.total === 'number' && (
+              <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'ticket' : 'tickets'}</span>
+            )}
+          </div>
+          <div className="hb-ws-table-scroll">
+            <table className="hb-ws-table">
+              <thead>
+                <tr className="hb-ws-thead-row">
+                  <th className="hb-ws-th">Ticket</th>
+                  <th className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
+                  <th className="hb-ws-th">Item</th>
+                  <th className="hb-ws-th">Status</th>
+                  <th className="hb-ws-th hb-ws-th--num">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.requests.map((r) => (
+                  <tr key={r.id} className="hb-ws-tr">
+                    <td className="hb-ws-td">
+                      <Link to={`${base}/service/${r.id}`} className="hb-ws-ticket-link">{r.ticket_number}</Link>
+                      <div className="hb-ws-cell-sub">{r.issue_summary}</div>
+                    </td>
+                    <td className="hb-ws-td">
+                      {party === 'hospital' ? (
+                        <span className="hb-ws-inline-group">{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
+                      ) : (
+                        r.hospital_name
+                      )}
+                    </td>
+                    <td className="hb-ws-td">
+                      <div className="hb-ws-cell-main">{r.item_name}</div>
+                      <div className="hb-ws-cell-sub">{dateText(r.created_at)}</div>
+                    </td>
+                    <td className="hb-ws-td">
+                      <div className="hb-ws-badges">
+                        <StateBadge status={r.status} />
+                        {['high', 'critical'].includes(r.priority) && <span className="badge badge--bad">{label(r.priority)}</span>}
+                      </div>
+                    </td>
+                    <td className="hb-ws-td hb-ws-td--num">
+                      <Link to={`${base}/service/${r.id}`} className="hb-ws-action-link">{party === 'supplier' ? 'Manage' : 'View'}</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="hb-ws-pagination">
+            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -112,25 +223,63 @@ export function ServiceNew({ base }) {
   if (!data) return <Loading />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function submit(e) {
-    e.preventDefault(); setErrs({}); setBusy(true);
-    try { const r = await api('/service-requests', { method: 'POST', body: { ...f, warranty_id: f.warranty_id || undefined } }); toast(`Request ${r.ticket_number} sent`); navigate(`${base}/service/${r.id}`); }
-    catch (err) { setErrs(err instanceof ApiError && Object.keys(err.fields).length ? err.fields : { form: err.message }); } finally { setBusy(false); }
+    e.preventDefault();
+    setErrs({});
+    setBusy(true);
+    try {
+      const r = await api('/service-requests', { method: 'POST', body: { ...f, warranty_id: f.warranty_id || undefined } });
+      toast(`Request ${r.ticket_number} sent`);
+      navigate(`${base}/service/${r.id}`);
+    } catch (err) {
+      setErrs(err instanceof ApiError && Object.keys(err.fields).length ? err.fields : { form: err.message });
+    } finally {
+      setBusy(false);
+    }
   }
   return (
-    <>
+    <div className="hb-ws-page">
       <PageHead title="New service request" />
-      <ValidatedForm serverErrors={errs} className="panel" onSubmit={submit} style={{ maxWidth: '40rem' }}>
-        <Alert>{errs.form}</Alert>
-        <SelectField rule="id" field="warranty_id" label="Item" value={f.warranty_id} onChange={set('warranty_id')} error={errs.warranty_id}>
-          <option value="">Choose an item</option>
-          {data.warranties.map((w) => <option key={w.id} value={w.id}>{w.item_name} ({w.order_number}){w.serial_number ? `, ${w.serial_number}` : ''}{w.expired ? ', warranty expired' : ''}</option>)}
-        </SelectField>
-        <TextField rule="issue_summary" field="issue_summary" label="What is wrong?" value={f.issue_summary} onChange={set('issue_summary')} error={errs.issue_summary} />
-        <AreaField rule="details" field="description" label="Details" optional value={f.description} onChange={set('description')} />
-        <SelectField rule="priority" field="priority" label="Priority" value={f.priority} onChange={set('priority')}><option value="low">Low</option><option value="normal">Normal</option><option value="high">High</option><option value="critical">Critical, equipment is down</option></SelectField>
-        <div><button className="btn" disabled={busy}>Send request</button></div>
+      <ValidatedForm serverErrors={errs} className="hb-ws-card hb-ws-card--narrow" onSubmit={submit}>
+        <div className="hb-ws-card__head">
+          <div>
+            <h2 className="hb-ws-card__title">Request details</h2>
+            <p className="hb-ws-card__sub">Report an issue on an item covered by warranty.</p>
+          </div>
+          <Link to={`${base}/service`} className="hb-ws-btn-secondary">Back to service requests</Link>
+        </div>
+        <div className="hb-ws-card__body hb-ws-form-stack">
+          <Alert>{errs.form}</Alert>
+          <div className="hb-ws-form-grid">
+            <div className="hb-ws-form-grid__full">
+              <SelectField rule="id" field="warranty_id" label="Item" value={f.warranty_id} onChange={set('warranty_id')} error={errs.warranty_id}>
+                <option value="">Choose an item</option>
+                {data.warranties.map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.item_name} ({w.order_number}){w.serial_number ? `, ${w.serial_number}` : ''}{w.expired ? ', warranty expired' : ''}
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <div className="hb-ws-form-grid__full">
+              <TextField rule="issue_summary" field="issue_summary" label="What is wrong?" value={f.issue_summary} onChange={set('issue_summary')} error={errs.issue_summary} />
+            </div>
+            <div className="hb-ws-form-grid__full">
+              <AreaField rule="details" field="description" label="Details" optional value={f.description} onChange={set('description')} />
+            </div>
+            <SelectField rule="priority" field="priority" label="Priority" value={f.priority} onChange={set('priority')}>
+              <option value="low">Low</option>
+              <option value="normal">Normal</option>
+              <option value="high">High</option>
+              <option value="critical">Critical, equipment is down</option>
+            </SelectField>
+          </div>
+        </div>
+        <div className="hb-ws-card__foot">
+          <Link to={`${base}/service`} className="hb-ws-btn-secondary">Cancel</Link>
+          <button className="btn hb-ws-btn-primary" disabled={busy}>Send request</button>
+        </div>
       </ValidatedForm>
-    </>
+    </div>
   );
 }
 
@@ -146,31 +295,122 @@ export function ServiceDetail({ base, party }) {
   if (!data) return <Loading />;
   const r = data.request;
   async function send(e) {
-    e.preventDefault(); setBusy(true); setProblem('');
-    try { await api(`/service-requests/${id}/updates`, { method: 'POST', body: { message: msg, status: status || undefined } }); setMsg(''); setStatus(''); toast('Sent'); await reload(); }
-    catch (err) { setProblem(err.fields?.message || err.message); } finally { setBusy(false); }
+    e.preventDefault();
+    setBusy(true);
+    setProblem('');
+    try {
+      await api(`/service-requests/${id}/updates`, { method: 'POST', body: { message: msg, status: status || undefined } });
+      setMsg('');
+      setStatus('');
+      toast('Sent');
+      await reload();
+    } catch (err) {
+      setProblem(err.fields?.message || err.message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function close() {
     setBusy(true);
-    try { await api(`/service-requests/${id}/close`, { method: 'POST' }); toast('Request closed'); await reload(); } catch (err) { setProblem(err.message); } finally { setBusy(false); }
+    try {
+      await api(`/service-requests/${id}/close`, { method: 'POST' });
+      toast('Request closed');
+      await reload();
+    } catch (err) {
+      setProblem(err.message);
+    } finally {
+      setBusy(false);
+    }
   }
   return (
-    <>
+    <div className="hb-ws-page">
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
-      <PageHead title={r.ticket_number} sub={r.issue_summary}><StateBadge status={r.status} /></PageHead>
-      <Link to={`${base}/service`} className="small">Back to service requests</Link>
+      <PageHead title={r.ticket_number} sub={r.issue_summary}>
+        <StateBadge status={r.status} />
+      </PageHead>
       <Alert>{problem}</Alert>
-      <section className="panel"><Facts rows={[['Item', r.item_name], ['Serial number', r.serial_number], ['Warranty until', dateText(r.expires_on)], [party === 'hospital' ? 'Supplier' : 'Hospital', party === 'hospital' ? <>{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name], ['Priority', label(r.priority)], ['Raised', dateTimeText(r.created_at)], ['Details', r.description]]} /></section>
-      <section className="stack"><h2 style={{ fontSize: '1.2rem' }}>Updates</h2>
-        {data.updates.length === 0 ? <p className="muted">No updates yet.</p> : <div className="history">{data.updates.map((u) => <div key={u.id} className="history__item"><span className="history__when">{dateTimeText(u.created_at)}</span><span><strong>{u.full_name}</strong>{u.new_status ? ` (${label(u.new_status).toLowerCase()})` : ''}: {u.message}</span></div>)}</div>}
+      <section className="hb-ws-card hb-ws-card--narrow">
+        <div className="hb-ws-card__head">
+          <div className="hb-ws-card__heading">
+            <h2 className="hb-ws-card__title">
+              Ticket {r.ticket_number} •{' '}
+              {party === 'hospital' ? (
+                <span className="hb-ws-inline-group">{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
+              ) : (
+                r.hospital_name
+              )}
+            </h2>
+            <p className="hb-ws-card__sub">
+              {r.item_name}{r.serial_number ? ` • ${r.serial_number}` : ''} • {r.issue_summary}
+            </p>
+          </div>
+          <Link to={`${base}/service`} className="hb-ws-btn-secondary">Back to service requests</Link>
+        </div>
+        <div className="hb-ws-card__body">
+          <Facts
+            rows={[
+              ['Item', r.item_name],
+              ['Serial number', r.serial_number],
+              ['Warranty until', dateText(r.expires_on)],
+              [party === 'hospital' ? 'Supplier' : 'Hospital', party === 'hospital' ? <>{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name],
+              ['Priority', label(r.priority)],
+              ['Raised', dateTimeText(r.created_at)],
+              ['Details', r.description]
+            ]}
+          />
+        </div>
+      </section>
+      <section className="hb-ws-card hb-ws-card--narrow">
+        <div className="hb-ws-card__head">
+          <h2 className="hb-ws-card__title">Updates</h2>
+          <span className="hb-ws-meta-pill">{data.updates.length}</span>
+        </div>
+        <div className="hb-ws-card__body">
+          {data.updates.length === 0 ? (
+            <p className="hb-ws-muted hb-ws-empty-note">No updates yet.</p>
+          ) : (
+            <div className="history hb-ws-history">
+              {data.updates.map((u) => (
+                <div key={u.id} className="history__item hb-ws-history__item">
+                  <span className="history__when hb-ws-history__when">{dateTimeText(u.created_at)}</span>
+                  <span className="hb-ws-history__body">
+                    <strong>{u.full_name}</strong>
+                    {u.new_status ? ` (${label(u.new_status).toLowerCase()})` : ''}: {u.message}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </section>
       {r.status !== 'closed' && (
-        <ValidatedForm className="panel" onSubmit={send}>
-          <AreaField rule="message" field="message" label="Add an update" value={msg} onChange={(e) => setMsg(e.target.value)} />
-          {party === 'supplier' && <SelectField rule="status" field="status" label="Change status" optional value={status} onChange={(e) => setStatus(e.target.value)}><option value="">Keep as it is</option><option value="acknowledged">Acknowledged</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></SelectField>}
-          <div className="row"><button className="btn" disabled={busy || !msg.trim()}>Send update</button>{party === 'hospital' && <button type="button" className="btn btn--quiet" onClick={close} disabled={busy}>Close request</button>}</div>
+        <ValidatedForm className="hb-ws-card hb-ws-card--narrow" onSubmit={send}>
+          <div className="hb-ws-card__head">
+            <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Update ticket' : 'Add an update'}</h2>
+          </div>
+          <div className="hb-ws-card__body">
+            <div className="hb-ws-form-grid">
+              {party === 'supplier' && (
+                <SelectField rule="status" field="status" label="Change status" optional value={status} onChange={(e) => setStatus(e.target.value)}>
+                  <option value="">Keep as it is</option>
+                  <option value="acknowledged">Acknowledged</option>
+                  <option value="in_progress">In progress</option>
+                  <option value="resolved">Resolved</option>
+                </SelectField>
+              )}
+              <div className="hb-ws-form-grid__full">
+                <AreaField rule="message" field="message" label="Add an update" value={msg} onChange={(e) => setMsg(e.target.value)} />
+              </div>
+            </div>
+          </div>
+          <div className="hb-ws-card__foot">
+            {party === 'hospital' && (
+              <button type="button" className="btn btn--quiet hb-ws-btn-secondary" onClick={close} disabled={busy}>Close request</button>
+            )}
+            <button className="btn hb-ws-btn-primary" disabled={busy || !msg.trim()}>Send update</button>
+          </div>
         </ValidatedForm>
       )}
-    </>
+    </div>
   );
 }

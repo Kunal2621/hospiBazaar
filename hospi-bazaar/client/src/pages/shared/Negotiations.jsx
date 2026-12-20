@@ -1,3 +1,4 @@
+import '../../styles/shared-negotiations.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
@@ -17,30 +18,98 @@ export function NegotiationsList({ base, party }) {
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
-    <>
-      <PageHead title="Negotiations" sub={party === 'hospital' ? 'Price offers you have made on products.' : 'Price offers from hospitals on your products.'} />
+    <div className="neg-page">
+      <PageHead
+        title="Negotiations"
+        sub={party === 'hospital' ? 'Price offers you have made on products.' : 'Price offers from hospitals on your products.'}
+      />
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
-      {data && data.negotiations.length === 0 && <Empty title="No negotiations yet">{party === 'hospital' ? 'Open a product above ₹5,000 and choose Make an offer.' : 'Offers appear here when a hospital negotiates a product price.'}</Empty>}
-      {data && data.negotiations.length > 0 && (
-        <>
-          <div className="rowlist">
-            {data.negotiations.map((n) => (
-              <Link key={n.id} to={`${base}/negotiations/${n.id}`} className="rowlist__item">
-                <span className="rowlist__title">{n.product_name}</span>
-                <span className="rowlist__meta">{n.counterparty} {party === 'hospital' && Boolean(n.supplier_verified) && <VerifiedSupplierBadge />} · {n.quantity} units · listed {inr(n.listed_price)}{n.latest_offer ? ` · latest offer ${inr(n.latest_offer)}` : ''}</span>
-                <span className="rowlist__side">
-                  <StateBadge status={n.status} />
-                  {n.awaiting_me && <span className="badge badge--wait">Your turn</span>}
-                  {n.status === 'agreed' && <span className="muted small">{inr(n.agreed_price)} per unit</span>}
-                </span>
-              </Link>
-            ))}
-          </div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-        </>
+      {data && data.negotiations.length === 0 && (
+        <Empty title="No negotiations yet">
+          {party === 'hospital'
+            ? 'Open a product above ₹5,000 and choose Make an offer.'
+            : 'Offers appear here when a hospital negotiates a product price.'}
+        </Empty>
       )}
-    </>
+      {data && data.negotiations.length > 0 && (
+        <section className="neg-card">
+          <div className="neg-card__header">
+            <h2 className="neg-card__title">
+              {party === 'hospital' ? 'Your Negotiations' : 'Hospital Negotiations'}
+            </h2>
+            <Link to={base} className="neg-btn-outline">Back</Link>
+          </div>
+          <div className="neg-table-wrap">
+            <table className="neg-table">
+              <thead>
+                <tr>
+                  <th scope="col" className="neg-th neg-th--pad-left">Product</th>
+                  <th scope="col" className="neg-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
+                  <th scope="col" className="neg-th">Listed Price</th>
+                  <th scope="col" className="neg-th">Latest Offer</th>
+                  <th scope="col" className="neg-th">Status</th>
+                  <th scope="col" className="neg-th neg-th--right">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.negotiations.map((n) => (
+                  <tr key={n.id} className="neg-tr">
+                    <td className="neg-td neg-td--pad-left">
+                      <div className="neg-product-name">{n.product_name}</div>
+                      <div className="neg-cell-meta">#{n.id} · {n.quantity} units</div>
+                    </td>
+                    <td className="neg-td">
+                      <span className="neg-counterparty">
+                        <span>{n.counterparty}</span>
+                        {party === 'hospital' && Boolean(n.supplier_verified) && <VerifiedSupplierBadge />}
+                      </span>
+                    </td>
+                    <td className="neg-td neg-num">
+                      <span>{inr(n.listed_price)}</span>
+                      <span className="neg-unit"> / unit</span>
+                    </td>
+                    <td className="neg-td neg-num">
+                      {n.latest_offer ? (
+                        <span className="neg-offer-value">{inr(n.latest_offer)}</span>
+                      ) : (
+                        <span className="neg-muted">—</span>
+                      )}
+                    </td>
+                    <td className="neg-td">
+                      <div className="neg-status-stack">
+                        <div className="neg-status-pills">
+                          <StateBadge status={n.status} />
+                          {n.awaiting_me && <span className="badge badge--wait neg-turn-badge">Your turn</span>}
+                        </div>
+                        {n.status === 'agreed' && (
+                          <span className="muted small neg-agreed-note">{inr(n.agreed_price)} per unit</span>
+                        )}
+                      </div>
+                    </td>
+                    <td className="neg-td neg-td--right">
+                      <Link to={`${base}/negotiations/${n.id}`} className="neg-action-link">
+                        {n.awaiting_me ? 'Respond' : 'View'}
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="neg-pagination-bar">
+            <Pagination
+              page={data.page}
+              pages={data.pages}
+              total={data.total}
+              limit={data.limit}
+              busy={isPlaceholderData || isFetching}
+              onPage={setPage}
+            />
+          </div>
+        </section>
+      )}
+    </div>
   );
 }
 
@@ -59,6 +128,8 @@ export function NegotiationDetail({ base }) {
   if (!data) return <Loading />;
   const n = data.negotiation;
   const open = n.status === 'open';
+  const latestOfferMsg = [...(data.messages || [])].reverse().find((m) => m.offer_amount !== null && m.offer_amount !== undefined);
+  const latestOfferTotal = latestOfferMsg ? Number(latestOfferMsg.offer_amount) * Number(n.quantity) : NaN;
 
   async function post(body, message) {
     setBusy(true); setProblem(''); setFieldErr('');
@@ -76,43 +147,161 @@ export function NegotiationDetail({ base }) {
   }
 
   return (
-    <>
+    <div className="neg-page neg-page--detail">
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
-      <PageHead title={n.product.name} sub={<>{n.side === 'buyer' ? n.product.company_name : n.product.hospital_name} {n.side === 'buyer' && Boolean(n.product.supplier_verified) && <VerifiedSupplierBadge />} · {n.quantity} units · listed {inr(n.listed_price)} per unit</>}><StateBadge status={n.status} /></PageHead>
-      <Link to={`${base}/negotiations`} className="small">Back to negotiations</Link>
-      <Alert>{problem}</Alert>
-      {open && <Alert kind="info">The quantity is fixed at {n.quantity}. This negotiation closes automatically on {dateText(n.expires_at)} if nobody replies.</Alert>}
-      {n.status === 'agreed' && (
-        <Alert kind="info">
-          Agreed at {inr(n.agreed_price)} per unit. {n.side === 'buyer' ? (n.ordered ? 'This price has been ordered.' : n.in_cart ? 'It is in your cart.' : n.can_add_to_cart ? `Add it to your cart within ${n.lock_hours} hours (by ${dateTimeText(n.lock_expires_at)}) to keep the price.` : 'The price hold has ended.') : 'The hospital has a limited time to order at this price.'}
-        </Alert>
-      )}
-      {n.status === 'closed_no_deal' && <Alert kind="warn">This negotiation ended without a deal{n.close_reason === 'expired' ? ' because nobody replied in time' : ''}.</Alert>}
+      <PageHead
+        title={n.product.name}
+        sub={
+          <>
+            {n.side === 'buyer' ? n.product.company_name : n.product.hospital_name}{' '}
+            {n.side === 'buyer' && Boolean(n.product.supplier_verified) && <VerifiedSupplierBadge />}
+            {' '}· {n.quantity} units · listed {inr(n.listed_price)} per unit
+          </>
+        }
+      >
+        <StateBadge status={n.status} />
+      </PageHead>
 
-      <section className="panel chat" aria-label="Conversation">
-        {data.messages.map((m) => (
-          <div key={m.id} className={`bubble${m.sender === n.side ? ' bubble--me' : ''}`}>
-            {m.offer_amount !== null && <span className="bubble__offer">{inr(m.offer_amount)} <span className="muted small" style={{ fontWeight: 400 }}>per unit</span></span>}
-            {m.is_acceptance ? <span>Accepted the offer</span> : null}
-            {m.note && <span>{m.note}</span>}
-            <span className="bubble__meta">{m.sender === n.side ? 'You' : m.sender === 'buyer' ? 'Hospital' : 'Supplier'} · {dateTimeText(m.sent_at)}</span>
+      <div className="neg-detail-stack">
+        <Alert>{problem}</Alert>
+        {open && (
+          <Alert kind="info">
+            The quantity is fixed at {n.quantity}. This negotiation closes automatically on {dateText(n.expires_at)} if nobody replies.
+          </Alert>
+        )}
+        {n.status === 'agreed' && (
+          <Alert kind="info">
+            Agreed at {inr(n.agreed_price)} per unit.{' '}
+            {n.side === 'buyer'
+              ? (n.ordered
+                  ? 'This price has been ordered.'
+                  : n.in_cart
+                    ? 'It is in your cart.'
+                    : n.can_add_to_cart
+                      ? `Add it to your cart within ${n.lock_hours} hours (by ${dateTimeText(n.lock_expires_at)}) to keep the price.`
+                      : 'The price hold has ended.')
+              : 'The hospital has a limited time to order at this price.'}
+          </Alert>
+        )}
+        {n.status === 'closed_no_deal' && (
+          <Alert kind="warn">
+            This negotiation ended without a deal{n.close_reason === 'expired' ? ' because nobody replied in time' : ''}.
+          </Alert>
+        )}
+
+        <section className="neg-card neg-detail-card">
+          <div className="neg-detail-card__header">
+            <div className="neg-detail-card__heading">
+              <h2 className="neg-card__title">
+                #{id} · {n.side === 'buyer' ? n.product.company_name : n.product.hospital_name}
+              </h2>
+              <p className="neg-detail-card__sub">
+                {n.quantity} × {n.product.name} ({inr(n.listed_price)} each)
+              </p>
+            </div>
+            <Link to={`${base}/negotiations`} className="neg-btn-outline">Back to negotiations</Link>
           </div>
-        ))}
-      </section>
 
-      {n.can_add_to_cart && <div><button className="btn" onClick={toCart} disabled={busy}>Add to cart at {inr(n.agreed_price)}</button></div>}
+          {latestOfferMsg && (
+            <div className="neg-summary-box">
+              <p className="neg-summary-box__title">
+                {latestOfferMsg.sender === n.side
+                  ? 'Your latest offer'
+                  : latestOfferMsg.sender === 'buyer'
+                    ? 'Hospital offer'
+                    : 'Supplier offer'}
+                : {inr(latestOfferMsg.offer_amount)}/unit
+                {Number.isFinite(latestOfferTotal) ? ` (${inr(latestOfferTotal)} total)` : ''}
+              </p>
+              {latestOfferMsg.note && <p className="neg-summary-box__note">{latestOfferMsg.note}</p>}
+              <p className="neg-summary-box__meta">{dateTimeText(latestOfferMsg.sent_at)}</p>
+            </div>
+          )}
 
-      {open && (
-        <section className="panel">
-          <h2 style={{ fontSize: '1.1rem' }}>Your reply</h2>
-          {n.can_accept && <div><button className="btn" onClick={() => post({ accept: true }, 'Offer accepted')} disabled={busy}>Accept the latest offer</button></div>}
-          <ValidatedForm className="stack" onSubmit={(e) => { e.preventDefault(); return post({ offer_amount: offer || undefined, note: note || undefined }, 'Sent'); }}>
-            <TextField rule="counter" field="offer_amount" data-listed={n.listed_price} label="Counter offer per unit" optional inputMode="decimal" value={offer} onChange={(e) => setOffer(e.target.value)} error={fieldErr} />
-          <AreaField rule="note" field="note" label="Message" optional hint="Please do not share phone numbers, emails or links. Contact details are shared after the order." value={note} onChange={(e) => setNote(e.target.value)} />
-            <div className="row"><button className="btn" disabled={busy || (!offer && !note)}>Send</button><button type="button" className="btn btn--quiet" onClick={close} disabled={busy}>Walk away</button></div>
-          </ValidatedForm>
+          <section className="panel chat neg-chat" aria-label="Conversation">
+            {data.messages.map((m) => (
+              <div
+                key={m.id}
+                className={`bubble neg-bubble${m.sender === n.side ? ' bubble--me neg-bubble--me' : ''}`}
+              >
+                {m.offer_amount !== null && (
+                  <span className="bubble__offer neg-bubble__offer">
+                    {inr(m.offer_amount)}{' '}
+                    <span className="muted small neg-bubble__unit">per unit</span>
+                  </span>
+                )}
+                {m.is_acceptance ? <span className="neg-bubble__accept">Accepted the offer</span> : null}
+                {m.note && <span className="neg-bubble__note">{m.note}</span>}
+                <span className="bubble__meta neg-bubble__meta">
+                  {m.sender === n.side ? 'You' : m.sender === 'buyer' ? 'Hospital' : 'Supplier'} · {dateTimeText(m.sent_at)}
+                </span>
+              </div>
+            ))}
+          </section>
+
+          {n.can_add_to_cart && (
+            <div className="neg-cart-bar">
+              <button type="button" className="btn neg-btn-primary" onClick={toCart} disabled={busy}>
+                Add to cart at {inr(n.agreed_price)}
+              </button>
+            </div>
+          )}
         </section>
-      )}
-    </>
+
+        {open && (
+          <section className="panel neg-card neg-reply-card">
+            <div className="neg-reply-card__header">
+              <h2 className="neg-card__title">Your reply</h2>
+              {n.can_accept && (
+                <button
+                  type="button"
+                  className="btn neg-btn-accept"
+                  onClick={() => post({ accept: true }, 'Offer accepted')}
+                  disabled={busy}
+                >
+                  Accept the latest offer
+                </button>
+              )}
+            </div>
+            <ValidatedForm
+              className="stack neg-form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                return post({ offer_amount: offer || undefined, note: note || undefined }, 'Sent');
+              }}
+            >
+              <TextField
+                rule="counter"
+                field="offer_amount"
+                data-listed={n.listed_price}
+                label="Counter offer per unit"
+                optional
+                inputMode="decimal"
+                value={offer}
+                onChange={(e) => setOffer(e.target.value)}
+                error={fieldErr}
+              />
+              <AreaField
+                rule="note"
+                field="note"
+                label="Message"
+                optional
+                hint="Please do not share phone numbers, emails or links. Contact details are shared after the order."
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+              />
+              <div className="row neg-form__footer">
+                <button type="button" className="btn btn--quiet neg-btn-quiet" onClick={close} disabled={busy}>
+                  Walk away
+                </button>
+                <button className="btn neg-btn-primary" disabled={busy || (!offer && !note)}>
+                  Send
+                </button>
+              </div>
+            </ValidatedForm>
+          </section>
+        )}
+      </div>
+    </div>
   );
 }
