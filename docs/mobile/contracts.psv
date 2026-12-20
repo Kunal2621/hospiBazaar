@@ -1,0 +1,60 @@
+# Group|Express router|Base|Method and relative route, with a dash for the root
+registerH|auth|/api/auth|POST/register/hospital
+registerS|auth|/api/auth|POST/register/supplier
+auth|auth|/api/auth|POST/login POST/forgot-password POST/reset-password POST/verify-email POST/resend-verification GET/me PATCH/profile POST/change-password
+terms|catalog|/api|GET/terms/:audience
+categories|catalog|/api|GET/categories
+brands|catalog|/api|GET/brands
+stream|events|/api/events|GET- GET/public
+hospital|hospitals|/api/hospitals|GET/me
+evidence|hospitals|/api/hospitals|PUT/me/verification-evidence POST/me/request-verification
+team|team|/api/team|GET- POST/invite POST/:userId/resend PATCH/:userId/role POST/:userId/deactivate POST/:userId/reactivate
+supplier|suppliers|/api/suppliers|GET/me
+checklist|suppliers|/api/suppliers|GET/me/checklist
+reapply|suppliers|/api/suppliers|POST/me/documents POST/me/reapply
+catalog|products.market|/api|GET/products
+detail|products.market|/api|GET/products/:slug
+products|products.supplier|/api/supplier/products|GET-
+productMeta|products.supplier|/api/supplier/products|GET/categories GET/:id
+productWrite|products.supplier|/api/supplier/products|POST- PUT/:id
+price|products.supplier|/api/supplier/products|PATCH/:id/price-stock
+moderation|products.supplier|/api/supplier/products|POST/:id/submit POST/:id/deactivate POST/:id/activate
+unusedDelete|products.supplier|/api/supplier/products|DELETE/:id
+favorites|favorites|/api/favorites|GET- GET/membership PUT/:id DELETE/:id
+cart|cart|/api/cart|GET- PATCH/items/:id DELETE/items/:id
+cartAdd|cart|/api/cart|POST/items
+checkout|cart|/api/cart|POST/checkout
+deal|cart|/api/cart|POST/items/negotiated
+rfqH|rfqs.hospital|/api/rfqs|GET- GET/:id
+rfqWrite|rfqs.hospital|/api/rfqs|POST- POST/:id/cancel
+award|rfqs.hospital|/api/rfqs|POST/:id/accept
+rfqS|rfqs.supplier|/api/supplier/rfqs|GET- GET/:id
+decline|rfqs.supplier|/api/supplier/rfqs|POST/:id/decline
+quote|rfqs.supplier|/api/supplier/rfqs|POST/:id/quote POST/:id/withdraw
+startOffer|negotiations|/api/negotiations|POST-
+negotiate|negotiations|/api/negotiations|GET- GET/:id POST/:id/messages POST/:id/close
+orders|orders|/api/orders|GET- GET/:id
+cancel|orders|/api/orders|POST/:id/cancel
+supplierDecision|orders|/api/orders|POST/:id/confirm POST/:id/reject
+dispatch|orders|/api/orders|POST/:id/dispatch
+deliver|orders|/api/orders|POST/:id/mark-delivered POST/:id/mark-installed
+confirmH|orders|/api/orders|POST/:id/confirm-delivery POST/:id/confirm-installation
+dispute|orders|/api/orders|POST/:id/dispute
+invoice|orders|/api/orders|GET/:id/invoice
+pay|orders|/api/orders|POST/:id/pay
+payStatus|orders|/api/orders|POST/:id/payment-status
+verify|payments|/api/payments|POST/verify
+mock|payments|/api/payments|POST/mock-capture
+webhook|payments|/api/payments|POST/webhook
+summary|postsale|/api|GET/summary
+notifications|postsale|/api|GET/notifications GET/notifications/unread-count POST/notifications/read-all POST/notifications/:id/read
+warranty|postsale|/api|GET/warranties
+warrantyEdit|postsale|/api|PATCH/warranties/:id
+service|postsale|/api|GET/service-requests GET/service-requests/:id POST/service-requests/:id/updates
+serviceNew|postsale|/api|POST/service-requests
+close|postsale|/api|POST/service-requests/:id/close
+reports|reports|/api/reports|GET/summary GET/orders.xlsx
+registration|uploads|/api/uploads|POST/registration
+upload|uploads|/api/uploads|POST-
+link|uploads|/api/uploads|GET/link/:name
+content|files||GET/uploads/:name GET/files/:name
