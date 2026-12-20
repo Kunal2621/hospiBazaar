@@ -61,6 +61,7 @@ export function ErrorState({
   };
   const Heading = compact ? 'h2' : 'h1';
   const Container = fullPage ? 'main' : 'section';
+  const accessCard = !compact && (statusCode === 403 || (fullPage && statusCode === 404));
 
   useLayoutEffect(() => {
     if (compact) return;
@@ -72,11 +73,11 @@ export function ErrorState({
 
   return (
     <Container className={`hb-error${compact ? ' hb-error--compact' : ''}${fullPage ? ' hb-error--page' : ''}`}
-      aria-labelledby={id} role={compact ? 'alert' : undefined}>
+      data-access-card={accessCard || undefined} aria-labelledby={id} role={compact ? 'alert' : undefined}>
       <div className="hb-error__body">
-        {fullPage && <img src="/hospi-logo.png" alt="Hospi Bazaar" width="136" />}
+        {fullPage && !accessCard && <img src="/hospi-logo.png" alt="Hospi Bazaar" width="136" />}
         <div className="hb-error__code">
-          <Icon size={22} aria-hidden="true" />
+          {!accessCard && <Icon size={22} aria-hidden="true" />}
           {statusCode && <strong>Error {statusCode}</strong>}
         </div>
         <Heading id={id} ref={target} tabIndex={compact ? undefined : -1} aria-describedby={id + '-detail'}>{name}</Heading>
