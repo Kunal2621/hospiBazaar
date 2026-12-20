@@ -55,12 +55,11 @@ export default function App() {
 function routeTree(pathname) {
   return (
     <Routes>
-      <Route path="/login" element={<Login destination={destination} />} />
-      <Route path="/forgot-password" element={<ForgotPassword />} />
-      <Route path="/verify-email" element={<VerifyEmail />} />
-      <Route path="/reset-password" element={<ResetPassword />} />
-
       <Route element={<PublicLayout />}>
+        <Route path="/login" element={<Login destination={destination} />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/verify-email" element={<VerifyEmail />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/register" element={<Registration />} />
         <Route path="/" element={<Landing />} />
         <Route path="/marketplace" element={<Marketplace />} />

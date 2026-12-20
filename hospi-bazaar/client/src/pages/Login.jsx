@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { api, ApiError } from '../api.js';
 import { useAuth } from '../auth.jsx';
-import { Brand, useRouteTitle } from '../components/layouts.jsx';
+import { useRouteTitle } from '../components/layouts.jsx';
 import { Alert, TextField, useFields } from '../components/ui.jsx';
 
 export default function Login({ destination }) {
@@ -32,32 +32,48 @@ export default function Login({ destination }) {
   }
 
   return (
-    <div className="auth">
-      <a className="skip-link" href="#main-content">Skip to main content</a>
-      <aside className="auth__aside">
-        <Brand />
-        <div className="auth__pitch">
-          <h2>Quotes, orders and service for hospital purchasing</h2>
-          <p>Sign in to see your requests, supplier responses and order progress.</p>
-        </div>
-        <p className="small" style={{ color: '#b9d3ca' }}>Hospital furniture and medical equipment.</p>
-      </aside>
-      <main id="main-content" tabIndex={-1} className="auth__main">
-        <ValidatedForm serverErrors={fieldErrors} className="auth__form" onSubmit={submit} noValidate>
-          <div style={{ display: 'grid', gap: '0.4rem' }}>
-            <h1 style={{ fontSize: '1.9rem' }}>Sign in</h1>
-            <p className="muted">Use the email you registered with.</p>
-          </div>
+    <div className="auth-card-page">
+      <section className="auth-card" aria-labelledby="login-heading">
+        <header>
+          <h1 id="login-heading">Sign in to HospiBazaar</h1>
+          <p className="muted small">Access your hospital, supplier, or admin workspace.</p>
+        </header>
+
+        <ValidatedForm
+          serverErrors={fieldErrors}
+          onSubmit={submit}
+          noValidate
+          className="stack"
+        >
           <Alert>{error}</Alert>
-          <TextField rule="email" field="email" label="Email" type="email" autoComplete="email" error={fieldErrors.email} {...bind('email')} />
-          <TextField rule="current_password" field="password" label="Password" type="password" autoComplete="current-password" error={fieldErrors.password} {...bind('password')} />
-          <p className="small" style={{ marginTop: '-0.5rem' }}><Link to="/forgot-password" className="text-link">Forgot your password?</Link></p>
-          <button className="btn btn--block" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
-          <p className="muted small">
-            New to Hospi Bazaar? <Link to="/register/hospital" className="text-link">Register your hospital</Link> or <Link to="/register/supplier" className="text-link">apply as a supplier</Link>.
-          </p>
+          <TextField
+            rule="email"
+            field="email"
+            label="Work Email"
+            type="email"
+            autoComplete="email"
+            error={fieldErrors.email}
+            {...bind('email')}
+          />
+          <TextField
+            rule="current_password"
+            field="password"
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            error={fieldErrors.password}
+            {...bind('password')}
+          />
+          <button type="submit" className="btn btn--block" disabled={busy} aria-busy={busy}>
+            {busy ? 'Signing in…' : 'Sign in'}
+          </button>
         </ValidatedForm>
-      </main>
+
+        <div className="auth-card__links small">
+          <Link to="/forgot-password" className="text-link">Forgot password?</Link>
+          <Link to="/register" className="text-link">Register organization →</Link>
+        </div>
+      </section>
     </div>
   );
 }

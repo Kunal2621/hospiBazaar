@@ -1,30 +1,20 @@
 import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api.js';
-import { Brand, useRouteTitle } from '../components/layouts.jsx';
+import '../styles/auth-card.css';
 import { Alert, TextField, useToast } from '../components/ui.jsx';
 
-export function Frame({ title, sub, pitchTitle = 'Get back into your account', pitchBody = 'We will email you a link that lets you choose a new password.', children }) {
-  const { pathname } = useLocation();
-  useRouteTitle(pathname);
+export function Frame({ title, sub, children }) {
   return (
-    <div className="auth">
-      <a className="skip-link" href="#main-content">Skip to main content</a>
-      <aside className="auth__aside">
-        <Brand />
-        <div className="auth__pitch">
-          <h2>{pitchTitle}</h2>
-          <p>{pitchBody}</p>
-        </div>
-        <p className="small" style={{ color: '#b9d3ca' }}>Hospital furniture and medical equipment.</p>
-      </aside>
-      <main id="main-content" tabIndex={-1} className="auth__main">
-        <div className="auth__form">
-          <div style={{ display: 'grid', gap: '0.4rem' }}><h1 style={{ fontSize: '1.9rem' }}>{title}</h1>{sub && <p className="muted">{sub}</p>}</div>
-          {children}
-        </div>
-      </main>
+    <div className="auth-card-page">
+      <section className="auth-card" aria-labelledby="auth-heading">
+        <header>
+          <h1 id="auth-heading">{title}</h1>
+          {sub && <p className="muted small">{sub}</p>}
+        </header>
+        {children}
+      </section>
     </div>
   );
 }

@@ -28,12 +28,7 @@ export default function VerifyEmail() {
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const wrap = (title, sub, body) => (
-    <Frame
-      title={title}
-      sub={sub}
-      pitchTitle="Confirm your email address"
-      pitchBody="Verifying your email lets our team activate and verify your organisation."
-    >
+    <Frame title={title} sub={sub}>
       {body}
     </Frame>
   );
