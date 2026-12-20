@@ -28,6 +28,7 @@ const ROUTE_TITLES = [
   ['/reset-password', 'Reset password — Hospi Bazaar'],
   ['/verify-email', 'Verify email — Hospi Bazaar'],
   ['/register/hospital', 'Register hospital — Hospi Bazaar'],
+  ['/register', 'Register — Hospi Bazaar'],
   ['/register/supplier', 'Apply as supplier — Hospi Bazaar'],
   ['/account', 'Account — Hospi Bazaar'],
   ['/hospital', 'Hospital overview — Hospi Bazaar'],
@@ -119,7 +120,7 @@ export function PublicLayout() {
                 <Link to="/marketplace" className="site-nav__link site-nav__link--hide-sm">Browse products</Link>
                 <Link to="/register/supplier" className="site-nav__link site-nav__link--hide-sm">Sell on Hospi Bazaar</Link>
                 <Link to="/login" className="site-nav__link">Sign in</Link>
-                <Link to="/register/hospital" className="btn btn--small"><span>Register<span className="site-nav__long"> hospital</span></span></Link>
+                <Link to="/register" className="btn btn--small">Register</Link>
               </>
             )}
             <button

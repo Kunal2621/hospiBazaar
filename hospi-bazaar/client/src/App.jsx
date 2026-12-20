@@ -9,6 +9,7 @@ import { ForgotPassword, ResetPassword } from './pages/PasswordReset.jsx';
 import VerifyEmail from './pages/VerifyEmail.jsx';
 import RegisterHospital from './pages/RegisterHospital.jsx';
 import RegisterSupplier from './pages/RegisterSupplier.jsx';
+import Registration from './pages/Registration.jsx';
 import Marketplace from './pages/Marketplace.jsx';
 import ProductPage from './pages/ProductPage.jsx';
 import HospitalDashboard from './pages/HospitalDashboard.jsx';
@@ -60,6 +61,7 @@ function routeTree(pathname) {
       <Route path="/reset-password" element={<ResetPassword />} />
 
       <Route element={<PublicLayout />}>
+        <Route path="/register" element={<Registration />} />
         <Route path="/" element={<Landing />} />
         <Route path="/marketplace" element={<Marketplace />} />
         <Route path="/products/:slug" element={<ProductPage key={pathname} />} />
