@@ -3,6 +3,21 @@
 :root {
   --brand-orange: #FF7A00;
   --brand-charcoal: #4A4A4A;
+  --primary: var(--brand-orange);
+  --primary-dark: #e06900;
+  --primary-tint: #fff3e6;
+  --on-primary: #111;
+  --accent-text: #b85000;
+  --surface-subtle: #f7f8fa;
+  --ink-strong: #1f1f1f;
+  --ink-muted: #6b6b6b;
+  --border: #e5e7eb;
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --status-green-fg: #166534;
+  --status-green-bg: #dcfce7;
+  --status-amber-fg: #92400e;
+  --status-amber-bg: #fef3c7;
 
   --paper: #f7f7f7;
   --surface: #ffffff;
