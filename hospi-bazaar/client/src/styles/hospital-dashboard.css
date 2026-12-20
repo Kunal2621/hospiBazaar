@@ -1,6 +1,6 @@
-.shell--hospital-overview { background: white; }
-.shell--hospital-overview .shell__content { padding: 1.25rem; }
-.shell--hospital-overview .shell__heading { display: none; }
+.shell--hospital-panel { background: white; }
+.shell--hospital-panel .shell__content { padding: 1.25rem; }
+.shell--hospital-panel:has(.hospital-overview) .shell__heading { display: none; }
 .overview-identity, .overview-panel, .overview-metrics > a {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -36,5 +36,5 @@
   .overview-mobile-title { font-size: 18px; }
   .overview-columns { grid-template-columns: 1fr; }
   .overview-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; }
-  .shell--hospital-overview .shell__content { padding: 1rem; }
+  .shell--hospital-panel .shell__content { padding: 1rem; }
 }
