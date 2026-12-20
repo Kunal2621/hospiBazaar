@@ -1,3 +1,4 @@
+import '../styles/public-home.css';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Handshake, PackageCheck, Scale, ShieldCheck, Wrench } from 'lucide-react';
 import { useAuth, homeFor } from '../auth.jsx';
@@ -40,140 +41,140 @@ const CATEGORY_GROUPS = [
 export default function Landing() {
   const { user } = useAuth();
   return (
-    <>
-      <section className="hero">
-        <div className="wrap hero__grid">
-          <div className="hero__copy">
-            <h1>Compare hospital equipment quotes side by side</h1>
-            <p className="hero__lede">
-              Describe what your hospital needs once. Verified suppliers reply with structured quotations, so price, installation, warranty and delivery line up in one table.
-            </p>
-            <div className="hero__actions">
-              {user ? (
-                <Link to={homeFor(user)} className="btn">Open your workspace</Link>
-              ) : (
-                <>
-                  <Link to="/register/hospital" className="btn">Register your hospital</Link>
-                  <Link to="/register/supplier" className="btn btn--quiet">Apply as a supplier</Link>
-                </>
-              )}
-            </div>
-            <p className="hero__fine">Phase 1 covers hospital furniture and medical equipment. Every supplier is checked against GST, PAN, business and bank records before they can quote.</p>
+    <div className="hb-landing">
+      <section className="hb-landing__hero">
+        <div className="hb-landing__hero-copy">
+          <span className="hb-landing__eyebrow">B2B Healthcare Procurement • India</span>
+          <h1 className="hb-landing__title">Structured hospital equipment procurement, from RFQ to warranty.</h1>
+          <p className="hb-landing__lede">
+            Describe what your hospital needs once. Verified suppliers reply with structured quotations, so price, installation, warranty and delivery line up in one table.
+          </p>
+          <div className="hb-landing__actions">
+            <Link to="/marketplace" className="btn">Browse marketplace</Link>
+            {user ? (
+              <Link to={homeFor(user)} className="btn">Open your workspace</Link>
+            ) : (
+              <>
+                <Link to="/register/hospital" className="btn">Register your hospital</Link>
+                <Link to="/register/supplier" className="btn btn--quiet">Apply as a supplier</Link>
+              </>
+            )}
           </div>
+          <p className="hb-landing__fine">
+            Phase 1 covers hospital furniture and medical equipment. Every supplier is checked against GST, PAN, business and bank records before they can quote.
+          </p>
+        </div>
 
-          <figure className="rfq" style={{ margin: 0 }} aria-label="Sample quotation comparison">
-            <div className="rfq__head">
-              <div className="rfq__top">
-                <span className="rfq__number">HB-RFQ-000128</span>
-                <span className="badge badge--wait">3 quotations received</span>
-              </div>
-              <div className="rfq__title">20 electric ICU beds</div>
-              <div className="rfq__needs">
-                <span>Deliver to Bhopal</span>
-                <span>Within 30 days</span>
-                <span>Installation needed</span>
-              </div>
+        <figure className="rfq hb-landing__rfq" aria-label="Sample quotation comparison">
+          <div className="rfq__head hb-landing__rfq-head">
+            <div className="rfq__top hb-landing__rfq-top">
+              <span className="rfq__number hb-landing__rfq-number">HB-RFQ-000128</span>
+              <span className="badge badge--wait">3 quotations received</span>
             </div>
-            <div className="table-wrap" style={{ border: 0, borderRadius: 0 }}>
-              <table className="rfq__table">
-                <thead>
-                  <tr>
-                    <th scope="col"><span className="sr-only">Term</span></th>
-                    {QUOTES.map((q) => (
-                      <th key={q.name} scope="col">{q.name}<span className="rfq__who">{q.kind}</span></th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {ROWS.map((r, i) => (
-                    <tr key={r.label} className="rfq__row" style={{ '--i': i }}>
-                      <th scope="row">{r.label}</th>
-                      {QUOTES.map((q) => <td key={q.name}>{r.get(q)}</td>)}
-                    </tr>
+            <div className="rfq__title hb-landing__rfq-title">20 electric ICU beds</div>
+            <div className="rfq__needs hb-landing__rfq-needs">
+              <span>Deliver to Bhopal</span>
+              <span>Within 30 days</span>
+              <span>Installation needed</span>
+            </div>
+          </div>
+          <div className="table-wrap hb-landing__table-wrap">
+            <table className="rfq__table hb-landing__table">
+              <thead>
+                <tr>
+                  <th scope="col"><span className="sr-only">Term</span></th>
+                  {QUOTES.map((q) => (
+                    <th key={q.name} scope="col">
+                      {q.name}
+                      <span className="rfq__who hb-landing__who">{q.kind}</span>
+                    </th>
                   ))}
-                  <tr className="rfq__row rfq__row--total" style={{ '--i': ROWS.length }}>
-                    <th scope="row">Total with 12% GST</th>
-                    {QUOTES.map((q) => <td key={q.name}>{inr(q.total)}</td>)}
+                </tr>
+              </thead>
+              <tbody>
+                {ROWS.map((r, i) => (
+                  <tr key={r.label} className="rfq__row hb-landing__row" style={{ '--i': i }}>
+                    <th scope="row">{r.label}</th>
+                    {QUOTES.map((q) => <td key={q.name}>{r.get(q)}</td>)}
                   </tr>
-                </tbody>
-              </table>
-            </div>
-            <figcaption className="small muted" style={{ padding: '0.75rem 1.25rem', borderTop: '1px solid var(--line)' }}>
-              Sample figures for illustration. Hospi Bazaar shows every quotation and never ranks one as best.
-            </figcaption>
-          </figure>
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="wrap">
-          <div className="section__head">
-            <h2>From first search to service call</h2>
-            <p>Everything that happens after you choose a supplier stays attached to the same record.</p>
+                ))}
+                <tr className="rfq__row rfq__row--total hb-landing__row hb-landing__row--total" style={{ '--i': ROWS.length }}>
+                  <th scope="row">Total with 12% GST</th>
+                  {QUOTES.map((q) => <td key={q.name}>{inr(q.total)}</td>)}
+                </tr>
+              </tbody>
+            </table>
           </div>
-          <ol className="lifecycle">
-            {STAGES.map((s) => (
-              <li key={s.name} className="lifecycle__item">
-                <span className="lifecycle__name">{s.name}</span>
-                <span className="lifecycle__text">{s.text}</span>
-              </li>
-            ))}
-          </ol>
+          <figcaption className="small muted hb-landing__rfq-caption">
+            Sample figures for illustration. Hospi Bazaar shows every quotation and never ranks one as best.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section className="hb-landing__section" aria-labelledby="hb-landing-lifecycle-heading">
+        <div className="hb-landing__section-head">
+          <h2 id="hb-landing-lifecycle-heading" className="hb-landing__h2">From first search to service call</h2>
+          <p className="hb-landing__section-sub">Everything that happens after you choose a supplier stays attached to the same record.</p>
+        </div>
+        <ol className="hb-landing__lifecycle">
+          {STAGES.map((s, idx) => (
+            <li key={s.name} className="hb-landing__card hb-landing__stage">
+              <span className="hb-landing__stage-index" aria-hidden="true">{String(idx + 1).padStart(2, '0')}</span>
+              <span className="hb-landing__stage-name">{s.name}</span>
+              <span className="hb-landing__stage-text">{s.text}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="hb-landing__section" aria-label="For hospitals and suppliers">
+        <div className="hb-landing__audience">
+          <div className="hb-landing__card hb-landing__audience-card hb-landing__audience-card--hospital">
+            <h2 className="hb-landing__h2">For hospitals</h2>
+            <ul className="hb-landing__audience-list">
+              <li className="hb-landing__audience-point"><Scale size={20} aria-hidden className="hb-landing__audience-icon" /><span>Compare price, installation, warranty and delivery without reading three different quotation formats.</span></li>
+              <li className="hb-landing__audience-point"><BadgeCheck size={20} aria-hidden className="hb-landing__audience-icon" /><span>Only suppliers whose documents have been checked can respond to your requests.</span></li>
+              <li className="hb-landing__audience-point"><Wrench size={20} aria-hidden className="hb-landing__audience-icon" /><span>Raise service requests against the order when something needs attention.</span></li>
+            </ul>
+            <Link to="/register/hospital" className="btn hb-landing__audience-cta">Register your hospital</Link>
+          </div>
+          <div className="hb-landing__card hb-landing__audience-card">
+            <h2 className="hb-landing__h2">For suppliers</h2>
+            <ul className="hb-landing__audience-list">
+              <li className="hb-landing__audience-point"><ShieldCheck size={20} aria-hidden className="hb-landing__audience-icon" /><span>Manufacturers, brand owners, authorised dealers and distributors each get a checklist that fits them.</span></li>
+              <li className="hb-landing__audience-point"><Handshake size={20} aria-hidden className="hb-landing__audience-icon" /><span>Receive requirements from verified hospitals and answer with one structured quotation.</span></li>
+              <li className="hb-landing__audience-point"><PackageCheck size={20} aria-hidden className="hb-landing__audience-icon" /><span>Orders and delivery confirmations are tracked in one place.</span></li>
+            </ul>
+            <Link to="/register/supplier" className="btn btn--quiet hb-landing__audience-cta">Apply as a supplier</Link>
+          </div>
         </div>
       </section>
 
-      <section className="section section--tight">
-        <div className="wrap">
-          <div className="audience">
-            <div className="audience__col audience__col--hospital">
-              <h2>For hospitals</h2>
-              <ul className="audience__list">
-                <li className="audience__point"><Scale size={20} aria-hidden /><span>Compare price, installation, warranty and delivery without reading three different quotation formats.</span></li>
-                <li className="audience__point"><BadgeCheck size={20} aria-hidden /><span>Only suppliers whose documents have been checked can respond to your requests.</span></li>
-                <li className="audience__point"><Wrench size={20} aria-hidden /><span>Raise service requests against the order when something needs attention.</span></li>
+      <section className="hb-landing__section" aria-labelledby="hb-landing-categories-heading">
+        <div className="hb-landing__section-head">
+          <h2 id="hb-landing-categories-heading" className="hb-landing__h2">What you can source</h2>
+        </div>
+        <div className="hb-landing__categories">
+          {CATEGORY_GROUPS.map((g) => (
+            <div key={g.name} className="hb-landing__card hb-landing__category-card">
+              <h3 className="hb-landing__h3">{g.name}</h3>
+              <ul className="hb-landing__category-list">
+                {g.items.map((i) => <li key={i} className="hb-landing__category-item">{i}</li>)}
               </ul>
-              <Link to="/register/hospital" className="btn" style={{ justifySelf: 'start' }}>Register your hospital</Link>
             </div>
-            <div className="audience__col">
-              <h2>For suppliers</h2>
-              <ul className="audience__list">
-                <li className="audience__point"><ShieldCheck size={20} aria-hidden /><span>Manufacturers, brand owners, authorised dealers and distributors each get a checklist that fits them.</span></li>
-                <li className="audience__point"><Handshake size={20} aria-hidden /><span>Receive requirements from verified hospitals and answer with one structured quotation.</span></li>
-                <li className="audience__point"><PackageCheck size={20} aria-hidden /><span>Orders and delivery confirmations are tracked in one place.</span></li>
-              </ul>
-              <Link to="/register/supplier" className="btn btn--quiet" style={{ justifySelf: 'start' }}>Apply as a supplier</Link>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="section">
-        <div className="wrap">
-          <div className="section__head">
-            <h2>What you can source</h2>
-          </div>
-          <div className="categories">
-            {CATEGORY_GROUPS.map((g) => (
-              <div key={g.name} className="categories__group">
-                <h3>{g.name}</h3>
-                <ul className="categories__list">{g.items.map((i) => <li key={i}>{i}</li>)}</ul>
-              </div>
-            ))}
-          </div>
+          ))}
         </div>
       </section>
 
       {!user && (
-        <section className="band">
-          <div className="wrap band__inner">
-            <div>
-              <p className="band__line">Have a requirement open right now?</p>
-              <p className="band__sub">Register your hospital, then browse and request quotes straight away. We verify your hospital before your first order.</p>
-            </div>
-            <Link to="/register/hospital" className="btn">Register your hospital</Link>
+        <section className="hb-landing__band">
+          <div className="hb-landing__band-copy">
+            <p className="hb-landing__band-line">Have a requirement open right now?</p>
+            <p className="hb-landing__band-sub">Register your hospital, then browse and request quotes straight away. We verify your hospital before your first order.</p>
           </div>
+          <Link to="/register/hospital" className="btn">Register your hospital</Link>
         </section>
       )}
-    </>
+    </div>
   );
 }
