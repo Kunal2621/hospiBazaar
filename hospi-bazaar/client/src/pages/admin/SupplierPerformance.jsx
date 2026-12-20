@@ -1,3 +1,4 @@
+import '../../styles/admin-supplier-performance.css';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Download, Search } from 'lucide-react';
@@ -62,7 +63,7 @@ export default function SupplierPerformance() {
   }
 
   return (
-    <>
+    <div className="sp-page">
       <PageHead
         title="Supplier performance"
         sub="Factual fulfilment, RFQ responsiveness, dispute and service metrics in the selected UTC period."
@@ -72,41 +73,49 @@ export default function SupplierPerformance() {
         </button>
       </PageHead>
 
-      <div className="toolbar" style={{ marginBottom: '1rem' }}>
-        <div className="segmented" role="group" aria-label="Period">
-          {list.map((p) => (
-            <button key={p.key} type="button" className="segmented__item" aria-pressed={preset === p.key} onClick={() => pick(p)}>{p.text}</button>
-          ))}
+      <section className="panel sp-filters" aria-label="Performance filters">
+        <div className="toolbar sp-toolbar">
+          <div className="segmented" role="group" aria-label="Period">
+            {list.map((p) => (
+              <button key={p.key} type="button" className="segmented__item" aria-pressed={preset === p.key} onClick={() => pick(p)}>{p.text}</button>
+            ))}
+          </div>
+          <TextField rule="from" field="from" error={!range.from ? invalid : undefined} label="From (UTC)" type="date" value={range.from} max={range.to} onChange={custom('from')} />
+          <TextField rule="to" field="to" error={range.from ? invalid : undefined} label="To (UTC)" type="date" value={range.to} min={range.from} onChange={custom('to')} />
         </div>
-        <TextField rule="from" field="from" error={!range.from ? invalid : undefined} label="From (UTC)" type="date" value={range.from} max={range.to} onChange={custom('from')} />
-        <TextField rule="to" field="to" error={range.from ? invalid : undefined} label="To (UTC)" type="date" value={range.to} min={range.from} onChange={custom('to')} />
-      </div>
 
-      <div className="toolbar" style={{ marginBottom: '1.25rem' }}>
-        <div className="usearch" style={{ margin: 0, flex: '1 1 16rem' }}>
-          <Search size={18} aria-hidden />
-          <input className="input" type="search" aria-label="Search suppliers" placeholder="Search supplier, city, state or GSTIN" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="toolbar sp-toolbar sp-toolbar--filters">
+          <div className="usearch sp-search">
+            <Search size={18} aria-hidden />
+            <input className="input" type="search" aria-label="Search suppliers" placeholder="Search supplier, city, state or GSTIN" value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <SelectField label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            <option value="">All statuses</option>
+            <option value="verified">Verified</option>
+            <option value="under_verification">Under verification</option>
+            <option value="pending">Pending</option>
+            <option value="rejected">Rejected</option>
+          </SelectField>
+          <SelectField label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
+            {SORTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+          </SelectField>
         </div>
-        <SelectField label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-          <option value="">All statuses</option>
-          <option value="verified">Verified</option>
-          <option value="under_verification">Under verification</option>
-          <option value="pending">Pending</option>
-          <option value="rejected">Rejected</option>
-        </SelectField>
-        <SelectField label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
-          {SORTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-        </SelectField>
-      </div>
+      </section>
 
       <ReadError compact failure={failure} reload={reload} />
       {!invalid && !data && !error && <Loading />}
       {data && data.suppliers.length === 0 && <Empty title="No matching suppliers">Try clearing your search or status filter.</Empty>}
       {data && data.suppliers.length > 0 && (
         <>
-          <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
-            <div className="table-wrap">
-              <table className="table">
+          <section className="panel sp-card" aria-labelledby="sp-table-heading">
+            <div className="sp-card__head">
+              <h2 id="sp-table-heading" className="sp-card__title">Supplier SLA &amp; Service Performance</h2>
+              <span className="muted small sp-card__meta">
+                {data.total} {data.total === 1 ? 'supplier' : 'suppliers'} · {range.from} to {range.to} UTC
+              </span>
+            </div>
+            <div className="table-wrap sp-table-wrap">
+              <table className="table sp-table">
                 <thead>
                   <tr>
                     <th>Supplier</th>
@@ -124,9 +133,9 @@ export default function SupplierPerformance() {
                   {data.suppliers.map((s) => (
                     <tr key={s.supplier_id}>
                       <td>
-                        <strong>{s.company_name}</strong>
+                        <strong className="sp-supplier-name">{s.company_name}</strong>
                         <div className="muted small">{label(s.supplier_type)} · {s.city}, {s.state}</div>
-                        <div className="small" style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.2rem' }}>
+                        <div className="small sp-supplier-links">
                           <Link to={`/admin/orders?supplier_id=${s.supplier_id}`}>Orders</Link>
                           <Link to="/admin/suppliers">Verification</Link>
                         </div>
@@ -165,13 +174,15 @@ export default function SupplierPerformance() {
                 </tbody>
               </table>
             </div>
-          </div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-          <p className="muted small" style={{ marginTop: '0.75rem' }}>
+            <div className="sp-card__footer">
+              <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
+            </div>
+          </section>
+          <p className="muted small sp-note">
             {data.definitions?.neutrality_note} Dates use inclusive UTC calendar days ({range.from} to {range.to}).
           </p>
         </>
       )}
-    </>
+    </div>
   );
 }
