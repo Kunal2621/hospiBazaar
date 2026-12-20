@@ -54,14 +54,21 @@ export function OrdersList({ base, party }) {
       <ReadError compact failure={failure} reload={reload} />
       <div className="ol-card">
         <div className="toolbar ol-toolbar">
-          {party === 'hospital' && <Link className="btn btn--quiet btn--small" to={base}>Back</Link>}
-          <div className="segmented ol-segmented" role="group" aria-label="Filter by status">
-            {FILTERS.map(([v, t]) => <button key={v} className="segmented__item" aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{t}</button>)}
-          </div>
+          {party === 'hospital' ? (
+            <select className="input hospital-order-status" aria-label="Filter by order status" value={status}
+              onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+              {FILTERS.map(([value, caption]) => <option key={value} value={value}>{value ? caption : 'All Orders'}</option>)}
+            </select>
+          ) : (
+            <div className="segmented ol-segmented" role="group" aria-label="Filter by status">
+              {FILTERS.map(([v, t]) => <button key={v} className="segmented__item" aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{t}</button>)}
+            </div>
+          )}
           <div className="usearch ol-search">
             <Search size={18} aria-hidden />
             <input className="input" type="search" aria-label="Search orders" placeholder="Search order no., hospital or supplier" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
+          {party === 'hospital' && <Link className="btn btn--quiet btn--small hospital-order-back" to={base}>Back</Link>}
         </div>
         {!data && !error && <div className="ol-state"><Loading /></div>}
         {data && data.orders.length === 0 && (
