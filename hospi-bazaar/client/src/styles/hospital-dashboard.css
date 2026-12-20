@@ -1,6 +1,7 @@
 .shell--hospital-panel { background: white; }
 .shell--hospital-panel .shell__content { padding: 1.25rem; }
-.shell--hospital-panel:has(.hospital-overview) .shell__heading { display: none; }
+.hospital-brand { display: inline-flex; align-items: center; align-self: flex-start; gap: .55rem; color: var(--ink-strong); font-weight: 650; text-decoration: none; }
+.hospital-brand svg { box-sizing: border-box; padding: 6px; border-radius: 8px; background: var(--primary); }
 .overview-identity, .overview-panel, .overview-metrics > a {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -52,6 +53,13 @@
   border-radius: var(--radius-card);
 }
 .hospital-list-toolbar h1 { margin-right: auto; font-size: 18px; }
+.hospital-page-filters { display: flex; flex: 1; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.hospital-page-filters label { display: grid; gap: .2rem; color: var(--ink-muted); font-size: .75rem; }
+.hospital-page-filters input { min-width: 0; }
+.shell--hospital-panel .hb-rpt-filter-card { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+@media (min-width: 1024px) {
+  .hrfq-item-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(4rem, .5fr); }
+}
 .hospital-cart-layout, .hospital-service-layout { display: grid; gap: 1rem; min-width: 0; }
 .hospital-service-layout > .hb-ws-card { width: 100%; max-width: none; }
 .hospital-quotation-table th, .hospital-quotation-table td {

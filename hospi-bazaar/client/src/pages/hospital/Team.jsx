@@ -7,7 +7,6 @@ import { Ban, Clock, KeyRound, Mail, Phone, RotateCcw } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { dateTimeText, label, useLoad } from '../../lib.js';
 import { Alert, Dialog, Loading, SelectField, TextField, useFields, useToast } from '../../components/ui.jsx';
-import { PageHead } from '../../components/common.jsx';
 
 const ROLES = [
   ['hospital_admin', 'Hospital admin', 'Everything, including managing the team'],
@@ -62,9 +61,7 @@ export default function Team() {
 
   return (
     <div className="hospital-team">
-      <PageHead title="Team">
-        <Link to="/hospital" className="btn btn--quiet btn--small">Back to Overview</Link>
-      </PageHead>
+      <h1 className="sr-only">Hospital Team</h1>
 
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -80,6 +77,7 @@ export default function Team() {
                 <span className="hospital-team__count-pill">
                   {members.length} {members.length === 1 ? 'member' : 'members'}
                 </span>
+                <Link to="/hospital" className="btn btn--quiet btn--small">Back</Link>
               </div>
 
               {members.length === 0 ? (

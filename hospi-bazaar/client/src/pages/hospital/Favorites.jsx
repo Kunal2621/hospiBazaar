@@ -1,23 +1,45 @@
 import '../../styles/hospital-favorites.css';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { api } from '../../api.js';
 import FavoriteButton from '../../components/FavoriteButton.jsx';
 import { useAuth } from '../../auth.jsx';
 import { Empty, PageHead, Pagination } from '../../components/common.jsx';
 import { HOSPITAL_BUYERS } from '../../components/layouts.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
-import { Loading } from '../../components/ui.jsx';
+import { Alert, Dialog, Loading } from '../../components/ui.jsx';
 import { useLoad, usePageClamp } from '../../lib.js';
 
 export default function Favorites() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const canViewCart = HOSPITAL_BUYERS.includes(user?.hospitalRole);
   const [page, setPage] = useState(1);
   const [removing, setRemoving] = useState({});
   const [feedback, setFeedback] = useState('');
+  const [product, setProduct] = useState(null);
+  const [quantity, setQuantity] = useState('1');
+  const [cartError, setCartError] = useState('');
+  const [adding, setAdding] = useState(false);
   const query = useLoad('/favorites?page=' + page);
   const { data, failure, isFetching, isPlaceholderData } = query;
   usePageClamp(data, page, setPage, isPlaceholderData);
+  async function addToCart(event) {
+    event.preventDefault();
+    if (adding || !product) return;
+    setAdding(true);
+    setCartError('');
+    try {
+      await api('/cart/items', { method: 'POST', body: { product_id: product.id, quantity: Number(quantity) } });
+      setFeedback(`Added ${product.name} to your cart.`);
+      setProduct(null);
+    } catch (error) {
+      if (error.uncertain) navigate('/hospital/cart');
+      else setCartError(error.message);
+    } finally {
+      setAdding(false);
+    }
+  }
   return (
     <div className="hf-page">
       {!data?.favorites?.length && <PageHead title="Favorites" />}
@@ -89,11 +111,16 @@ export default function Favorites() {
                     </td>
                     <td className="hf-td hf-td--actions">
                       <div className="hf-actions">
-                        {p.slug && (
-                          <Link className="hf-action-link" to={'/products/' + p.slug}>
-                            View product
+                        {canViewCart && p.slug && <>
+                          <button type="button" className="hf-add" onClick={() => {
+                            setCartError('');
+                            setQuantity('1');
+                            setProduct(p);
+                          }}>Add to Cart</button>
+                          <Link className="hf-action-link" to={'/hospital/rfqs/new?' + new URLSearchParams({ product: p.id, name: p.name })}>
+                            Request RFQ
                           </Link>
-                        )}
+                        </>}
                         <FavoriteButton
                           id={p.id}
                           name={p.name || 'unavailable product'}
@@ -122,6 +149,20 @@ export default function Favorites() {
           <Pagination {...data} busy={isFetching} onPage={setPage} />
         </div>
       )}
+      <Dialog open={Boolean(product)} onClose={() => { if (!adding) setProduct(null); }} title="Add to Cart">
+        <form className="stack" onSubmit={addToCart}>
+          <strong>{product?.name}</strong>
+          <label>Quantity
+            <input type="number" className="input" min="1" max="100000" step="1" required
+              value={quantity} onChange={event => setQuantity(event.target.value)} />
+          </label>
+          {cartError && <Alert>{cartError}</Alert>}
+          <div className="row">
+            <button type="button" className="btn btn--quiet" disabled={adding} onClick={() => setProduct(null)}>Cancel</button>
+            <button className="btn" disabled={adding}>{adding ? 'Adding…' : 'Add to Cart'}</button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

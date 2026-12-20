@@ -290,6 +290,13 @@
   justify-content: flex-end;
 }
 
+.hf-page .hf-actions { flex-wrap: wrap; }
+.hf-page .hf-actions .hf-add {
+  color: var(--marigold-ink);
+  border-color: var(--border);
+  background: var(--surface);
+}
+
 @media (max-width: 640px) {
   .hf-page .hf-card-header {
     flex-direction: column;

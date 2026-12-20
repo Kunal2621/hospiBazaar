@@ -17,7 +17,8 @@ const STATUS_COPY = {
 export default function HospitalDashboard() {
   const profile = useLoad('/hospitals/me');
   const data = profile.data;
-  const { data: summary } = useLoad('/summary');
+  const summaryQuery = useLoad('/summary');
+  const summary = summaryQuery.data;
 
   const load = profile.reload;
 
@@ -26,7 +27,9 @@ export default function HospitalDashboard() {
   const isBuyer = ['hospital_admin', 'purchase_manager', 'purchase_executive'].includes(data.role);
   const canAsk = ['unverified', 'rejected'].includes(h.verification_status) && ['hospital_admin', 'purchase_manager'].includes(data.role);
 
-  const identitySlot = document.getElementById('overview-hospital-identity');
+  const cartSlot = document.getElementById('hospital-cart-action');
+  const cartCount = summaryQuery.failure ? null : summary?.cart_items;
+  const hasCartItems = cartCount != null && Number(cartCount) > 0;
   const metrics = [
     ['Open RFQs', summary?.open_rfqs, 'View RFQs', '/hospital/rfqs'],
     ['Active Orders', summary?.orders_in_progress, 'View orders', '/hospital/orders'],
@@ -37,8 +40,10 @@ export default function HospitalDashboard() {
   return (
     <div className="hospital-overview">
       <h1 className="overview-mobile-title">Hospital Overview</h1>
-      {identitySlot && createPortal(<div className="overview-identity"><strong>{h.hospital_name}</strong><small>{h.city} · Hospital Portal</small></div>, identitySlot)}
       <ReadError compact {...profile} />
+      <ReadError compact {...summaryQuery} />
+      {cartSlot && isBuyer && hasCartItems && createPortal(
+        <Link className="btn btn--small" to="/hospital/cart">Checkout</Link>, cartSlot)}
       <section className="overview-metrics" aria-label="Hospital activity summary">
         {metrics.map(([title, value, caption, to]) => (
           <Link key={to} to={to}><span>{title}</span><strong>{value ?? '—'}</strong><small>{caption}</small></Link>
@@ -61,10 +66,10 @@ export default function HospitalDashboard() {
         </section>
         <aside className="overview-side">
           {isBuyer && <section className="overview-panel overview-box">
-            <header><h2>Ready in Cart</h2><span className="overview-chip">{summary?.cart_items ?? '—'} items</span></header>
-            <div className="overview-cart"><strong>{summary?.cart_items === 0 ? 'Your cart is empty' : 'Hospital purchasing cart'}</strong>
-              <Link to="/marketplace">Browse marketplace</Link></div>
-            <Link className="btn btn--block" to="/hospital/cart">Proceed to Checkout</Link>
+            <header><h2>Ready in Cart</h2>{cartCount != null && <span className="overview-chip">{cartCount} {Number(cartCount) === 1 ? 'item' : 'items'}</span>}</header>
+            {cartCount == null ? <p role="status">{summaryQuery.isFetching ? 'Loading cart summary…' : 'Cart summary unavailable.'}</p> :
+              hasCartItems ? <Link className="btn btn--block" to="/hospital/cart">Proceed to Checkout</Link> :
+                <div className="overview-cart"><strong>Your cart is empty</strong><Link to="/marketplace">Browse marketplace</Link></div>}
           </section>}
           <section className="overview-panel overview-box"><h2>Quick Links</h2>
             <nav className="overview-links" aria-label="Hospital shortcuts">
