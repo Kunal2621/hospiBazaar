@@ -2,12 +2,16 @@ import '../../styles/hospital-favorites.css';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import FavoriteButton from '../../components/FavoriteButton.jsx';
+import { useAuth } from '../../auth.jsx';
 import { Empty, PageHead, Pagination } from '../../components/common.jsx';
+import { HOSPITAL_BUYERS } from '../../components/layouts.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { Loading } from '../../components/ui.jsx';
 import { useLoad, usePageClamp } from '../../lib.js';
 
 export default function Favorites() {
+  const { user } = useAuth();
+  const canViewCart = HOSPITAL_BUYERS.includes(user?.hospitalRole);
   const [page, setPage] = useState(1);
   const [removing, setRemoving] = useState({});
   const [feedback, setFeedback] = useState('');
@@ -16,7 +20,7 @@ export default function Favorites() {
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
     <div className="hf-page">
-      <PageHead title="Favorites" sub="Products saved to your account" />
+      {!data?.favorites?.length && <PageHead title="Favorites" />}
       <ReadError compact {...query} />
       {feedback && (
         <div className="hf-feedback" role="status" aria-live="polite">
@@ -41,12 +45,12 @@ export default function Favorites() {
         <section className="hf-card" aria-labelledby="hf-card-heading">
           <div className="hf-card-header">
             <div className="hf-card-heading-group">
-              <h2 id="hf-card-heading" className="hf-card-title">Saved Equipment Favorites</h2>
+              <h1 id="hf-card-heading" className="hf-card-title">Saved Equipment Favorites</h1>
               <p className="hf-card-sub">Your personal shortlist</p>
             </div>
             <div className="hf-header-actions">
               <Link className="hf-btn-secondary" to="/hospital">Back to Overview</Link>
-              <Link className="hf-btn-secondary" to="/marketplace">Browse marketplace</Link>
+              {canViewCart && <Link className="btn btn--small" to="/hospital/cart">View Cart</Link>}
             </div>
           </div>
           <div className="hf-table-wrap">
