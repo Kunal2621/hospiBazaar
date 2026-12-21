@@ -66,6 +66,8 @@ export default function ProductPage() {
         {user?.type === 'hospital_user' && (
           <div className="pdp-stitch__fav">
             {Boolean(p.comparable) && <Link className="btn btn--outline" to={`/hospital/compare?ids=${p.id}`}>Compare</Link>}
+            {isBuyer && !qtyInvalid && <Link className="btn btn--outline" to="/hospital/transport/new"
+              state={{ items: [{ product_id: p.id, quantity: q, name: p.name }] }}>Discuss transport</Link>}
             <FavoriteButton key={p.id} id={p.id} name={p.name} saved={favorite.data?.ids.includes(p.id)} />
           </div>
         )}

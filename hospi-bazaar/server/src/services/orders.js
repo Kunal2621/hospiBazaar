@@ -50,7 +50,8 @@ async function createOrder(conn, p) {
       p.paymentTerms || null]
   );
   const orderId = r.insertId;
-  await conn.query('UPDATE orders SET order_number = ?, po_number = ? WHERE id = ?', [`HB-ORD-${pad(orderId)}`, `HB-PO-${pad(orderId)}`, orderId]);
+  await conn.query('UPDATE orders SET order_number = ?, po_number = ?, transport_quote_id = ? WHERE id = ?',
+    [`HB-ORD-${pad(orderId)}`, `HB-PO-${pad(orderId)}`, p.transportQuoteId || null, orderId]);
 
   for (const l of lines) {
     await conn.query(

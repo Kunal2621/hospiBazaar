@@ -247,11 +247,15 @@ router.post('/orders', ops, asyncHandler(async (req, res) => {
           if (!bySupplier.has(it.supplier_id)) bySupplier.set(it.supplier_id, []);
           bySupplier.get(it.supplier_id).push(it);
         }
+        if (snap.supplier_id && (bySupplier.size !== 1 || String(bySupplier.keys().next().value) !== String(snap.supplier_id))) {
+          throw new ApiError(409, 'The request does not match its selected supplier');
+        }
         for (const [supplierId, items] of bySupplier) {
           list.push(await orders.createOrder(conn, {
             ...base, hospitalId: request.hospital_id, supplierId, source: 'cart', manualRequestId: request.id,
             installationRequired: snap.installation_required, delivery: snap.delivery, paymentTerms: d.payment_terms,
-            freight: d.freight, installation: d.installation, service: d.service,
+            freight: snap.supplier_id ? snap.freight : d.freight, transportQuoteId: snap.transport_quote_id,
+            installation: d.installation, service: d.service,
             items: items.map((i) => ({ product_id: i.product_id, negotiation_id: i.negotiation_id, item_name: i.name, model_number: i.model_number,
               quantity: i.quantity, unit_price: i.unit_price, gst_rate: i.gst_rate, warranty_months: i.warranty_months })),
           }));

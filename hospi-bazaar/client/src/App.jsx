@@ -12,6 +12,7 @@ import RegisterSupplier from './pages/RegisterSupplier.jsx';
 import Registration from './pages/Registration.jsx';
 import Marketplace from './pages/Marketplace.jsx';
 import ProductPage from './pages/ProductPage.jsx';
+import { TransportDetail, TransportInbox, TransportNew } from './pages/shared/Transport.jsx';
 import CompareProducts from './pages/hospital/CompareProducts.jsx';
 import HospitalDashboard from './pages/HospitalDashboard.jsx';
 import SupplierDashboard, { SupplierVerification } from './pages/SupplierDashboard.jsx';
@@ -77,6 +78,9 @@ function routeTree(pathname) {
         <Route path="/hospital" element={<HospitalDashboard />} />
         <Route path="/hospital/favorites" element={<Favorites />} />
         <Route path="/hospital/compare" element={<CompareProducts />} />
+        <Route path="/hospital/transport" element={<TransportInbox base="/hospital" />} />
+        <Route path="/hospital/transport/new" element={<TransportNew />} />
+        <Route path="/hospital/transport/:id" element={<TransportDetail key={pathname} base="/hospital" />} />
         <Route path="/hospital/cart" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><Cart /></RequireRole>} />
         <Route path="/hospital/rfqs" element={<RfqList />} />
         <Route path="/hospital/rfqs/new" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><RfqNew /></RequireRole>} />
@@ -102,6 +106,8 @@ function routeTree(pathname) {
         <Route path="/supplier/rfqs" element={<SupplierRfqList />} />
         <Route path="/supplier/rfqs/:id" element={<SupplierRfqDetail key={pathname} />} />
         <Route path="/supplier/negotiations" element={<NegotiationsList base="/supplier" party="supplier" />} />
+        <Route path="/supplier/transport" element={<TransportInbox base="/supplier" />} />
+        <Route path="/supplier/transport/:id" element={<TransportDetail key={pathname} base="/supplier" />} />
         <Route path="/supplier/negotiations/:id" element={<NegotiationDetail key={pathname} base="/supplier" />} />
         <Route path="/supplier/reports" element={<RequireRole supplierRoles={['owner', 'operations']}><Reports /></RequireRole>} />
         <Route path="/supplier/orders" element={<OrdersList base="/supplier" party="supplier" />} />

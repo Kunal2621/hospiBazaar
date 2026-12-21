@@ -169,6 +169,59 @@ test('External equipment reaches admin, with private evidence and no duplicate t
   assert.equal((await api('get', path, h1.token)).body.request.status, 'acknowledged');
 });
 
+test('Transport quotes persist, enforce party access, and charge only the selected supplier cart', async () => {
+  const created = [];
+  for (const supplier of [s1, s2]) {
+    const product = await api('post', '/api/supplier/products', supplier.token).send({
+      category_id: catId, brand: 'PanelMed', name: `Transport Table ${supplier.supplierId} ${run}`,
+      unit_price: 1000, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1,
+    });
+    assert.equal(product.status, 201, JSON.stringify(product.body));
+    const id = product.body.id;
+    assert.equal((await api('post', `/api/supplier/products/${id}/submit`, supplier.token)).status, 200);
+    assert.equal((await api('post', `/api/admin/products/${id}/approve`, adminToken)).status, 200);
+    assert.equal((await api('post', '/api/cart/items', h1.token).send({ product_id: id, quantity: 2 })).status, 201);
+    created.push(id);
+  }
+  await pool.query("UPDATE hospitals SET verification_status = 'verified' WHERE id = ?", [h1.hospitalId]);
+  try {
+    const destination = { address: '20 Test Road', city: 'Bhopal', state: 'Madhya Pradesh', pincode: '462001' };
+    const thread = await api('post', '/api/transport', h1.token).send({ destination, items: [{ product_id: created[0], quantity: 2 }] });
+    assert.equal(thread.status, 201, JSON.stringify(thread.body));
+    const path = `/api/transport/${thread.body.id}`;
+    assert.equal((await api('get', path, s2.token)).status, 404);
+    const message = { message: 'Can you deliver two tables?', client_id: 'test-message' };
+    const first = await api('post', `${path}/messages`, h1.token).send(message);
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    assert.equal((await api('post', `${path}/messages`, h1.token).send(message)).body.id, first.body.id);
+    assert.equal((await api('get', path, s1.token)).body.messages.length, 1);
+    const offer = async (amount) => {
+      const quote = await api('post', `${path}/quotes`, s1.token).send({ amount });
+      assert.equal(quote.status, 201, JSON.stringify(quote.body));
+      return quote.body.id;
+    };
+    const accept = (id) => api('post', `${path}/quotes/${id}/accept`, h1.token);
+    const firstQuote = await offer('0');
+    assert.equal((await accept(firstQuote)).status, 200);
+    const latest = await offer('175.50');
+    assert.equal((await accept(firstQuote)).status, 409);
+    assert.equal((await accept(latest)).status, 200);
+    const delivery = Object.fromEntries(Object.entries(destination).map(([key, value]) => [`delivery_${key}`, value]));
+    assert.equal((await api('post', '/api/cart/checkout', h1.token).send(delivery)).status, 409);
+    const order = await api('post', '/api/cart/checkout', h1.token).send({
+      ...delivery, supplier_id: s1.supplierId, transport_quote_id: latest, expected_total: 2415.50,
+    });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.orders.length, 1);
+    assert.equal(order.body.orders[0].total_amount, 2415.5);
+    const cart = await api('get', '/api/cart', h1.token);
+    assert.deepEqual(cart.body.items.map((item) => Number(item.product_id)), [Number(created[1])]);
+    await api('delete', `/api/cart/items/${cart.body.items[0].id}`, h1.token);
+  } finally {
+    await pool.query("UPDATE hospitals SET verification_status = 'unverified' WHERE id = ?", [h1.hospitalId]);
+  }
+});
+
 test('HB-08: admin stats hospitals_pending matches under_review queue before and after verify/reject', async () => {
   const { review, uploadEvidence, submitEvidence } = require('./fixtures/hospitalReview');
   assert.equal((await submitEvidence(app, h1.token, await uploadEvidence(app, h1.token))).status, 200);
