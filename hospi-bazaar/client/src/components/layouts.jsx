@@ -48,6 +48,7 @@ const ROUTE_TITLES = [
   ['/account', 'Account — Hospi Bazaar'],
   ['/hospital', 'Hospital overview — Hospi Bazaar'],
   ['/hospital/cart', 'Cart — Hospi Bazaar'],
+  ['/hospital/compare', 'Compare products — Hospi Bazaar'],
   ['/hospital/rfqs/new', 'New RFQ — Hospi Bazaar'],
   ['/hospital/rfqs', 'RFQs and quotations — Hospi Bazaar'],
   ['/hospital/negotiations', 'Negotiations — Hospi Bazaar'],
@@ -217,6 +218,7 @@ function hospitalPageTitle(pathname) {
 function hospitalHeaderAction(pathname, role) {
   const [, , section, record] = pathname.split('/');
   const buyer = HOSPITAL_BUYERS.includes(role);
+  if (section === 'compare') return ['/marketplace', 'Back to Marketplace'];
   if (section === 'cart' || section === 'team') return ['/hospital', 'Back to Overview'];
   if (section === 'rfqs' && record) return ['/hospital/rfqs', 'Back to RFQs'];
   if (section === 'negotiations' && !record) return ['/hospital/rfqs', 'View RFQs'];
