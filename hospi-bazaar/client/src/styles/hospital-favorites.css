@@ -285,11 +285,6 @@
   outline-offset: 2px;
 }
 
-.hf-page .hf-pagination {
-  display: flex;
-  justify-content: flex-end;
-}
-
 .hf-page .hf-actions { flex-wrap: wrap; }
 .hf-page .hf-actions .hf-add {
   color: var(--marigold-ink);
@@ -315,7 +310,4 @@
     flex-wrap: wrap;
   }
 
-  .hf-page .hf-pagination {
-    justify-content: center;
-  }
 }

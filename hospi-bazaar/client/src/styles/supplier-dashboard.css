@@ -635,7 +635,6 @@
 .shell--supplier-panel .shell__user > :is(a, button) svg { display: none; }
 .supplier-activity-search { padding: .75rem 1rem; }
 .supplier-activity-search label { display: grid; gap: .25rem; max-width: 20rem; font-size: .8rem; color: var(--ink-muted); }
-.supplier-overview .overview-panel > nav { padding: .6rem 1rem; }
 @media (max-width: 900px) {
   .shell--supplier-panel .shell__content { padding: 1rem; }
 }

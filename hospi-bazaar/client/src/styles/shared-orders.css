@@ -150,12 +150,6 @@
   text-decoration: underline;
 }
 
-.ol-footer {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #e2e8f0);
-  background: color-mix(in srgb, var(--surface-subtle, #f8fafc) 40%, transparent);
-}
-
 @media (max-width: 720px) {
   .ol-search {
     max-width: none;

@@ -212,16 +212,14 @@ export default function Users() {
           )}
 
           {data && data.users.length > 0 && (
-            <div className="au-card__foot">
-              <Pagination
-                page={data.page}
-                pages={data.pages}
-                total={data.total}
-                limit={data.limit}
-                busy={isPlaceholderData || isFetching}
-                onPage={setPage}
-              />
-            </div>
+            <Pagination
+              page={data.page}
+              pages={data.pages}
+              total={data.total}
+              limit={data.limit}
+              busy={isPlaceholderData || isFetching}
+              onPage={setPage}
+            />
           )}
         </section>
       )}

@@ -199,14 +199,6 @@
   text-decoration: underline;
 }
 
-.neg-pagination-bar {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #e2e8f0);
-  background: color-mix(in srgb, var(--surface-subtle, #f8fafc) 60%, var(--surface, #ffffff));
-  font-size: 0.75rem;
-  color: var(--ink-muted, #64748b);
-}
-
 .neg-detail-stack {
   display: flex;
   flex-direction: column;

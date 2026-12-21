@@ -284,12 +284,6 @@
   font-size: 0.8rem;
 }
 
-.hb-ws-pagination {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #e2e8f0);
-  background: var(--surface-subtle, #f8fafc);
-}
-
 .hb-ws-form-stack {
   display: flex;
   flex-direction: column;

@@ -225,7 +225,6 @@
 .pa-action-btn { border: 0; background: transparent; padding: 0.25rem 0.5rem; font-size: 0.875rem; font-weight: 600; color: var(--accent-text, #1d4ed8); cursor: pointer; border-radius: 6px; }
 .pa-action-btn:hover { text-decoration: underline; }
 .pa-action-btn[aria-current="true"] { color: var(--ink-strong, #0f172a); background: var(--border, #e2e8f0); }
-.pa-card__footer { padding: 0.625rem 1rem; border-top: 1px solid var(--border, #e2e8f0); background: var(--surface-subtle, rgba(248, 250, 252, 0.6)); }
 .pa-review__title { margin: 0; font-size: 1.15rem; font-weight: 600; color: var(--ink-strong, #0f172a); }
 .pa-review__body { display: flex; flex-direction: column; gap: 1rem; padding: 1rem; }
 .pa-review__thumb { display: block; width: 96px; height: 72px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border, #e2e8f0); }
@@ -445,16 +444,6 @@
   color: var(--status-red-fg, #b91c1c);
 }
 
-.payouts-page .payouts-queue__pagination {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #e5e7eb);
-  background: var(--surface-subtle, #f8fafc);
-}
-
-.payouts-page .payouts-queue__pagination:empty {
-  display: none;
-}
-
 @media (max-width: 640px) {
   .payouts-page .payouts-queue__head {
     align-items: flex-start;
@@ -636,12 +625,6 @@
   justify-content: flex-end;
   align-items: center;
   gap: 0.5rem;
-}
-
-.disputes-card__foot {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #e2e8f0);
-  background: var(--surface-subtle, #f8fafc);
 }
 
 .ps-page {

@@ -1,6 +1,6 @@
 import { ValidatedForm } from './ValidatedForm.jsx';
 import { uploadProblem } from '../validation.js';
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, Paperclip, Upload } from 'lucide-react';
@@ -33,19 +33,39 @@ export function Empty({ title, children, action }) {
   );
 }
 
-/** Shared accessible pagination control for bounded server lists. */
-export function Pagination({ page, pages, total, limit, onPage, label: ariaLabel = 'Pages', busy = false }) {
-  if (typeof pages !== 'number' || pages <= 1 || !total) return null;
+/** Shared pagination for server-backed and local lists. */
+export function Pagination({ page, pages, total, limit, onPage, label: ariaLabel = 'Pages', busy = false, itemLabel }) {
+  if (!Number.isInteger(pages) || pages < 1 || !total) return null;
   const current = Math.min(Math.max(1, Number(page) || 1), pages);
   const start = limit ? (current - 1) * limit + 1 : null;
   const end = limit ? Math.min(total, current * limit) : null;
+  const first = Math.max(2, Math.min(current - 1, pages - 4));
+  const last = Math.min(pages - 1, Math.max(current + 1, 5));
+  const numbers = pages <= 7
+    ? Array.from({ length: pages }, (_, index) => index + 1)
+    : [1, ...Array.from({ length: last - first + 1 }, (_, index) => first + index), pages];
+  const noun = itemLabel?.[total === 1 ? 0 : 1] ?? (total === 1 ? 'item' : 'items');
   return (
-    <nav className="pager" aria-label={ariaLabel} style={{ flexWrap: 'wrap' }}>
-      <button type="button" className="btn btn--quiet btn--small" disabled={busy || current <= 1} onClick={() => onPage(current - 1)}>Previous</button>
-      <span className="muted small" role="status" aria-live="polite">
-        Page {current} of {pages}{start && end ? ` · ${start}–${end} of ${total}` : ''}
+    <nav className="pager" aria-label={ariaLabel} aria-busy={busy || undefined}>
+      <span role="status">
+        <span className="sr-only">Page {current} of {pages}</span>
+        <span>{start && end ? `Showing ${start}–${end} of ${total} ${noun}` : `${total} ${noun}`}</span>
       </span>
-      <button type="button" className="btn btn--quiet btn--small" disabled={busy || current >= pages} onClick={() => onPage(current + 1)}>Next</button>
+      {pages > 1 && <div className="pager__controls">
+        <button type="button" aria-label="Previous" disabled={busy || current === 1} onClick={() => onPage(current - 1)}>Prev</button>
+        {numbers.map((number, index) => (
+          <Fragment key={number}>
+            {index > 0 && number - numbers[index - 1] > 1 && <span aria-hidden="true">…</span>}
+            <button type="button" aria-label={`Page ${number}`} aria-current={number === current ? 'page' : undefined}
+              aria-disabled={busy || undefined} onClick={() => {
+                if (!busy && number !== current) onPage(number);
+              }}>
+              {number}
+            </button>
+          </Fragment>
+        ))}
+        <button type="button" disabled={busy || current === pages} onClick={() => onPage(current + 1)}>Next</button>
+      </div>}
     </nav>
   );
 }

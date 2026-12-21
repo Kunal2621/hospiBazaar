@@ -105,9 +105,7 @@ export function ProductList() {
               </tbody>
             </table>
           </div>
-          <div className="sup-prod-pagination">
-            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-          </div>
+          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
         </div>
       )}
     </div>

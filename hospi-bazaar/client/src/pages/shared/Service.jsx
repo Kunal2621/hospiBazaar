@@ -53,9 +53,7 @@ export function WarrantyList({ base, party }) {
               </tbody>
             </table>
           </div>
-          <div className="hb-ws-pagination">
-            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-          </div>
+          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
         </section>
       )}
     </div>
@@ -234,9 +232,7 @@ export function ServiceList({ base, party }) {
               </tbody>
             </table>
           </div>
-          <div className="hb-ws-pagination">
-            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-          </div>
+          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
         </section>
       )}
     </div>

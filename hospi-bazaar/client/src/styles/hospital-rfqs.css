@@ -133,12 +133,6 @@
   white-space: nowrap;
 }
 
-.hrfq-card__foot {
-  padding: 0.75rem 1rem;
-  border-top: 1px solid var(--hrfq-border);
-  background: var(--hrfq-surface-subtle);
-}
-
 .hrfq-table-wrap {
   width: 100%;
   overflow-x: auto;
