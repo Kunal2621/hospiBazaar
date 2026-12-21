@@ -17,6 +17,7 @@ const settings = require('../services/settings');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const orders = require('../services/orders');
+const { acceptedFreight } = require('../services/transport');
 const { authenticate } = require('../middleware/auth');
 const { hospitalMember, hospitalBuyer, verifiedHospital, idParam } = require('../middleware/guards');
 
@@ -35,7 +36,7 @@ async function cartId(conn, req, { create = true } = {}) {
 }
 
 /** Lines in the cart, with expired price locks and changed listed prices synchronized. */
-async function loadLines(conn, cid, { lock = false } = {}) {
+async function loadLines(conn, cid, { lock = false, supplierId = null } = {}) {
   const [rows] = await conn.query(
     `SELECT ci.id, ci.product_id, ci.quantity, ci.unit_price, ci.negotiation_id, ci.price_locked_until,
             p.name, p.slug, p.model_number, p.unit_price AS listed_price, p.gst_rate, p.min_order_qty, p.warranty_months,
@@ -43,8 +44,8 @@ async function loadLines(conn, cid, { lock = false } = {}) {
             (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
        FROM cart_items ci JOIN products p ON p.id = ci.product_id JOIN suppliers s ON s.id = p.supplier_id
        JOIN supplier_verification sv ON sv.supplier_id = s.id
-      WHERE ci.cart_id = ? ORDER BY ci.id ${lock ? 'FOR UPDATE' : ''}`,
-    [cid]
+      WHERE ci.cart_id = ? ${supplierId ? 'AND p.supplier_id = ?' : ''} ORDER BY ci.id ${lock ? 'FOR UPDATE' : ''}`,
+    supplierId ? [cid, supplierId] : [cid]
   );
   const reverted = [];
   const priceChanged = [];
@@ -167,6 +168,8 @@ const checkoutSchema = z.object({
   delivery_address: str(500), delivery_city: str(100), delivery_state: str(100), delivery_pincode: pincode,
   installation_required: z.boolean().default(false),
   expected_total: z.coerce.number().min(0).optional(),
+  supplier_id: z.coerce.number().int().positive().optional(),
+  transport_quote_id: z.coerce.number().int().positive().optional(),
 });
 
 const checkoutUserLimit = rateLimit({
@@ -182,14 +185,18 @@ const checkoutUserLimit = rateLimit({
 router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asyncHandler(async (req, res) => {
   const d = checkoutSchema.parse(req.body);
   const cap = await settings.num('online_order_cap', 500000);
+  const requireFreight = await settings.get('checkout_freight_required') === 'true';
   const delivery = { address: d.delivery_address, city: d.delivery_city, state: d.delivery_state, pincode: d.delivery_pincode };
 
   const out = await withTransaction(async (conn) => {
     const cid = await cartId(conn, req);
     await conn.query('SELECT id FROM carts WHERE id = ? FOR UPDATE', [cid]);
     // Parent cart row lock serializes this user's cart without X-locking shared supplier/product rows.
-    const { rows, reverted, priceChanged } = await loadLines(conn, cid, { lock: false });
-    if (!rows.length) throw new ApiError(400, 'Your cart is empty');
+    const { rows, reverted, priceChanged } = await loadLines(conn, cid, { supplierId: d.supplier_id });
+    if (!rows.length) throw new ApiError(400, 'There are no items for this checkout');
+    const supplierId = rows[0].supplier_id;
+    if (rows.some((row) => row.supplier_id !== supplierId)) throw new ApiError(409, 'Choose one supplier to check out');
+    if (requireFreight && !d.transport_quote_id) throw new ApiError(409, 'Accept a transport quote before checkout');
     for (const r of rows) {
       if (!r.available) throw new ApiError(409, `${r.name} is no longer available. Remove it to continue.`);
       if (r.stock_status === 'out_of_stock') throw new ApiError(409, `${r.name} is out of stock. Remove it to continue.`);
@@ -199,7 +206,11 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
         if (used.n > 0) throw new ApiError(409, `The agreed price for ${r.name} was already used. Remove it to continue.`);
       }
     }
+    const freight = d.transport_quote_id ? await acceptedFreight(conn, {
+      quoteId: d.transport_quote_id, hospitalId: req.user.hospitalId, supplierId, items: rows, destination: delivery,
+    }) : 0;
     const t = totals(rows);
+    t.total = round2(t.total + freight);
     const increased = reverted.some((x) => x.newPrice > x.oldPrice) || priceChanged.some((x) => x.newPrice > x.oldPrice);
     const lockExpired = reverted.length > 0;
     const totalMismatch = d.expected_total !== undefined && Math.abs(t.total - d.expected_total) > 0.01;
@@ -209,7 +220,8 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
 
     if (t.total > cap) {
       const snapshot = {
-        delivery, installation_required: d.installation_required,
+        delivery, installation_required: d.installation_required, supplier_id: supplierId,
+        transport_quote_id: d.transport_quote_id || null, freight,
         items: rows.map((r) => ({ product_id: r.product_id, name: r.name, model_number: r.model_number, supplier_id: r.supplier_id, supplier_name: r.supplier_name,
           quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months, negotiation_id: r.negotiation_id })),
       };
@@ -217,27 +229,20 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
         `INSERT INTO manual_order_requests (hospital_id, requested_by, source, cart_snapshot, total_amount) VALUES (?, ?, 'cart', ?, ?)`,
         [req.user.hospitalId, req.user.id, JSON.stringify(snapshot), t.total]
       );
-      await conn.query('DELETE FROM cart_items WHERE cart_id = ?', [cid]);
+      await conn.query('DELETE FROM cart_items WHERE cart_id = ? AND id IN (?)', [cid, rows.map((row) => row.id)]);
       await notify.toAdmins(conn, { event: 'manual_order_request', title: 'Manual order request from a cart', body: `Total ₹${t.total.toLocaleString('en-IN')} is above the online limit.`, entityType: 'manual_order_request', entityId: r.insertId }, ['super_admin', 'support']);
       await audit(conn, { actorId: req.user.id, action: 'manual_order.requested', entityType: 'manual_order_request', entityId: r.insertId, ip: req.ip });
       return { manual: true, manual_request_id: r.insertId, message: await settings.get('online_cap_message') };
     }
 
-    const bySupplier = new Map();
-    for (const r of rows) {
-      if (!bySupplier.has(r.supplier_id)) bySupplier.set(r.supplier_id, []);
-      bySupplier.get(r.supplier_id).push(r);
-    }
-    const created = [];
-    for (const [supplierId, items] of bySupplier) {
-      created.push(await orders.createOrder(conn, {
-        hospitalId: req.user.hospitalId, supplierId, placedBy: req.user.id, source: 'cart', delivery, installationRequired: d.installation_required,
-        items: items.map((r) => ({ product_id: r.product_id, negotiation_id: r.negotiation_id, item_name: r.name, model_number: r.model_number,
-          quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months })),
-      }));
-    }
-    await conn.query('DELETE FROM cart_items WHERE cart_id = ?', [cid]);
-    return { manual: false, orders: created, supplierIds: [...bySupplier.keys()] };
+    const created = await orders.createOrder(conn, {
+      hospitalId: req.user.hospitalId, supplierId, placedBy: req.user.id, source: 'cart', delivery,
+      installationRequired: d.installation_required, freight, transportQuoteId: d.transport_quote_id,
+      items: rows.map((r) => ({ product_id: r.product_id, negotiation_id: r.negotiation_id, item_name: r.name, model_number: r.model_number,
+        quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months })),
+    });
+    await conn.query('DELETE FROM cart_items WHERE cart_id = ? AND id IN (?)', [cid, rows.map((row) => row.id)]);
+    return { manual: false, orders: [created], supplierIds: [supplierId] };
   });
   if (out.stale) {
     throw new ApiError(

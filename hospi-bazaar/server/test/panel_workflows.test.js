@@ -118,6 +118,14 @@ test('HB-05: normalizeSpecs handles objects, JSON strings, empty, and malformed 
   assert.equal(pubGet.status, 200);
   assert.deepEqual(pubGet.body.product.specifications, { Motors: '5', Capacity: '250 kg' });
 
+  const compare = await api('get', `/api/products/compare?ids=${pid}`, h1.token);
+  assert.equal(compare.status, 200);
+  assert.deepEqual(compare.body.products.map((product) => Number(product.id)), [Number(pid)]);
+  assert.deepEqual(compare.body.products[0].specifications, { Motors: '5', Capacity: '250 kg' });
+  assert.equal((await api('get', `/api/products/compare?ids=${pid},${pid}`, h1.token)).status, 400);
+  assert.equal((await api('get', `/api/products/compare?ids=${pid},2,3,4`, h1.token)).status, 400);
+  assert.equal((await api('get', `/api/products/compare?ids=${pid}`, s1.token)).status, 403);
+
   // Simulate non-object valid JSON (array) and NULL in DB
   await pool.query(`UPDATE products SET specifications = '["bad","array"]' WHERE id = ?`, [pid]);
   const arrPub = await api('get', `/api/products/${supGet.body.product.slug}`);
@@ -128,6 +136,188 @@ test('HB-05: normalizeSpecs handles objects, JSON strings, empty, and malformed 
   const nullPub = await api('get', `/api/products/${supGet.body.product.slug}`);
   assert.equal(nullPub.status, 200);
   assert.deepEqual(nullPub.body.product.specifications, {});
+});
+
+test('External equipment reaches admin, with private evidence and no duplicate ticket on replay', async () => {
+  const hash = await bcrypt.hash('Pass1234', 4);
+  const email = `pw.engineer.${run}@hb.test`;
+  const [engineer] = await pool.query(
+    `INSERT INTO users (full_name, email, mobile, password_hash, user_type, email_verified_at)
+     VALUES ('Test engineer', ?, '9000000012', ?, 'hospital_user', NOW())`, [email, hash]);
+  await pool.query(
+    `INSERT INTO hospital_users (hospital_id, user_id, full_name, mobile, email, role, status)
+     VALUES (?, ?, 'Test engineer', '9000000012', ?, 'biomedical_engineer', 'active')`,
+    [h1.hospitalId, engineer.insertId, email]);
+  const login = await api('post', '/api/auth/login').send({ email, password: 'Pass1234' });
+  assert.equal(login.status, 200);
+  const name = `${require('node:crypto').randomBytes(16).toString('hex')}.jpg`;
+  await pool.query(
+    `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility)
+     VALUES (?, 'test.jpg', ?, 'image/jpeg', 100, 'private')`, [engineer.insertId, name]);
+  const body = { external_equipment_name: 'External monitor', description: 'Screen does not turn on', issue_summary: 'Display fault', equipment_photo_url: `/files/${name}` };
+  assert.equal((await api('post', '/api/service-requests', h1.token).send(body)).status, 403);
+  const created = await api('post', '/api/service-requests', login.body.token).send(body);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.routed_to, 'admin');
+  const replay = await api('post', '/api/service-requests', login.body.token).send(body);
+  assert.equal(replay.body.id, created.body.id);
+  const path = `/api/service-requests/${created.body.id}`;
+  assert.equal((await api('get', path, s1.token)).status, 404);
+  assert.equal((await api('get', path, adminToken)).body.request.item_name, 'External monitor');
+  assert.equal((await api('get', `/api/uploads/link/${name}`, s1.token)).status, 403);
+  assert.equal((await api('post', `${path}/updates`, adminToken).send({ message: 'Assigned to support', status: 'acknowledged' })).status, 201);
+  assert.equal((await api('get', path, h1.token)).body.request.status, 'acknowledged');
+});
+
+test('Transport quotes persist, enforce party access, and charge only the selected supplier cart', async () => {
+  const created = [];
+  for (const supplier of [s1, s2]) {
+    const product = await api('post', '/api/supplier/products', supplier.token).send({
+      category_id: catId, brand: 'PanelMed', name: `Transport Table ${supplier.supplierId} ${run}`,
+      unit_price: 1000, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1,
+    });
+    assert.equal(product.status, 201, JSON.stringify(product.body));
+    const id = product.body.id;
+    assert.equal((await api('post', `/api/supplier/products/${id}/submit`, supplier.token)).status, 200);
+    assert.equal((await api('post', `/api/admin/products/${id}/approve`, adminToken)).status, 200);
+    assert.equal((await api('post', '/api/cart/items', h1.token).send({ product_id: id, quantity: 2 })).status, 201);
+    created.push(id);
+  }
+  await pool.query("UPDATE hospitals SET verification_status = 'verified' WHERE id = ?", [h1.hospitalId]);
+  try {
+    const destination = { address: '20 Test Road', city: 'Bhopal', state: 'Madhya Pradesh', pincode: '462001' };
+    const thread = await api('post', '/api/transport', h1.token).send({ destination, items: [{ product_id: created[0], quantity: 2 }] });
+    assert.equal(thread.status, 201, JSON.stringify(thread.body));
+    const path = `/api/transport/${thread.body.id}`;
+    assert.equal((await api('get', path, s2.token)).status, 404);
+    const message = { message: 'Can you deliver two tables?', client_id: 'test-message' };
+    const first = await api('post', `${path}/messages`, h1.token).send(message);
+    assert.equal(first.status, 201, JSON.stringify(first.body));
+    assert.equal((await api('post', `${path}/messages`, h1.token).send(message)).body.id, first.body.id);
+    assert.equal((await api('get', path, s1.token)).body.messages.length, 1);
+    const offer = async (amount) => {
+      const quote = await api('post', `${path}/quotes`, s1.token).send({ amount });
+      assert.equal(quote.status, 201, JSON.stringify(quote.body));
+      return quote.body.id;
+    };
+    const accept = (id) => api('post', `${path}/quotes/${id}/accept`, h1.token);
+    const firstQuote = await offer('0');
+    assert.equal((await accept(firstQuote)).status, 200);
+    const latest = await offer('175.50');
+    assert.equal((await accept(firstQuote)).status, 409);
+    assert.equal((await accept(latest)).status, 200);
+    const comparison = new URLSearchParams({ ids: String(created[0]), quantity: '2', ...destination });
+    const comparable = await api('get', `/api/products/compare?${comparison}`, h1.token);
+    assert.equal(comparable.status, 200, JSON.stringify(comparable.body));
+    assert.equal(comparable.body.products[0].delivered_total, 2415.5);
+    comparison.set('address', 'Different address');
+    const unmatched = await api('get', `/api/products/compare?${comparison}`, h1.token);
+    assert.equal(unmatched.body.products[0].delivered_total, null);
+    const delivery = Object.fromEntries(Object.entries(destination).map(([key, value]) => [`delivery_${key}`, value]));
+    assert.equal((await api('post', '/api/cart/checkout', h1.token).send(delivery)).status, 409);
+    const order = await api('post', '/api/cart/checkout', h1.token).send({
+      ...delivery, supplier_id: s1.supplierId, transport_quote_id: latest, expected_total: 2415.50,
+    });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    assert.equal(order.body.orders.length, 1);
+    assert.equal(order.body.orders[0].total_amount, 2415.5);
+    const cart = await api('get', '/api/cart', h1.token);
+    assert.deepEqual(cart.body.items.map((item) => Number(item.product_id)), [Number(created[1])]);
+    await api('delete', `/api/cart/items/${cart.body.items[0].id}`, h1.token);
+
+    assert.equal((await api('post', '/api/cart/items', h1.token).send({ product_id: created[0], quantity: 500 })).status, 201);
+    const largeThread = await api('post', '/api/transport', h1.token).send({ destination, items: [{ product_id: created[0], quantity: 500 }] });
+    const largeQuote = await api('post', `/api/transport/${largeThread.body.id}/quotes`, s1.token).send({ amount: '0' });
+    assert.equal((await api('post', `/api/transport/${largeThread.body.id}/quotes/${largeQuote.body.id}/accept`, h1.token)).status, 200);
+    const manual = await api('post', '/api/cart/checkout', h1.token).send({
+      ...delivery, supplier_id: s1.supplierId, transport_quote_id: largeQuote.body.id, expected_total: 560000,
+    });
+    assert.equal(manual.status, 202, JSON.stringify(manual.body));
+    const converted = await api('post', '/api/admin/orders', adminToken).send({ manual_request_id: manual.body.manual_request_id, freight: 999 });
+    assert.equal(converted.status, 201, JSON.stringify(converted.body));
+    assert.equal(converted.body.orders[0].total_amount, 560000);
+  } finally {
+    await pool.query("UPDATE hospitals SET verification_status = 'unverified' WHERE id = ?", [h1.hospitalId]);
+  }
+});
+
+test('Dispatch settlement freezes bank credit on an India working-day calendar and holds the unpaid instalment for a quality claim', async () => {
+  const { fiveWorkingDaysAfter } = require('../src/services/payouts');
+  const settings = require('../src/services/settings');
+  assert.equal(fiveWorkingDaysAfter(new Date('2026-12-18T10:00:00Z')), '2026-12-25');
+  assert.equal(fiveWorkingDaysAfter(new Date('2026-12-18T10:00:00Z'), ['2026-12-25']), '2026-12-28');
+  assert.equal(fiveWorkingDaysAfter(new Date('2026-12-18T20:00:00Z')), '2026-12-25');
+  await pool.query("UPDATE platform_settings SET setting_value = 'true' WHERE setting_key = 'dispatch_payout_policy'");
+  await pool.query("UPDATE hospitals SET verification_status = 'verified' WHERE id = ?", [h1.hospitalId]);
+  settings.clear();
+  async function proof(token, filename) {
+    const upload = await api('post', '/api/uploads', token)
+      .attach('file', Buffer.from('%PDF-1.4\nTest evidence'), { filename, contentType: 'application/pdf' });
+    assert.equal(upload.status, 201, JSON.stringify(upload.body));
+    return upload.body.url;
+  }
+  try {
+    const product = await api('post', '/api/supplier/products', s1.token).send({
+      category_id: catId, brand: 'PanelMed', name: `Dispatch Table ${run}`, specifications: { Capacity: '250 kg' },
+      unit_price: 1001, gst_rate: 0, stock_status: 'in_stock', min_order_qty: 1,
+    });
+    assert.equal(product.status, 201);
+    const pid = product.body.id;
+    await api('post', `/api/supplier/products/${pid}/submit`, s1.token);
+    await api('post', `/api/admin/products/${pid}/approve`, adminToken);
+    assert.equal((await api('post', '/api/cart/items', h1.token).send({ product_id: pid, quantity: 1 })).status, 201);
+    const order = await api('post', '/api/cart/checkout', h1.token).send({
+      delivery_address: '10 Road', delivery_city: 'Bhopal', delivery_state: 'Madhya Pradesh', delivery_pincode: '462001',
+    });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const path = `/api/orders/${order.body.orders[0].id}`;
+    assert.equal((await api('post', `${path}/confirm`, s1.token).send({})).status, 200);
+    const pay = await api('post', `${path}/pay`, h1.token);
+    assert.equal(pay.status, 200, JSON.stringify(pay.body));
+    const capture = await api('post', '/api/payments/mock-capture', h1.token).send({ razorpay_order_id: pay.body.razorpay_order_id });
+    assert.equal(capture.status, 200, JSON.stringify(capture.body));
+    const paid = (await api('get', path, s1.token)).body;
+    assert.equal(Number(paid.payout.platform_fee_rate), 5);
+    assert.deepEqual(paid.payout.instalments.map((line) => Number(line.amount_paise)), [47547, 47548]);
+    const payout = `/api/admin/payouts/${paid.payout.id}`;
+    const dispatch = { carrier_name: 'Test carrier', tracking_reference: 'ABC-001', supplier_invoice_number: 'T-001' };
+    assert.equal((await api('post', `${path}/dispatch`, s1.token).send(dispatch)).status, 400);
+    dispatch.dispatch_evidence_url = await proof(s1.token, 'dispatch.pdf');
+    assert.equal((await api('post', `${path}/dispatch`, s1.token).send(dispatch)).status, 200);
+    assert.equal((await api('post', `${path}/dispatch`, s1.token).send(dispatch)).status, 409);
+    const record = (number, reference, credited = false) => api('post', `${payout}/instalments/${number}/record`, adminToken)
+      .send({ bank_reference: reference, credited });
+    assert.equal((await record(2, `bank-b-${run}`)).status, 409);
+    assert.equal((await record(1, `bank-a-${run}`)).status, 200);
+    const orderView = (await api('get', path, h1.token)).body;
+    const evidence = await proof(h1.token, 'quality.pdf');
+    const dispute = await api('post', `${path}/dispute`, h1.token).send({
+      order_item_id: orderView.items[0].id, specification: 'Capacity of 250 kg', evidence_url: evidence,
+      reason: 'The load label states a capacity of only 100 kg.',
+    });
+    assert.equal(dispute.status, 201, JSON.stringify(dispute.body));
+    assert.equal((await api('post', `${payout}/verify-dispatch`, adminToken).send({ note: 'Matched the consignment evidence' })).status, 200);
+    assert.equal((await record(2, `bank-b-${run}`)).status, 409);
+    const casePath = `/api/admin/disputes/${dispute.body.id}`;
+    const caseData = await api('get', `${casePath}/evidence`, adminToken);
+    assert.equal(caseData.status, 200, JSON.stringify(caseData.body));
+    assert.deepEqual(normalizeSpecs(caseData.body.dispute.purchased_specifications), { Capacity: '250 kg' });
+    assert.equal((await api('post', `${casePath}/resolve`, adminToken).send({
+      resolution: 'refund', note: 'Mismatch reviewed', quality_reviewed: true,
+    })).status, 409);
+    assert.equal((await api('post', `${casePath}/resolve`, adminToken).send({
+      resolution: 'close', note: 'The capacity shown was for a different model',
+    })).status, 200);
+    assert.equal((await record(1, `bank-a-${run}`, true)).status, 200);
+    assert.equal((await record(2, `bank-a-${run}`)).status, 409);
+    assert.equal((await record(2, `bank-b-${run}`)).status, 200);
+    assert.equal((await record(2, `bank-b-${run}`, true)).status, 200);
+    assert.equal((await api('get', path, s1.token)).body.payout.status, 'released');
+  } finally {
+    await pool.query("UPDATE platform_settings SET setting_value = 'false' WHERE setting_key = 'dispatch_payout_policy'");
+    await pool.query("UPDATE hospitals SET verification_status = 'unverified' WHERE id = ?", [h1.hospitalId]);
+    settings.clear();
+  }
 });
 
 test('HB-08: admin stats hospitals_pending matches under_review queue before and after verify/reject', async () => {

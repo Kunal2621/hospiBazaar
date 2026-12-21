@@ -16,6 +16,8 @@ const realtime = require('../services/realtime');
 const orders = require('../services/orders');
 const payments = require('../services/payments');
 const { round2, toPaise } = require('../services/money');
+const { assertNoRefundHold, getInstalments } = require('../services/payouts');
+const { CREDITED_INSTALMENTS } = require('../services/reporting');
 const { awardQuotation } = require('./rfqs');
 const { authenticate, requireType, requireAdminRole } = require('../middleware/auth');
 const { idParam } = require('../middleware/guards');
@@ -218,6 +220,7 @@ const manualOrderSchema = z.object({
   items: z.array(manualItem).min(1).optional(),
   delivery_address: optionalStr(500), delivery_city: optionalStr(100), delivery_state: optionalStr(100), delivery_pincode: z.preprocess((v) => (v === '' ? undefined : v), pincode.optional()),
   freight: z.coerce.number().min(0).default(0), installation: z.coerce.number().min(0).default(0), service: z.coerce.number().min(0).default(0),
+  supplier_freight: z.record(z.string().regex(/^\d+$/), z.number().min(0).max(1e9)).optional(),
   installation_required: z.boolean().optional(),
   payment_terms: optionalStr(500),
 });
@@ -247,11 +250,19 @@ router.post('/orders', ops, asyncHandler(async (req, res) => {
           if (!bySupplier.has(it.supplier_id)) bySupplier.set(it.supplier_id, []);
           bySupplier.get(it.supplier_id).push(it);
         }
+        if (snap.supplier_id && (bySupplier.size !== 1 || String(bySupplier.keys().next().value) !== String(snap.supplier_id))) {
+          throw new ApiError(409, 'The request does not match its selected supplier');
+        }
+        if (bySupplier.size > 1 && [...bySupplier.keys()].some((id) => d.supplier_freight?.[id] === undefined)) {
+          throw new ApiError(400, 'Enter a freight amount for every supplier in this saved request');
+        }
         for (const [supplierId, items] of bySupplier) {
           list.push(await orders.createOrder(conn, {
             ...base, hospitalId: request.hospital_id, supplierId, source: 'cart', manualRequestId: request.id,
             installationRequired: snap.installation_required, delivery: snap.delivery, paymentTerms: d.payment_terms,
-            freight: d.freight, installation: d.installation, service: d.service,
+            freight: snap.transport_quote_id ? snap.freight : d.supplier_freight?.[supplierId] ?? d.freight,
+            transportQuoteId: snap.transport_quote_id,
+            installation: d.installation, service: d.service,
             items: items.map((i) => ({ product_id: i.product_id, negotiation_id: i.negotiation_id, item_name: i.name, model_number: i.model_number,
               quantity: i.quantity, unit_price: i.unit_price, gst_rate: i.gst_rate, warranty_months: i.warranty_months })),
           }));
@@ -326,11 +337,18 @@ router.get('/payouts', ops, asyncHandler(async (req, res) => {
     params
   );
   const [rows] = await pool.query(
-    `SELECT sp.*, o.order_number, s.company_name, ba.account_holder_name, ba.account_number, ba.ifsc
+    `SELECT sp.*, o.order_number, o.dispatch_payout_policy, s.company_name, ba.account_holder_name, ba.account_number, ba.ifsc,
+            d.dispatched_at, d.dispatch_verified_at, d.dispatch_evidence_url, DATE_FORMAT(d.bank_credit_target_on, '%Y-%m-%d') AS bank_credit_target_on,
+            EXISTS(SELECT 1 FROM order_disputes od WHERE od.order_id = o.id AND od.status = 'open') AS claim_open
        FROM supplier_payouts sp JOIN orders o ON o.id = sp.order_id JOIN suppliers s ON s.id = sp.supplier_id
+       LEFT JOIN deliveries d ON d.order_id = o.id
        LEFT JOIN supplier_bank_accounts ba ON ba.supplier_id = s.id AND ba.is_primary = 1
       ${where} ORDER BY sp.id DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
-  res.json({ payouts: rows, ...pageMeta(total, page, limit) });
+  const instalments = await getInstalments(pool, rows.filter((row) => row.dispatch_payout_policy).map((row) => row.id));
+  res.json({
+    payouts: rows.map((row) => ({ ...row, instalments: instalments.filter((line) => line.payout_id === row.id) })),
+    ...pageMeta(total, page, limit),
+  });
 }));
 
 router.post('/payouts/:id/release', ops, asyncHandler(async (req, res) => {
@@ -339,7 +357,8 @@ router.post('/payouts/:id/release', ops, asyncHandler(async (req, res) => {
     const [[p]] = await conn.query('SELECT * FROM supplier_payouts WHERE id = ? FOR UPDATE', [idParam(req)]);
     if (!p) throw new ApiError(404, 'Payout not found');
     if (p.status !== 'eligible') throw new ApiError(409, p.status === 'released' ? 'Already released' : 'This payout is not ready to release');
-    const [[ord]] = await conn.query('SELECT status FROM orders WHERE id = ? FOR UPDATE', [p.order_id]);
+    const [[ord]] = await conn.query('SELECT status, dispatch_payout_policy FROM orders WHERE id = ? FOR UPDATE', [p.order_id]);
+    if (ord?.dispatch_payout_policy) throw new ApiError(409, 'Record each bank instalment separately');
     if (!ord || ord.status !== 'completed') throw new ApiError(409, 'Only payouts for completed orders can be released');
     const [[open]] = await conn.query(`SELECT COUNT(*) AS n FROM order_disputes WHERE order_id = ? AND status = 'open'`, [p.order_id]);
     if (open.n) throw new ApiError(409, 'There is an open dispute on this order');
@@ -355,6 +374,70 @@ router.post('/payouts/:id/release', ops, asyncHandler(async (req, res) => {
   });
   realtime.orderChanged({ supplierId: parties.supplierId, includeReports: true });
   res.json({ status: 'released' });
+}));
+
+router.post('/payouts/:id/verify-dispatch', ops, asyncHandler(async (req, res) => {
+  const { note } = z.object({ note: str(1000) }).parse(req.body);
+  const party = await withTransaction(async (conn) => {
+    const [[payout]] = await conn.query('SELECT order_id, supplier_id FROM supplier_payouts WHERE id = ?', [idParam(req)]);
+    if (!payout) throw new ApiError(404, 'Payout not found');
+    const [[order]] = await conn.query('SELECT dispatch_payout_policy, status, hospital_id FROM orders WHERE id = ? FOR UPDATE', [payout.order_id]);
+    const [[delivery]] = await conn.query('SELECT * FROM deliveries WHERE order_id = ? FOR UPDATE', [payout.order_id]);
+    if (!order.dispatch_payout_policy || order.status === 'cancelled' || !delivery?.dispatched_at || !delivery.dispatch_evidence_url) {
+      throw new ApiError(409, 'Dispatch proof is unavailable');
+    }
+    if (!delivery.dispatch_verified_at) {
+      await conn.query('UPDATE deliveries SET dispatch_verified_at = NOW(), dispatch_verified_by = ? WHERE order_id = ?', [req.user.id, payout.order_id]);
+      await audit(conn, { actorId: req.user.id, action: 'dispatch.verified', entityType: 'order', entityId: payout.order_id, newValues: { note }, ip: req.ip });
+    }
+    return { supplierId: payout.supplier_id, hospitalId: order.hospital_id };
+  });
+  realtime.orderChanged(party);
+  res.json({ verified: true });
+}));
+
+router.post('/payouts/:id/instalments/:number/record', ops, asyncHandler(async (req, res) => {
+  const number = idParam(req, 'number');
+  if (![1, 2].includes(number)) throw new ApiError(400, 'Choose the first or second instalment');
+  const { bank_reference, credited } = z.object({ bank_reference: str(100), credited: z.boolean().default(false) }).parse(req.body);
+  const party = await withTransaction(async (conn) => {
+    const [[payout]] = await conn.query('SELECT order_id, supplier_id FROM supplier_payouts WHERE id = ?', [idParam(req)]);
+    if (!payout) throw new ApiError(404, 'Payout not found');
+    const [[order]] = await conn.query('SELECT status, hospital_id, dispatch_payout_policy FROM orders WHERE id = ? FOR UPDATE', [payout.order_id]);
+    const [[delivery]] = await conn.query('SELECT dispatched_at, dispatch_verified_at FROM deliveries WHERE order_id = ?', [payout.order_id]);
+    const [[line]] = await conn.query('SELECT * FROM payout_instalments WHERE payout_id = ? AND instalment_no = ? FOR UPDATE', [idParam(req), number]);
+    if (!order.dispatch_payout_policy || !line || !delivery?.dispatched_at || (number === 2 && !delivery.dispatch_verified_at)) {
+      throw new ApiError(409, 'This instalment has not reached its dispatch milestone');
+    }
+    const party = { supplierId: payout.supplier_id, hospitalId: order.hospital_id, includeReports: true };
+    if (line.bank_reference && line.bank_reference !== bank_reference) throw new ApiError(409, 'This instalment already has a different bank reference');
+    if (line.credited_at || (line.submitted_at && !credited)) return party;
+    if (!line.submitted_at) {
+      if (order.status === 'cancelled') throw new ApiError(409, 'The order is cancelled');
+      await assertNoRefundHold(conn, payout.order_id);
+      const [[other]] = await conn.query('SELECT id FROM payout_instalments WHERE bank_reference = ?', [bank_reference]);
+      if (other) throw new ApiError(409, 'That bank reference was already recorded');
+    }
+    try {
+      await conn.query(
+        'UPDATE payout_instalments SET bank_reference = ?, submitted_at = COALESCE(submitted_at, NOW()), credited_at = IF(?, NOW(), credited_at) WHERE id = ?',
+        [bank_reference, credited, line.id]);
+    } catch (error) {
+      if (error.code === 'ER_DUP_ENTRY') throw new ApiError(409, 'That bank reference was already recorded');
+      throw error;
+    }
+    await audit(conn, { actorId: req.user.id, action: credited ? 'payout.instalment_credited' : 'payout.instalment_submitted',
+      entityType: 'payout', entityId: idParam(req), newValues: { bank_reference, number, amount_paise: line.amount_paise }, ip: req.ip });
+    if (credited) {
+      const [[balance]] = await conn.query('SELECT COUNT(*) AS pending FROM payout_instalments WHERE payout_id = ? AND credited_at IS NULL', [idParam(req)]);
+      if (!balance.pending) await conn.query(
+        "UPDATE supplier_payouts SET status = 'released', released_at = NOW() WHERE id = ? AND status <> 'reversed'", [idParam(req)]);
+      await notify.toSupplier(conn, payout.supplier_id, { event: 'payout_credited', title: `Payout instalment ${number} recorded as credited`, entityType: 'order', entityId: payout.order_id });
+    }
+    return party;
+  });
+  realtime.orderChanged(party);
+  res.json({ recorded: true });
 }));
 
 // ------------------------------------------------------------------ Disputes
@@ -413,7 +496,7 @@ async function syncGatewayRefunds(disputeId) {
   return current.status === 'resolved_refund';
 }
 
-async function runDisputeRefundWorkflow({ disputeId, adminUserId, note = null, ip = null, reconcileOnly = false }) {
+async function runDisputeRefundWorkflow({ disputeId, adminUserId, note = null, ip = null, reconcileOnly = false, qualityReviewed = false, recoveryNote = null }) {
   return withDisputeLock(disputeId, async () => {
     if (!payments.isMock() && await syncGatewayRefunds(disputeId)) {
       return { httpStatus: 200, body: { ok: true, status: 'resolved_refund', pending: false } };
@@ -423,6 +506,16 @@ async function runDisputeRefundWorkflow({ disputeId, adminUserId, note = null, i
       if (!dis) throw new ApiError(404, 'Dispute not found');
       if (dis.status !== 'open') throw new ApiError(409, 'This dispute is already resolved');
       const [[o]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [dis.order_id]);
+      if (o.dispatch_payout_policy && !reconcileOnly) {
+        if (!dis.quality_order_item_id || !qualityReviewed) throw new ApiError(400, 'Confirm the documented specification mismatch after reviewing the evidence and order communications');
+        const [[sent]] = await conn.query(
+          'SELECT COUNT(*) AS n FROM payout_instalments i JOIN supplier_payouts sp ON sp.id = i.payout_id WHERE sp.order_id = ? AND i.submitted_at IS NOT NULL', [o.id]);
+        if (sent.n && !recoveryNote) throw new ApiError(409, 'Record how the supplier transfer will be recovered or covered before approving the refund');
+        if (sent.n) await audit(conn, {
+          actorId: adminUserId, action: 'quality_refund.recovery_decision', entityType: 'dispute', entityId: dis.id,
+          newValues: { note: recoveryNote }, ip,
+        });
+      }
       if (!reconcileOnly && note) {
         await conn.query('UPDATE order_disputes SET resolution_note = ? WHERE id = ?', [note, dis.id]);
       }
@@ -674,7 +767,7 @@ router.get('/disputes', ops, asyncHandler(async (req, res) => {
   const from = 'FROM order_disputes d JOIN orders o ON o.id = d.order_id JOIN hospitals h ON h.id = o.hospital_id JOIN suppliers s ON s.id = o.supplier_id';
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} WHERE d.status = ?`, [status]);
   const [rows] = await pool.query(
-    `SELECT d.*, o.order_number, o.total_amount, o.status AS order_status, h.hospital_name, s.company_name
+    `SELECT d.*, o.order_number, o.total_amount, o.dispatch_payout_policy, o.status AS order_status, h.hospital_name, s.company_name
        ${from}
       WHERE d.status = ? ORDER BY d.id DESC LIMIT ? OFFSET ?`, [status, limit, offset]);
   if (rows.length) {
@@ -693,6 +786,26 @@ router.get('/disputes', ops, asyncHandler(async (req, res) => {
     for (const row of rows) row.refunds = byOrder.get(row.order_id) || [];
   }
   res.json({ disputes: rows, ...pageMeta(total, page, limit) });
+}));
+
+router.get('/disputes/:id/evidence', ops, asyncHandler(async (req, res) => {
+  const [[dispute]] = await pool.query(
+    `SELECT d.*, o.transport_quote_id, o.quotation_id, o.rfq_id, oi.item_name, oi.purchased_specifications
+     FROM order_disputes d JOIN orders o ON o.id = d.order_id
+     LEFT JOIN order_items oi ON oi.id = d.quality_order_item_id WHERE d.id = ?`, [idParam(req)]);
+  if (!dispute) throw new ApiError(404, 'Dispute not found');
+  const [negotiation] = await pool.query(
+    `SELECT m.message_id AS id, m.sender, m.offer_amount, m.note AS body, m.sent_at AS created_at FROM negotiation_messages m
+     WHERE m.negotiation_id IN (SELECT negotiation_id FROM order_items WHERE order_id = ?)
+     ORDER BY m.message_id`, [dispute.order_id]);
+  const [transport] = dispute.transport_quote_id ? await pool.query(
+    `SELECT m.id, u.full_name AS sender, m.body, m.created_at FROM transport_messages m JOIN users u ON u.id = m.author_id
+     WHERE m.thread_id = (SELECT thread_id FROM transport_quotes WHERE id = ?) ORDER BY m.id`, [dispute.transport_quote_id]) : [[]];
+  const [[quotation]] = dispute.quotation_id ? await pool.query(
+    'SELECT freight_charge, installation_charge, service_charge, service_terms, delivery_days FROM quotations WHERE id = ?', [dispute.quotation_id]) : [[]];
+  const [[rfq]] = dispute.rfq_id ? await pool.query('SELECT * FROM rfqs WHERE id = ?', [dispute.rfq_id]) : [[]];
+  await audit(pool, { actorId: req.user.id, action: 'dispute.evidence_viewed', entityType: 'dispute', entityId: dispute.id, ip: req.ip });
+  res.json({ dispute, negotiation, transport, quotation, rfq });
 }));
 
 async function emitDisputeOrderChanged(disputeId) {
@@ -718,7 +831,8 @@ router.post('/disputes/:id/reconcile-refunds', ops, asyncHandler(async (req, res
 }));
 
 router.post('/disputes/:id/resolve', ops, asyncHandler(async (req, res) => {
-  const d = z.object({ resolution: z.enum(['release', 'refund', 'close']), note: z.string().trim().min(5, 'Add a short note').max(2000) }).parse(req.body);
+  const d = z.object({ resolution: z.enum(['release', 'refund', 'close']), note: z.string().trim().min(5, 'Add a short note').max(2000),
+    quality_reviewed: z.boolean().default(false), recovery_note: optionalStr(1000) }).parse(req.body);
   const disputeId = idParam(req);
   const days = await settings.num('delivery_auto_confirm_days', 7);
 
@@ -737,7 +851,12 @@ router.post('/disputes/:id/resolve', ops, asyncHandler(async (req, res) => {
       const next = { release: 'resolved_release', close: 'closed' }[d.resolution];
       await conn.query('UPDATE order_disputes SET status = ?, resolution_note = ?, resolved_by = ?, resolved_at = NOW() WHERE id = ?', [next, d.note, req.user.id, dis.id]);
 
-      if (d.resolution === 'release') {
+      if (o.dispatch_payout_policy) {
+        await conn.query(
+          `UPDATE supplier_payouts sp JOIN deliveries dl ON dl.order_id = sp.order_id
+           SET sp.status = 'eligible' WHERE sp.order_id = ? AND sp.status = 'held' AND dl.dispatched_at IS NOT NULL`, [o.id]);
+      }
+      if (d.resolution === 'release' && !o.dispatch_payout_policy) {
         if (!['dispatched', 'delivered', 'installed'].includes(o.status)) {
           throw new ApiError(409, `Cannot release this dispute while the order is ${o.status.replace(/_/g, ' ')}`);
         }
@@ -749,7 +868,7 @@ router.post('/disputes/:id/resolve', ops, asyncHandler(async (req, res) => {
           await conn.query('UPDATE deliveries SET auto_confirm_at = DATE_ADD(NOW(), INTERVAL ? DAY) WHERE order_id = ? AND (buyer_confirmed_at IS NULL OR installed_at IS NOT NULL) AND installation_confirmed_at IS NULL', [days, o.id]);
         }
       }
-      const text = { release: 'The dispute was resolved and the order is complete', close: 'The dispute was closed' }[d.resolution];
+      const text = d.resolution === 'release' && !o.dispatch_payout_policy ? 'The dispute was resolved and the order is complete' : 'The dispute was closed';
       await notify.toHospital(conn, o.hospital_id, { event: 'dispute_resolved', title: `${o.order_number}: ${text}`, body: d.note, entityType: 'order', entityId: o.id });
       await notify.toSupplier(conn, o.supplier_id, { event: 'dispute_resolved', title: `${o.order_number}: ${text}`, body: d.note, entityType: 'order', entityId: o.id });
       await audit(conn, { actorId: req.user.id, action: `dispute.${next}`, entityType: 'dispute', entityId: dis.id, ip: req.ip });
@@ -766,6 +885,8 @@ router.post('/disputes/:id/resolve', ops, asyncHandler(async (req, res) => {
       note: d.note,
       ip: req.ip,
       reconcileOnly: false,
+      qualityReviewed: d.quality_reviewed,
+      recoveryNote: d.recovery_note,
     });
     res.status(out.httpStatus).json(out.body);
   } finally {
@@ -805,7 +926,7 @@ router.get('/stats', asyncHandler(async (req, res) => {
   if (can('support')) {
     jobs.push(q(`SELECT COUNT(*) AS n FROM manual_order_requests WHERE status IN ('new','contacted')`).then((r) => { out.manual_requests_open = r.n; }));
     jobs.push(q(`SELECT COUNT(*) AS n FROM order_disputes WHERE status = 'open'`).then((r) => { out.disputes_open = r.n; }));
-    jobs.push(q(`SELECT COUNT(*) AS n, COALESCE(SUM(net_amount), 0) AS amount FROM supplier_payouts WHERE status = 'eligible'`).then((r) => {
+    jobs.push(q(`SELECT COUNT(*) AS n, COALESCE(SUM(sp.net_amount - ${CREDITED_INSTALMENTS}), 0) AS amount FROM supplier_payouts sp WHERE status = 'eligible'`).then((r) => {
       out.payouts_ready = r.n;
       out.payouts_ready_amount = r.amount;
     }));
@@ -829,6 +950,20 @@ router.put('/settings/:key', requireAdminRole(), asyncHandler(async (req, res) =
   if (numeric.includes(key) && (!Number.isFinite(Number(value)) || Number(value) < 0)) throw new ApiError(400, 'Enter a valid number');
   if (key === 'platform_fee_percent' && Number(value) > 100) throw new ApiError(400, 'Platform fee percent must be between 0 and 100');
   if (key === 'default_gst_rate' && Number(value) > 40) throw new ApiError(400, 'GST rate must be between 0 and 40');
+  if (['dispatch_payout_policy', 'checkout_freight_required'].includes(key) && !['true', 'false'].includes(value)) {
+    throw new ApiError(400, 'Enter true or false');
+  }
+  if (key === 'quality_claim_days_after_completion' && !/^\d{1,3}$/.test(value)) {
+    throw new ApiError(400, 'Enter a whole number of days');
+  }
+  if (key === 'payout_bank_holidays') {
+    let dates;
+    try { dates = JSON.parse(value); } catch { throw new ApiError(400, 'Enter a JSON array of YYYY-MM-DD dates'); }
+    if (!Array.isArray(dates) || dates.some((date) => typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)
+      || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date)) {
+      throw new ApiError(400, 'Enter a JSON array of valid YYYY-MM-DD dates');
+    }
+  }
   const [r] = await pool.query('UPDATE platform_settings SET setting_value = ?, updated_by = ? WHERE setting_key = ?', [value, req.user.id, key]);
   if (!r.affectedRows) throw new ApiError(404, 'Unknown setting');
   settings.clear();

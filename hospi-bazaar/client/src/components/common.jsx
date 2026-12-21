@@ -238,7 +238,7 @@ export function NotificationBell({ homePath }) {
   const target = (n) => {
     const base = homePath;
     const map = { order: `${base}/orders/${n.entity_id}`, rfq: `${base}/rfqs/${n.entity_id}`, negotiation: `${base}/negotiations/${n.entity_id}`, 
-    service_request: `${base}/service/${n.entity_id}`, product: `${base}/products`, dispute: `${base}/disputes`, manual_order_request: `${base}/manual`, supplier: `${base}/suppliers`, hospital: `${base}/hospitals`  };
+    service_request: `${base}/service/${n.entity_id}`, transport: `${base}/transport/${n.entity_id}`, product: `${base}/products`, dispute: `${base}/disputes`, manual_order_request: `${base}/manual`, supplier: `${base}/suppliers`, hospital: `${base}/hospitals`  };
     return map[n.entity_type] || base;
   };
 

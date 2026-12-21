@@ -32,6 +32,26 @@ async function canView(user, file) {
     return user.type === 'hospital_user' && ['hospital_admin', 'purchase_manager'].includes(user.hospitalRole)
       && Number(file.hospital_evidence_for) === Number(user.hospitalId);
   }
+  const [[equipmentTicket]] = await pool.query(
+    'SELECT hospital_id FROM service_requests WHERE equipment_photo_name = ?', [file.stored_name]);
+  if (equipmentTicket) {
+    if (user.type === 'admin') return ['super_admin', 'support'].includes(user.adminRole);
+    return user.type === 'hospital_user' && Number(user.hospitalId) === Number(equipmentTicket.hospital_id);
+  }
+  const [[orderEvidence]] = await pool.query(
+    `SELECT o.hospital_id, o.supplier_id, 'dispatch' AS evidence_type
+       FROM deliveries d JOIN orders o ON o.id = d.order_id WHERE d.dispatch_evidence_url = ?
+     UNION ALL
+     SELECT o.hospital_id, o.supplier_id, 'quality' AS evidence_type
+       FROM order_disputes d JOIN orders o ON o.id = d.order_id WHERE d.quality_evidence_url = ? LIMIT 1`, [url, url]);
+  if (orderEvidence) {
+    if (user.type === 'admin') return ['super_admin', 'support'].includes(user.adminRole);
+    if (orderEvidence.evidence_type === 'dispatch' && user.type === 'supplier_user') {
+      return Number(user.supplierId) === Number(orderEvidence.supplier_id);
+    }
+    return orderEvidence.evidence_type === 'quality' && user.type === 'hospital_user'
+      && Number(user.hospitalId) === Number(orderEvidence.hospital_id);
+  }
   if (user.type === 'admin') return true;
   if (Number(file.uploaded_by) === Number(user.id)) return true;
   if (user.type === 'supplier_user' && user.supplierId) {

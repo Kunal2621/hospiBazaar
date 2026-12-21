@@ -8,7 +8,8 @@ const { pool } = require('../db');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { authenticate } = require('../middleware/auth');
 const { guardSupplierBusiness } = require('../middleware/guards');
-const { reportPeriod, inIndia, eventReport } = require('../services/reporting');
+const { reportPeriod, inIndia, eventReport, CREDITED_INSTALMENTS } = require('../services/reporting');
+const { toPaise } = require('../services/money');
 
 const router = express.Router();
 router.use(authenticate, guardSupplierBusiness);
@@ -90,9 +91,9 @@ router.get('/summary', asyncHandler(async (req, res) => {
     const [p] = await q(
       `SELECT SUM(IF(sp.status <> 'reversed', sp.gross_amount, 0)) AS gross,
               SUM(IF(o.status = 'completed' AND sp.status IN ('eligible','released'), sp.platform_fee, 0)) AS fee,
-              SUM(IF(o.status <> 'cancelled' AND sp.status = 'held', sp.platform_fee, 0)) AS pending_fee,
-              SUM(IF(sp.status IN ('held','eligible'), sp.net_amount, 0)) AS to_be_paid,
-              SUM(IF(sp.status = 'released', sp.net_amount, 0)) AS paid_out
+              SUM(IF(o.status <> 'cancelled' AND (sp.status = 'held' OR (o.status <> 'completed' AND o.dispatch_payout_policy = 1 AND sp.status IN ('eligible','released'))), sp.platform_fee, 0)) AS pending_fee,
+              SUM(IF(sp.status IN ('held','eligible'), sp.net_amount - ${CREDITED_INSTALMENTS}, 0)) AS to_be_paid,
+              SUM(IF(o.dispatch_payout_policy = 1, ${CREDITED_INSTALMENTS}, IF(sp.status = 'released', sp.net_amount, 0))) AS paid_out
          FROM supplier_payouts sp JOIN orders o ON o.id = sp.order_id WHERE ${W.sql}`);
     money = {
       gross: num(p.gross),
@@ -121,7 +122,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
             h.hospital_name, s.company_name, o.subtotal, o.gst_total, o.freight_charge, o.installation_charge, o.service_charge, o.total_amount,
             (SELECT COALESCE(SUM(p.amount - (SELECT COALESCE(SUM(r.amount),0) FROM refunds r WHERE r.payment_id=p.id AND r.status='processed')), 0)
              FROM payments p WHERE p.order_id = o.id AND p.status IN ('captured','partially_refunded')) AS paid,
-            o.delivery_city, o.delivery_state, sp.platform_fee, sp.net_amount, sp.status AS payout_status
+            o.delivery_city, o.delivery_state, o.dispatch_payout_policy, sp.platform_fee, sp.net_amount, sp.status AS payout_status
        FROM orders o
        JOIN hospitals h ON h.id = o.hospital_id
        JOIN suppliers s ON s.id = o.supplier_id
@@ -165,6 +166,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
     cols.push(
       { header: 'Platform fee', key: 'platform_fee', width: 14, style: { numFmt: money } },
       { header: 'Net to supplier', key: 'net_amount', width: 15, style: { numFmt: money } }, { header: 'Payout status', key: 'payout_status', width: 14 },
+      { header: 'Payout policy', key: 'settlement_policy', width: 20 },
     );
   }
   ws.columns = cols;
@@ -172,6 +174,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
     ws.addRow({
       ...o, status: text(o.status), source: o.source === 'rfq' ? 'RFQ' : 'Cart', created_via: o.created_via === 'manual_admin' ? 'By our team' : 'Online',
       payout_status: o.payout_status ? text(o.payout_status) : '', platform_fee: o.platform_fee ?? null, net_amount: o.net_amount ?? null,
+      settlement_policy: o.dispatch_payout_policy ? 'Dispatch' : 'Delivery',
     });
   }
   header(ws);
@@ -207,7 +210,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   const status = colLetter('status'); const total = colLetter('total_amount'); const gst = colLetter('gst_total');
   const orderCol = colLetter('order_number');
   const live = orders.filter((o) => o.status !== 'cancelled');
-  const sum = (arr, k) => arr.reduce((a, o) => a + num(o[k]), 0);
+  const sum = (arr, k) => arr.reduce((a, o) => a + toPaise(num(o[k])), 0) / 100;
   wsum.addRow(['Hospi Bazaar report']).font = { bold: true, size: 14 };
   wsum.addRow(['Period', `${range.from} to ${range.to} (${period.timezone})`]);
   wsum.addRow(['Who', party === 'admin' ? 'All orders on the platform' : party === 'hospital' ? 'Your hospital purchases' : 'Your sales']);
@@ -223,11 +226,17 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   if (party !== 'hospital' && orders.length) {
     const feeCol = colLetter('platform_fee');
     const payoutCol = colLetter('payout_status');
+    const policyCol = colLetter('settlement_policy');
     const earned = orders.filter((o) => o.status === 'completed' && ['eligible', 'released'].includes(o.payout_status));
-    const pending = orders.filter((o) => o.status !== 'cancelled' && o.payout_status === 'held');
+    const pending = live.filter((o) => o.payout_status === 'held' || (
+      o.status !== 'completed' && o.dispatch_payout_policy && ['eligible', 'released'].includes(o.payout_status)
+    ));
+    const pendingDispatch = ['Eligible', 'Released'].map((payoutStatus) =>
+      `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"<>Cancelled",Orders!${status}2:${status}${last},"<>Completed",Orders!${payoutCol}2:${payoutCol}${last},"${payoutStatus}",Orders!${policyCol}2:${policyCol}${last},"Dispatch")`
+    ).join('+');
     lines.push(
       ['Platform fee earned (completed)', { formula: `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"Completed",Orders!${payoutCol}2:${payoutCol}${last},"Eligible")+SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"Completed",Orders!${payoutCol}2:${payoutCol}${last},"Released")`, result: sum(earned, 'platform_fee') }, money],
-      ['Platform fee pending (held)', { formula: `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"<>Cancelled",Orders!${payoutCol}2:${payoutCol}${last},"Held")`, result: sum(pending, 'platform_fee') }, money]
+      ['Platform fee pending (held)', { formula: `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"<>Cancelled",Orders!${payoutCol}2:${payoutCol}${last},"Held")+${pendingDispatch}`, result: sum(pending, 'platform_fee') }, money]
     );
   }
   for (const [k, v, fmt] of lines) { const r = wsum.addRow([k, v]); r.getCell(2).numFmt = fmt; r.getCell(2).alignment = { horizontal: 'right' }; }

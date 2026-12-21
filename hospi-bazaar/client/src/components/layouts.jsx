@@ -201,6 +201,7 @@ function hospitalPageTitle(pathname) {
   switch (section) {
     case 'favorites': return 'Favorites';
     case 'cart': return 'Cart & Checkout';
+    case 'transport': return 'Transport';
     case 'rfqs': return record === 'new' ? 'New RFQ' : record ? 'RFQ Detail' : 'Hospital RFQs';
     case 'negotiations': return record ? 'Negotiation Detail' : 'Negotiations';
     case 'orders': return record ? 'Order Detail' : 'Hospital Orders';
@@ -260,6 +261,7 @@ const NAV = {
       { to: '/supplier/products', label: 'Products', icon: Package },
       { to: '/supplier/rfqs', label: 'Incoming RFQs', icon: FileText },
       { to: '/supplier/negotiations', label: 'Negotiations', icon: MessagesSquare },
+      { to: '/supplier/transport', label: 'Transport', icon: MessagesSquare },
       { to: '/supplier/orders', label: 'Orders & Dispatch', icon: ReceiptText },
       { to: '/supplier/warranty', label: 'Warranty Claims', icon: ShieldCheck },
       { to: '/supplier/service', label: 'Service Tickets', icon: Wrench },
@@ -279,6 +281,7 @@ const NAV = {
       { to: '/admin/manual', label: 'Manual Orders', icon: ClipboardList, adminRoles: ['super_admin', 'support'] },
       { to: '/admin/payouts', label: 'Payouts', icon: Wallet, adminRoles: ['super_admin', 'support'] },
       { to: '/admin/disputes', label: 'Disputes', icon: Scale, adminRoles: ['super_admin', 'support'] },
+      { to: '/admin/service', label: 'External Equipment Service', icon: Wrench, adminRoles: ['super_admin', 'support'] },
       { to: '/admin/analytics', label: 'Analytics', icon: Activity, adminRoles: ['super_admin', 'support'] },
       { to: '/admin/supplier-performance', label: 'Supplier SLA', icon: ShieldCheck, adminRoles: ['super_admin', 'support'] },
       { to: '/admin/reports', label: 'Reports (IST)', icon: BarChart3, adminRoles: ['super_admin', 'support'] },
@@ -368,6 +371,7 @@ const ADMIN_PAGE_TITLES = {
   '/admin/orders': 'Platform Orders',
   '/admin/manual': 'Manual Orders',
   '/admin/payouts': 'Supplier Payouts',
+  '/admin/service': 'External Equipment Service',
   '/admin/disputes': 'Disputes & Escalations',
   '/admin/analytics': 'Platform Analytics',
   '/admin/supplier-performance': 'Supplier Performance',

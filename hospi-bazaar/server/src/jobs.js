@@ -51,6 +51,33 @@ async function autoConfirmDeliveries() {
   return n;
 }
 
+async function flagOverduePayouts() {
+  const [rows] = await pool.query(
+    `SELECT o.id, o.order_number, o.supplier_id FROM orders o JOIN deliveries d ON d.order_id = o.id
+     JOIN supplier_payouts sp ON sp.order_id = o.id
+     WHERE o.dispatch_payout_policy = 1 AND o.status <> 'cancelled' AND sp.status IN ('held','eligible')
+       AND d.bank_credit_target_on < DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)
+       AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.entity_type = 'order' AND n.entity_id = o.id AND n.event_type = 'payout_overdue')
+     ORDER BY d.bank_credit_target_on, o.id LIMIT 50`);
+  for (const order of rows) {
+    await withTransaction(async (conn) => {
+      const [[current]] = await conn.query('SELECT status FROM orders WHERE id = ? FOR UPDATE', [order.id]);
+      if (!current || current.status === 'cancelled') return;
+      const [[payout]] = await conn.query('SELECT status FROM supplier_payouts WHERE order_id = ?', [order.id]);
+      if (!['eligible', 'held'].includes(payout?.status)) return;
+      const [[sent]] = await conn.query(
+        "SELECT id FROM notifications WHERE entity_type = 'order' AND entity_id = ? AND event_type = 'payout_overdue' LIMIT 1", [order.id]);
+      if (sent) return;
+      await notify.toAdmins(conn, {
+        event: 'payout_overdue', title: `Bank credit overdue for ${order.order_number}`,
+        body: 'Review dispatch verification, claim holds, and bank references in Payouts.',
+        entityType: 'order', entityId: order.id,
+      }, ['super_admin', 'support']);
+    });
+  }
+  return rows.length;
+}
+
 let transport;
 let sending = false;
 async function sendPendingEmails() {
@@ -107,7 +134,7 @@ async function withJobLock(lockName, fn) {
 
 async function runSweep() {
   const out = {};
-  for (const [name, fn] of Object.entries({ negotiations: sweepExpired, quotations: expireQuotations, deliveries: autoConfirmDeliveries })) {
+  for (const [name, fn] of Object.entries({ negotiations: sweepExpired, quotations: expireQuotations, deliveries: autoConfirmDeliveries, overduePayouts: flagOverduePayouts })) {
     try { out[name] = await fn(); } catch (e) { console.error(`Job ${name} failed:`, e.message); }
   }
   return out;

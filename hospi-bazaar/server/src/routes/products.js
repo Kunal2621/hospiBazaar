@@ -11,8 +11,10 @@ const { parsePagination, pageMeta } = require('../utils/pagination');
 const settings = require('../services/settings');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
+const { comparableFreight, destinationSchema } = require('../services/transport');
+const { priceLines, round2 } = require('../services/money');
 const { authenticate } = require('../middleware/auth');
-const { supplierMember, verifiedSupplier, idParam } = require('../middleware/guards');
+const { hospitalMember, supplierMember, verifiedSupplier, idParam } = require('../middleware/guards');
 
 const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'item';
 const optInt = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().min(0).max(100000).optional());
@@ -295,9 +297,68 @@ market.get('/products', asyncHandler(async (req, res) => {
   });
 }));
 
+const COMPARABLE = `c.is_active = 1 AND c.parent_id IS NOT NULL AND NOT EXISTS (
+  SELECT 1 FROM categories child WHERE child.parent_id = c.id AND child.is_active = 1
+)`;
+
+market.get('/products/compare', authenticate, hospitalMember, asyncHandler(async (req, res) => {
+  const query = z.object({
+    ids: z.string().regex(/^[1-9]\d*(,[1-9]\d*){0,2}$/),
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    q: z.string().trim().max(100).default(''),
+    quantity: z.coerce.number().int().min(1).max(100000).optional(),
+    address: z.string().max(500).optional(),
+    city: z.string().max(100).optional(),
+    state: z.string().max(100).optional(),
+    pincode: z.string().optional(),
+  }).parse(req.query);
+  const ids = query.ids.split(',');
+  if (new Set(ids).size !== ids.length) throw new ApiError(400, 'Choose distinct products');
+
+  const projection = `p.id, p.slug, p.category_id, p.name, p.model_number, p.unit_price, p.gst_rate,
+    p.min_order_qty, p.warranty_months, p.stock_status, p.specifications, c.name AS category_name,
+    p.supplier_id, s.company_name, s.city AS supplier_city, s.state AS supplier_state`;
+  const [rows] = await pool.query(
+    `SELECT ${projection} ${FROM} WHERE ${LIVE} AND ${COMPARABLE} AND p.id IN (?)`, [ids]);
+  if (rows.length !== ids.length) throw new ApiError(404, 'One or more products are unavailable for comparison');
+  const categoryId = rows[0].category_id;
+  if (rows.some((row) => row.category_id !== categoryId)) throw new ApiError(400, 'Choose products in the same subcategory');
+
+  const clause = `${LIVE} AND ${COMPARABLE} AND p.category_id = ? AND p.id NOT IN (?) AND p.name LIKE ?`;
+  const params = [categoryId, ids, `%${esc(query.q)}%`];
+  const limit = 8;
+  const [[{ total }]] = ids.length < 3
+    ? await pool.query(`SELECT COUNT(*) AS total ${FROM} WHERE ${clause}`, params)
+    : [[{ total: 0 }]];
+  const [candidates] = total
+    ? await pool.query(
+      `SELECT p.id, p.name, p.model_number, s.company_name ${FROM}
+       WHERE ${clause} ORDER BY p.name, p.id LIMIT ? OFFSET ?`,
+      [...params, limit, (query.page - 1) * limit])
+    : [[]];
+  const byId = new Map(rows.map((row) => [String(row.id), row]));
+  const destination = query.quantity ? destinationSchema.parse(query) : null;
+  const products = await Promise.all(ids.map(async (id) => {
+      const row = byId.get(id);
+      const freight = destination && query.quantity >= row.min_order_qty ? await comparableFreight(pool, {
+        hospitalId: req.user.hospitalId, productId: row.id, supplierId: row.supplier_id, quantity: query.quantity, destination,
+      }) : null;
+      const prices = freight == null ? null : priceLines([{ ...row, quantity: query.quantity }]);
+      return {
+        ...row, specifications: normalizeSpecs(row.specifications), freight,
+        delivered_total: prices ? round2(prices.subtotal + prices.gst_total + freight) : null,
+      };
+  }));
+  res.json({
+    products,
+    candidates,
+    ...pageMeta(total, query.page, limit),
+  });
+}));
+
 market.get('/products/:slug', asyncHandler(async (req, res) => {
   const [[p]] = await pool.query(
-    `SELECT p.*, b.name AS brand_name, c.name AS category_name, c.slug AS category_slug,
+    `SELECT p.*, b.name AS brand_name, c.name AS category_name, c.slug AS category_slug, (${COMPARABLE}) AS comparable,
             s.id AS supplier_id, s.company_name, s.supplier_type, s.city AS supplier_city, s.state AS supplier_state,
             (sv.verification_status = 'verified') AS supplier_verified
        ${FROM} WHERE p.slug = ? AND ${LIVE}`,
