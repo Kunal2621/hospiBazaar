@@ -89,7 +89,7 @@ export function NegotiationsList({ base, party }) {
                     </td>
                     <td className="neg-td neg-td--right">
                       <Link to={`${base}/negotiations/${n.id}`} className="neg-action-link">
-                        {n.awaiting_me ? 'Respond' : party === 'hospital' ? 'Open Thread' : 'View'}
+                        {n.awaiting_me ? 'Respond' : 'Open Thread'}
                       </Link>
                     </td>
                   </tr>
@@ -162,7 +162,7 @@ export function NegotiationDetail({ base }) {
         <StateBadge status={n.status} />
       </PageHead>
 
-      <div className={base === '/hospital' ? 'neg-detail-stack hospital-negotiation-layout' : 'neg-detail-stack'}>
+      <div className={base === '/admin' ? 'neg-detail-stack' : 'neg-detail-stack hospital-negotiation-layout'}>
         <Alert>{problem}</Alert>
         {open && (
           <Alert kind="info">
@@ -252,7 +252,7 @@ export function NegotiationDetail({ base }) {
         {open && (
           <section className="panel neg-card neg-reply-card">
             <div className="neg-reply-card__header">
-              <h2 className="neg-card__title">Your reply</h2>
+              <h2 className="neg-card__title">{base === '/supplier' ? 'Respond to Hospital' : 'Your reply'}</h2>
               {n.can_accept && (
                 <button
                   type="button"
