@@ -11,6 +11,7 @@ const { audit } = require('../utils/audit');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const { privateName } = require('../services/fileAccess');
+const { CREDITED_INSTALMENTS } = require('../services/reporting');
 const { authenticate } = require('../middleware/auth');
 const { BUYER_ROLES, idParam, guardSupplierBusiness } = require('../middleware/guards');
 
@@ -286,7 +287,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
       n(`SELECT COUNT(*) AS n FROM orders WHERE supplier_id = ? AND status = 'paid'`, [s]),
       n(`SELECT COUNT(*) AS n FROM service_requests WHERE supplier_id = ? AND status IN ('open','acknowledged','in_progress')`, [s]),
       n(`SELECT COUNT(*) AS n FROM products WHERE supplier_id = ? AND status = 'approved'`, [s]),
-      pool.query(`SELECT COALESCE(SUM(net_amount), 0) AS amount FROM supplier_payouts WHERE supplier_id = ? AND status IN ('held','eligible')`, [s]).then(([r]) => r[0].amount),
+      pool.query(`SELECT COALESCE(SUM(sp.net_amount - ${CREDITED_INSTALMENTS}), 0) AS amount FROM supplier_payouts sp WHERE supplier_id = ? AND status IN ('held','eligible')`, [s]).then(([r]) => r[0].amount),
     ]);
     return res.json({ rfqs_to_quote: rfqs, negotiations_awaiting_you: nego, orders_to_confirm: toConfirm, orders_to_dispatch: toDispatch, open_tickets: tickets, live_products: products, payout_pending: payout });
   }

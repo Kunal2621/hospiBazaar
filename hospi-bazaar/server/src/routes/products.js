@@ -11,6 +11,8 @@ const { parsePagination, pageMeta } = require('../utils/pagination');
 const settings = require('../services/settings');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
+const { comparableFreight, destinationSchema } = require('../services/transport');
+const { priceLines, round2 } = require('../services/money');
 const { authenticate } = require('../middleware/auth');
 const { hospitalMember, supplierMember, verifiedSupplier, idParam } = require('../middleware/guards');
 
@@ -304,13 +306,18 @@ market.get('/products/compare', authenticate, hospitalMember, asyncHandler(async
     ids: z.string().regex(/^[1-9]\d*(,[1-9]\d*){0,2}$/),
     page: z.coerce.number().int().min(1).max(100000).default(1),
     q: z.string().trim().max(100).default(''),
+    quantity: z.coerce.number().int().min(1).max(100000).optional(),
+    address: z.string().max(500).optional(),
+    city: z.string().max(100).optional(),
+    state: z.string().max(100).optional(),
+    pincode: z.string().optional(),
   }).parse(req.query);
   const ids = query.ids.split(',');
   if (new Set(ids).size !== ids.length) throw new ApiError(400, 'Choose distinct products');
 
   const projection = `p.id, p.slug, p.category_id, p.name, p.model_number, p.unit_price, p.gst_rate,
     p.min_order_qty, p.warranty_months, p.stock_status, p.specifications, c.name AS category_name,
-    s.company_name, s.city AS supplier_city, s.state AS supplier_state`;
+    p.supplier_id, s.company_name, s.city AS supplier_city, s.state AS supplier_state`;
   const [rows] = await pool.query(
     `SELECT ${projection} ${FROM} WHERE ${LIVE} AND ${COMPARABLE} AND p.id IN (?)`, [ids]);
   if (rows.length !== ids.length) throw new ApiError(404, 'One or more products are unavailable for comparison');
@@ -330,11 +337,20 @@ market.get('/products/compare', authenticate, hospitalMember, asyncHandler(async
       [...params, limit, (query.page - 1) * limit])
     : [[]];
   const byId = new Map(rows.map((row) => [String(row.id), row]));
-  res.json({
-    products: ids.map((id) => {
+  const destination = query.quantity ? destinationSchema.parse(query) : null;
+  const products = await Promise.all(ids.map(async (id) => {
       const row = byId.get(id);
-      return { ...row, specifications: normalizeSpecs(row.specifications) };
-    }),
+      const freight = destination && query.quantity >= row.min_order_qty ? await comparableFreight(pool, {
+        hospitalId: req.user.hospitalId, productId: row.id, supplierId: row.supplier_id, quantity: query.quantity, destination,
+      }) : null;
+      const prices = freight == null ? null : priceLines([{ ...row, quantity: query.quantity }]);
+      return {
+        ...row, specifications: normalizeSpecs(row.specifications), freight,
+        delivered_total: prices ? round2(prices.subtotal + prices.gst_total + freight) : null,
+      };
+  }));
+  res.json({
+    products,
     candidates,
     ...pageMeta(total, query.page, limit),
   });

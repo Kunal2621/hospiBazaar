@@ -162,6 +162,8 @@ function OrderView({ base, id }) {
   const pay = checkout.mock;
   const [ship, setShip] = useState({ carrier_name: '', tracking_reference: '', supplier_invoice_number: '', supplier_invoice_url: '' });
   const [shipErr, setShipErr] = useState({});
+  const [quality, setQuality] = useState({ order_item_id: '', specification: '', evidence_url: '', reason: '' });
+  const [qualityError, setQualityError] = useState('');
   const [rec, setRec] = useState({ amount: '', reference: '', method: 'bank_transfer' });
   const [recErr, setRecErr] = useState({});
 
@@ -169,7 +171,7 @@ function OrderView({ base, id }) {
   if (!data) return <Loading />;
   const { order: o, items, hospital, supplier, history, delivery, payments, refunds = [], payout, dispute, actions, side } = data;
   const has = (a) => actions.includes(a);
-  const paidSoFar = payments.filter((p) => ['captured', 'partially_refunded', 'refunded'].includes(p.status)).reduce((s, p) => s + p.amount, 0);
+  const paidSoFar = payments.filter((p) => ['captured', 'partially_refunded', 'refunded'].includes(p.status)).reduce((s, p) => s + Number(p.amount), 0);
   const balance = Math.round((o.total_amount - paidSoFar) * 100) / 100;
 
   async function run(path, body, message) {
@@ -213,8 +215,25 @@ function OrderView({ base, id }) {
     const errs = {};
     if (!ship.carrier_name.trim()) errs.carrier_name = 'Enter the carrier';
     if (!ship.supplier_invoice_number.trim()) errs.supplier_invoice_number = 'Enter your invoice number';
+    if (o.dispatch_payout_policy && !ship.tracking_reference.trim()) errs.tracking_reference = 'Enter the tracking or consignment reference';
+    if (o.dispatch_payout_policy && !ship.dispatch_evidence_url) errs.form = 'Upload dispatch evidence';
     if (Object.keys(errs).length) { setShipErr(errs); return; }
     await run('dispatch', { ...ship }, 'Marked as dispatched');
+  }
+  async function sendQualityClaim(event) {
+    event.preventDefault();
+    setBusy(true);
+    setQualityError('');
+    try {
+      await api(`/orders/${id}/dispute`, { method: 'POST', body: quality });
+      toast('Your quality claim was sent for review');
+      setDialog('');
+      await reload();
+    } catch (error) {
+      if (!outcome.uncertain(error)) setQualityError(error.message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function recordPayment(e) {
     e.preventDefault(); setRecErr({}); setBusy(true);
@@ -300,7 +319,7 @@ function OrderView({ base, id }) {
                 {has('mark_installed') && <button className="btn" onClick={() => run('mark-installed', {}, 'Marked as installed')} disabled={busy}>Mark as installed</button>}
                 {has('confirm_delivery') && <button className="btn" onClick={() => run('confirm-delivery', {}, 'Delivery confirmed')} disabled={busy}>Confirm delivery</button>}
                 {has('confirm_installation') && <button className="btn" onClick={() => run('confirm-installation', {}, 'Installation confirmed')} disabled={busy}>Confirm installation</button>}
-                {has('dispute') && <button className="btn btn--quiet" onClick={() => setDialog('dispute')}>Report a problem</button>}
+                {has('dispute') && <button className="btn btn--quiet" onClick={() => setDialog('dispute')}>{o.dispatch_payout_policy ? 'Report a quality issue' : 'Report a problem'}</button>}
                 {!checkout.busy && has('cancel') && <button className="btn btn--quiet" onClick={() => setDialog('cancel')}>Cancel order</button>}
                 {side === 'admin' && o.status === 'payment_pending' && <button className="btn" onClick={() => { setRec({ amount: String(balance), reference: '', method: 'bank_transfer' }); setRecErr({}); setDialog('record'); }}>Record a payment</button>}
               </div>
@@ -341,6 +360,18 @@ function OrderView({ base, id }) {
             {payout && (
               <div className="od-payout">
                 <Facts rows={[['Platform fee', `${inr(payout.platform_fee)} (${payout.platform_fee_rate}% of goods)`], [side === 'supplier' ? 'Your payout' : 'Supplier payout', `${inr(payout.net_amount)}, ${label(payout.status).toLowerCase()}`], ['Bank reference', payout.bank_reference]]} />
+                {payout.instalments?.length > 0 && <div className="stack">
+                  <h3>Supplier payment schedule</h3>
+                  {delivery?.bank_credit_target_on && <div>Bank-credit target {dateText(delivery.bank_credit_target_on)}</div>}
+                  {delivery?.dispatch_evidence_url && <FileLink url={delivery.dispatch_evidence_url}>Dispatch evidence</FileLink>}
+                  {payout.instalments.map((line) => <div key={line.id}>
+                    <strong>{inr(line.amount)}</strong> · {line.instalment_no === 1 ? 'At dispatch' : 'After verified dispatch'} · {
+                      line.credited_at ? 'Credited' : line.submitted_at ? 'Bank transfer submitted' : dispute?.status === 'open' ? 'On hold for review' :
+                        (line.instalment_no === 1 ? delivery?.dispatched_at : delivery?.dispatch_verified_at) ? 'Eligible for transfer' : 'Pending'
+                    }
+                    {line.bank_reference && <> · {line.bank_reference}</>}
+                  </div>)}
+                </div>}
               </div>
             )}
           </section>
@@ -386,7 +417,25 @@ function OrderView({ base, id }) {
 
       <ReasonDialog open={dialog === 'reject'} onClose={() => setDialog('')} title="Decline this order" prompt="Why are you declining?" confirmText="Decline order" danger onSubmit={(r) => api(`/orders/${id}/reject`, { method: 'POST', body: { reason: r } }).then(() => { toast('Order declined'); reload(); })} />
       <ReasonDialog rule="cancel" open={dialog === 'cancel'} onClose={() => setDialog('')} title="Cancel this order" prompt="Reason (optional)" minLength={0} confirmText="Cancel order" danger onSubmit={(r) => api(`/orders/${id}/cancel`, { method: 'POST', body: { reason: r } }).then(() => { toast('Order cancelled'); reload(); })} />
-      <ReasonDialog open={dialog === 'dispute'} onClose={() => setDialog('')} title="Report a problem" prompt="What is wrong with this order?" minLength={10} confirmText="Send to our team" onSubmit={(r) => api(`/orders/${id}/dispute`, { method: 'POST', body: { reason: r } }).then(() => { toast('Your report was sent. The supplier payout is on hold'); reload(); })} />
+      {!o.dispatch_payout_policy && <ReasonDialog open={dialog === 'dispute'} onClose={() => setDialog('')} title="Report a problem" prompt="What is wrong with this order?" minLength={10} confirmText="Send to our team" onSubmit={(r) => api(`/orders/${id}/dispute`, { method: 'POST', body: { reason: r } }).then(() => { toast('Your report was sent. The supplier payout is on hold'); reload(); })} />}
+      {o.dispatch_payout_policy && <Dialog open={dialog === 'dispute'} onClose={() => setDialog('')} title="Report a quality issue">
+        <form className="stack" onSubmit={sendQualityClaim}>
+          <Alert>{qualityError}</Alert>
+          <p>Use this form when a delivered product does not meet its stated specifications.</p>
+          <SelectField label="Purchased item" required value={quality.order_item_id}
+            onChange={(event) => setQuality({ ...quality, order_item_id: event.target.value })}>
+            <option value="">Choose an item</option>
+            {items.map((item) => <option key={item.id} value={item.id}>{item.item_name}</option>)}
+          </SelectField>
+          <TextField label="Promised specification" maxLength={500} required value={quality.specification}
+            onChange={(event) => setQuality({ ...quality, specification: event.target.value })} />
+          <AreaField label="Describe the mismatch" maxLength={2000} required value={quality.reason}
+            onChange={(event) => setQuality({ ...quality, reason: event.target.value })} />
+          <FileField label="Private evidence" value={quality.evidence_url} onChange={(url) => setQuality({ ...quality, evidence_url: url })} />
+          <div className="dialog__actions"><button type="submit" className="btn"
+            disabled={busy || outcome.held || !quality.evidence_url || quality.reason.trim().length < 10}>Send for review</button></div>
+        </form>
+      </Dialog>}
 
       <Dialog open={dialog === 'dispatch'} onClose={() => setDialog('')} title="Dispatch details">
         <ValidatedForm serverErrors={shipErr} onSubmit={dispatch} className="stack">
@@ -395,6 +444,7 @@ function OrderView({ base, id }) {
           <TextField rule="tracking_reference" field="tracking_reference" label="Tracking / AWB number" optional value={ship.tracking_reference} onChange={(e) => setShip({ ...ship, tracking_reference: e.target.value })} />
           <TextField rule="supplier_invoice_number" field="supplier_invoice_number" label="Your invoice number" value={ship.supplier_invoice_number} onChange={(e) => setShip({ ...ship, supplier_invoice_number: e.target.value })} error={shipErr.supplier_invoice_number} />
           <FileField label="Invoice copy (optional)" value={ship.supplier_invoice_url} onChange={(url) => setShip({ ...ship, supplier_invoice_url: url })} />
+          {o.dispatch_payout_policy && <FileField label="Dispatch evidence" value={ship.dispatch_evidence_url} onChange={(url) => setShip({ ...ship, dispatch_evidence_url: url })} />}
           <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setDialog('')}>Back</button><button className="btn" disabled={busy}>Save Dispatch Details</button></div>
         </ValidatedForm>
       </Dialog>

@@ -444,6 +444,13 @@ const negotiationChanged = ({ hospitalId = null, supplierId = null } = {}) => pu
   supplierPrefixes: ['/negotiations', '/summary', '/notifications'],
 });
 
+const transportChanged = ({ hospitalId, supplierId }) => publish({
+  hospitals: [hospitalId],
+  hospitalPrefixes: ['/transport', '/notifications'],
+  suppliers: [supplierId],
+  supplierPrefixes: ['/transport', '/notifications'],
+});
+
 const orderChanged = ({ hospitalId = null, supplierId = null, includeReports = false, includeWarranties = false } = {}) => {
   const shared = ['/orders', '/summary', '/notifications'];
   if (includeReports) shared.push('/reports/summary');
@@ -519,6 +526,7 @@ module.exports = {
   hospitalVerificationChanged,
   rfqChanged,
   negotiationChanged,
+  transportChanged,
   orderChanged,
   manualRequestChanged,
   serviceChanged,

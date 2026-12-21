@@ -11,7 +11,7 @@ import { useAuth } from '../../auth.jsx';
 import { dateText, inr, label, parseSpecs, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Alert, AreaField, Dialog, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, Facts, PageHead, Pagination, ReasonDialog, StateBadge } from '../../components/common.jsx';
+import { Empty, Facts, FileLink, PageHead, Pagination, ReasonDialog, StateBadge } from '../../components/common.jsx';
 import { BULK_MAX, BulkBar } from './BulkBar.jsx';
 
 /* ---------------- Overview ---------------- */
@@ -433,22 +433,36 @@ function ConvertDialog({ request, onClose, onDone }) {
   const [f, setF] = useState({ freight: '0', installation: '0', service: '0', payment_terms: '' });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
+  const [supplierFreight, setSupplierFreight] = useState({});
+  const rfq = request?.source === 'rfq';
+  const rawSnapshot = request?.cart_snapshot;
+  const snapshot = typeof rawSnapshot === 'string' ? JSON.parse(rawSnapshot) : rawSnapshot;
+  const acceptedFreight = snapshot?.transport_quote_id ? snapshot.freight : null;
+  const suppliers = new Map(snapshot?.items?.map((item) => [item.supplier_id, item.supplier_name]));
+  const multiSupplier = suppliers.size > 1;
   async function go(e) {
     if (outcome.held) return;
     e.preventDefault(); setBusy(true); setErr('');
-    try { const r = await api('/admin/orders', { method: 'POST', body: { manual_request_id: request.id, freight: Number(f.freight), installation: Number(f.installation), service: Number(f.service), payment_terms: f.payment_terms || undefined } }); toast(`${r.orders.length} order created. Waiting for supplier confirmation before offline payment`); onDone(); }
+    try { const r = await api('/admin/orders', { method: 'POST', body: {
+      manual_request_id: request.id, freight: Number(f.freight), installation: Number(f.installation),
+      service: Number(f.service), payment_terms: f.payment_terms || undefined,
+      supplier_freight: multiSupplier ? Object.fromEntries(Object.entries(supplierFreight).map(([id, charge]) => [id, Number(charge)])) : undefined,
+    } }); toast(`${r.orders.length} order created. Waiting for supplier confirmation before offline payment`); onDone(); }
     catch (e2) { if (!outcome.uncertain(e2)) setErr(e2.message); } finally { setBusy(false); }
   }
-  const rfq = request?.source === 'rfq';
   return (
     <Dialog open={Boolean(request)} onClose={onClose} title="Create the order">
       <ValidatedForm className="stack mo-dialog-form" onSubmit={go}>
         {outcome.notice}
         <Alert>{err}</Alert>
-        <p className={rfq ? 'mo-note mo-note--rfq' : 'mo-note'}>{rfq ? 'The accepted quotation becomes the order, with its own charges and terms.' : 'One order is created for each supplier in the cart. Add any charges to include.'} The supplier confirms first, then you record the offline payment once received.</p>
+        <p className={rfq ? 'mo-note mo-note--rfq' : 'mo-note'}>{rfq ? 'The accepted quotation becomes the order, with its own charges and terms.' : multiSupplier ? 'This saved request has multiple suppliers. Record the agreed freight for each supplier.' : 'Create the order for the selected supplier.'} The supplier confirms before you record the offline payment.</p>
         {!rfq && (
           <div className="form-grid mo-grid-3">
-            <TextField rule="charge" field="freight" label="Freight (₹)" inputMode="decimal" value={f.freight} onChange={(e) => setF({ ...f, freight: e.target.value })} />
+            {acceptedFreight != null ? <p>Accepted freight <strong>{inr(acceptedFreight)}</strong></p>
+              : multiSupplier ? [...suppliers].map(([id, name]) => <TextField key={id} rule="charge" field={`freight-${id}`}
+                label={`Freight for ${name || 'supplier'} (₹)`} required inputMode="decimal" value={supplierFreight[id] || ''}
+                onChange={(event) => setSupplierFreight({ ...supplierFreight, [id]: event.target.value })} />)
+                : <TextField rule="charge" field="freight" label="Freight (₹)" inputMode="decimal" value={f.freight} onChange={(e) => setF({ ...f, freight: e.target.value })} />}
             <TextField rule="charge" field="installation" label="Installation (₹)" inputMode="decimal" value={f.installation} onChange={(e) => setF({ ...f, installation: e.target.value })} />
             <TextField rule="charge" field="service" label="Service (₹)" inputMode="decimal" value={f.service} onChange={(e) => setF({ ...f, service: e.target.value })} />
           </div>
@@ -545,6 +559,7 @@ export function Payouts() {
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
   const [sel, setSel] = useState(null);
+  const [manageId, setManageId] = useState(null);
   const outcome = useOutcome(reload, null, sel?.id, id => setSel(current => current?.id === id ? null : current));
   const [ref, setRef] = useState('');
   const [err, setErr] = useState('');
@@ -556,7 +571,7 @@ export function Payouts() {
   }
   return (
     <div className="payouts-page">
-      <PageHead sub="Funds are held until the hospital confirms delivery. Pay the supplier from your bank, then record the reference here." />
+      <PageHead sub="Review payment milestones, then record the transfer and confirmed bank credit." />
       <section className="payouts-queue" aria-label="Supplier Payouts Queue">
         <div className="payouts-queue__head">
           <h2 className="payouts-queue__title">Supplier Payouts Queue</h2>
@@ -599,9 +614,15 @@ export function Payouts() {
                         {p.gross_amount != null && <div className="muted small">Order {inr(p.gross_amount)}</div>}
                         {p.platform_fee != null && <div className="muted small">Fee {inr(p.platform_fee)}</div>}
                       </td>
-                      <td><StateBadge status={p.status} /></td>
+                      <td><StateBadge status={p.status} />
+                        {p.bank_credit_target_on && <div className="muted small">Target {dateText(p.bank_credit_target_on)}</div>}
+                        {p.bank_credit_target_on && p.status !== 'released' && p.status !== 'reversed' && new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' }) > p.bank_credit_target_on &&
+                          <span className="badge badge--bad">Overdue</span>}
+                      </td>
                       <td className="is-num payouts-queue__action">
-                        {p.status === 'eligible'
+                        {p.dispatch_payout_policy
+                          ? <button type="button" className="btn btn--small" onClick={() => setManageId(p.id)}>Instalments</button>
+                          : p.status === 'eligible'
                           ? <button type="button" className="btn btn--small" onClick={() => { setSel(p); setRef(''); setErr(''); }}>Release</button>
                           : p.bank_reference && <span className="muted small">{p.bank_reference}</span>}
                       </td>
@@ -622,8 +643,91 @@ export function Payouts() {
           <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setSel(null)}>Back</button><button className="btn" disabled={outcome.held}>Mark as released</button></div>
         </ValidatedForm>
       </Dialog>
+      {manageId && <DispatchPayoutDialog payout={data?.payouts.find((p) => p.id === manageId)}
+        close={() => setManageId(null)} reload={reload} />}
     </div>
   );
+}
+
+function DispatchPayoutDialog({ payout, close, reload }) {
+  const [note, setNote] = useState('');
+  const [references, setReferences] = useState({});
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const outcome = useOutcome(reload);
+  if (!payout) return null;
+  async function save(path, body) {
+    if (busy || outcome.held) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      await api(`/admin/payouts/${payout.id}/${path}`, { method: 'POST', body });
+      await reload();
+    } catch (error) {
+      if (!outcome.uncertain(error)) setProblem(error.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Dialog open onClose={close} title={`Payout for ${payout.order_number}`}>
+    <div className="stack">
+      <Alert>{problem}</Alert>
+      {outcome.notice}
+      {Boolean(payout.claim_open) && <Alert kind="warn">An open claim is holding new transfers.</Alert>}
+      {payout.dispatch_evidence_url && <FileLink url={payout.dispatch_evidence_url}>Review dispatch evidence</FileLink>}
+      {!payout.dispatch_verified_at && payout.dispatch_evidence_url && <form className="stack" onSubmit={(event) => {
+        event.preventDefault();
+        save('verify-dispatch', { note });
+      }}>
+        <TextField label="Dispatch verification note" required value={note} onChange={(event) => setNote(event.target.value)} />
+        <div><button type="submit" className="btn" disabled={busy || outcome.held}>Verify dispatch</button></div>
+      </form>}
+      {payout.instalments.map((line) => {
+        const reference = line.bank_reference || references[line.id] || '';
+        const authorized = (line.instalment_no === 1 ? payout.dispatched_at : payout.dispatch_verified_at)
+          && !payout.claim_open && payout.status === 'eligible';
+        return <section className="stack" key={line.id}>
+          <h3>{line.instalment_no === 1 ? 'At dispatch' : 'After verified dispatch'} · {inr(line.amount)}</h3>
+          {line.credited_at ? <p>Bank credit confirmed · {line.bank_reference}</p> : authorized || line.submitted_at ? <>
+            <TextField label="Bank reference" value={reference} readOnly={Boolean(line.bank_reference)}
+              onChange={(event) => setReferences({ ...references, [line.id]: event.target.value })} />
+            <div>
+              <button type="button" className="btn" disabled={busy || outcome.held || !reference.trim()} onClick={() => save(
+                `instalments/${line.instalment_no}/record`, { bank_reference: reference, credited: Boolean(line.submitted_at) },
+              )}>{line.submitted_at ? 'Confirm bank credit' : 'Record submitted bank transfer'}</button>
+            </div>
+          </> : <p>Waiting for the payout milestone or hold to clear.</p>}
+        </section>;
+      })}
+    </div>
+  </Dialog>;
+}
+
+function QualityCaseEvidence({ data }) {
+  const { dispute, transport, negotiation, quotation } = data;
+  const specs = Object.entries(parseSpecs(dispute.purchased_specifications));
+  return <div className="stack">
+    <Facts rows={[
+      ['Purchased item', dispute.item_name],
+      ['Reported specification', dispute.promised_specification],
+      ['Evidence', dispute.quality_evidence_url && <FileLink url={dispute.quality_evidence_url}>Open private evidence</FileLink>],
+      ['RFQ freight', quotation && inr(quotation.freight_charge)],
+      ['RFQ service terms', quotation?.service_terms],
+    ]} />
+    {dispute.quality_order_item_id && (
+      <details><summary>Purchased specifications</summary>
+        {specs.length ? <Facts rows={specs} /> : <p>No purchased specification snapshot is available for this item.</p>}
+      </details>
+    )}
+    {[['Transport conversation', transport], ['Product negotiations', negotiation]].map(([title, messages]) => (
+      <details key={title}><summary>{title} ({messages.length})</summary>
+        {messages.map((message) => <p key={message.id}>
+          <strong>{message.sender}</strong> · {dateText(message.created_at)} ·{' '}
+          {message.offer_amount != null && <>{inr(message.offer_amount)} per unit · </>}{message.body}
+        </p>)}
+      </details>
+    ))}
+  </div>;
 }
 
 export function Disputes() {
@@ -638,6 +742,9 @@ export function Disputes() {
   const outcome = useOutcome(reload, null, sel?.id, id => setSel(current => current?.id === id ? null : current));
   const [resolution, setResolution] = useState('release');
   const [note, setNote] = useState('');
+  const [reviewed, setReviewed] = useState(false);
+  const [recovery, setRecovery] = useState('');
+  const evidence = useLoad(sel?.id ? `/admin/disputes/${sel.id}/evidence` : null, { refresh: false });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -645,7 +752,7 @@ export function Disputes() {
     if (outcome.held) return;
     e.preventDefault(); setErr(''); setBusy(true);
     try {
-      const r = await api(`/admin/disputes/${sel.id}/resolve`, { method: 'POST', body: { resolution, note } });
+      const r = await api(`/admin/disputes/${sel.id}/resolve`, { method: 'POST', body: { resolution, note, quality_reviewed: reviewed, recovery_note: recovery } });
       toast(r.pending ? 'Refund submitted; dispute stays open until Razorpay confirms.' : 'Dispute resolved');
       setSel(null); reload();
     } catch (e2) { if (!outcome.uncertain(e2)) setErr(e2.fields?.note || e2.message); } finally { setBusy(false); }
@@ -741,7 +848,7 @@ export function Disputes() {
                           {d.status === 'open' && (
                             <div className="disputes-actions">
                               <button type="button" className="btn btn--quiet btn--small" onClick={() => reconcile(d)}>Check refund status</button>
-                              {!refundPending && <button type="button" className="btn btn--small" onClick={() => { setSel(d); setResolution(refunds.length ? 'refund' : 'release'); setNote(d.resolution_note || ''); setErr(''); }}>{refunded > 0 ? 'Refund remaining balance' : refunds.some((r) => r.status === 'failed') ? 'Retry refund' : 'Decide'}</button>}
+                              {!refundPending && <button type="button" className="btn btn--small" onClick={() => { setSel(d); setResolution(refunds.length ? 'refund' : d.dispatch_payout_policy ? 'close' : 'release'); setReviewed(false); setRecovery(''); setNote(d.resolution_note || ''); setErr(''); }}>{refunded > 0 ? 'Refund remaining balance' : refunds.some((r) => r.status === 'failed') ? 'Review failed refund' : 'Decide'}</button>}
                             </div>
                           )}
                         </td>
@@ -760,13 +867,22 @@ export function Disputes() {
           {outcome.notice}
           <Alert>{err}</Alert>
           <p className="muted">“{sel?.reason}”</p>
+          <ReadError compact {...evidence} />
+          {evidence.data && <QualityCaseEvidence data={evidence.data} />}
+          {sel?.dispatch_payout_policy && resolution === 'refund' && <>
+            <label><input type="checkbox" checked={reviewed} onChange={(event) => setReviewed(event.target.checked)} />
+              {' '}I reviewed the order history and confirmed a specification mismatch.
+            </label>
+            <AreaField label="Recovery decision if a supplier transfer was submitted" optional maxLength={1000}
+              value={recovery} onChange={(event) => setRecovery(event.target.value)} />
+          </>}
           <SelectField rule="resolution" field="resolution" label="Outcome" value={resolution} onChange={(e) => setResolution(e.target.value)}>
             <option value="release">Supplier is right: complete the order and make the payout ready</option>
             <option value="refund">Hospital is right: refund the payment and cancel the order</option>
             <option value="close">Close with no change: the order continues as it was</option>
           </SelectField>
           <AreaField rule="decision" field="note" label="Note for both sides" value={note} onChange={(e) => setNote(e.target.value)} error={err} />
-          <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setSel(null)}>Back</button><button className={`btn${resolution === 'refund' ? ' btn--danger' : ''}`} disabled={busy || outcome.held}>Save decision</button></div>
+          <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setSel(null)}>Back</button><button className={`btn${resolution === 'refund' ? ' btn--danger' : ''}`} disabled={busy || outcome.held || (sel?.dispatch_payout_policy && resolution === 'refund' && (!reviewed || !evidence.data))}>Save decision</button></div>
         </ValidatedForm>
       </Dialog>
     </>

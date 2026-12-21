@@ -11,7 +11,12 @@ const { marketplaceEligibility } = require('./products');
 const { currentQuote, destinationSchema, itemsSchema, parseJson } = require('../services/transport');
 const { toPaise } = require('../services/money');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const { assertNoContact } = require('../utils/contactGuard');
+
+function changed(thread) {
+  realtime.transportChanged({ hospitalId: thread.hospital_id, supplierId: thread.supplier_id });
+}
 
 router.use(authenticate, guardSupplierBusiness);
 
@@ -51,7 +56,7 @@ router.post('/', hospitalBuyer, asyncHandler(async (req, res) => {
     items: itemsSchema,
     destination: destinationSchema,
   }).parse(req.body);
-  const id = await withTransaction(async (conn) => {
+  const out = await withTransaction(async (conn) => {
     const [products] = await conn.query(
       `SELECT p.id, p.name, p.min_order_qty, p.supplier_id FROM products p
        JOIN suppliers s ON s.id = p.supplier_id JOIN supplier_verification sv ON sv.supplier_id = s.id
@@ -70,9 +75,10 @@ router.post('/', hospitalBuyer, asyncHandler(async (req, res) => {
     await notify.toSupplier(conn, products[0].supplier_id, {
       event: 'transport_request', title: 'New transport request', entityType: 'transport', entityId: created.insertId,
     });
-    return created.insertId;
+    return { id: created.insertId, thread: { hospital_id: req.user.hospitalId, supplier_id: products[0].supplier_id } };
   });
-  res.status(201).json({ id });
+  changed(out.thread);
+  res.status(201).json({ id: out.id });
 }));
 
 router.get('/:id', asyncHandler(async (req, res) => {
@@ -94,14 +100,14 @@ router.get('/:id', asyncHandler(async (req, res) => {
 router.post('/:id/messages', asyncHandler(async (req, res) => {
   const body = z.object({ message: str(3000), client_id: z.string().regex(/^[\w-]{8,64}$/) }).parse(req.body);
   assertNoContact(body.message);
-  const id = await withTransaction(async (conn) => {
+  const out = await withTransaction(async (conn) => {
     const { thread, party } = await loadThread(conn, req, true);
     const [[existing]] = await conn.query(
       'SELECT id, body FROM transport_messages WHERE thread_id = ? AND author_id = ? AND client_id = ?',
       [thread.id, req.user.id, body.client_id]);
     if (existing) {
       if (existing.body !== body.message) throw new ApiError(409, 'This message identifier was already used');
-      return existing.id;
+      return { id: existing.id };
     }
     const [result] = await conn.query(
       'INSERT INTO transport_messages (thread_id, author_id, client_id, body) VALUES (?, ?, ?, ?)',
@@ -109,41 +115,45 @@ router.post('/:id/messages', asyncHandler(async (req, res) => {
     const payload = { event: 'transport_message', title: 'New transport message', entityType: 'transport', entityId: thread.id };
     if (party.supplier) await notify.toHospital(conn, thread.hospital_id, payload);
     else await notify.toSupplier(conn, thread.supplier_id, payload);
-    return result.insertId;
+    return { id: result.insertId, thread };
   });
-  res.status(201).json({ id });
+  if (out.thread) changed(out.thread);
+  res.status(201).json({ id: out.id });
 }));
 
 router.post('/:id/quotes', asyncHandler(async (req, res) => {
   const { amount } = z.object({ amount: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/) }).parse(req.body);
-  const id = await withTransaction(async (conn) => {
+  const out = await withTransaction(async (conn) => {
     const { thread, party } = await loadThread(conn, req, true);
     if (!party.supplier) throw new ApiError(403, 'Only the supplier can quote freight');
-    const latest = await currentQuote(conn, thread.id);
+    const latest = await currentQuote(conn, thread.id, { lock: true });
     const amountPaise = toPaise(amount);
-    if (latest && Number(latest.amount_paise) === amountPaise) return latest.id;
+    if (latest && Number(latest.amount_paise) === amountPaise) return { id: latest.id };
     const [result] = await conn.query(
       `INSERT INTO transport_quotes (thread_id, version, amount_paise, proposed_by) VALUES (?, ?, ?, ?)`,
       [thread.id, (latest?.version || 0) + 1, amountPaise, req.user.id]);
     await notify.toHospital(conn, thread.hospital_id, {
       event: 'transport_quote', title: 'Transport quote available', entityType: 'transport', entityId: thread.id,
     });
-    return result.insertId;
+    return { id: result.insertId, thread };
   });
-  res.status(201).json({ id });
+  if (out.thread) changed(out.thread);
+  res.status(201).json({ id: out.id });
 }));
 
 router.post('/:id/quotes/:quoteId/accept', hospitalBuyer, asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const updated = await withTransaction(async (conn) => {
     const { thread } = await loadThread(conn, req, true);
-    const quote = await currentQuote(conn, thread.id);
+    const quote = await currentQuote(conn, thread.id, { lock: true });
     if (Number(quote?.id) !== idParam(req, 'quoteId')) throw new ApiError(409, 'Review the latest transport quote');
     if (quote.accepted_at) return;
     await conn.query('UPDATE transport_quotes SET accepted_by = ?, accepted_at = NOW() WHERE id = ?', [req.user.id, quote.id]);
     await notify.toSupplier(conn, thread.supplier_id, {
       event: 'transport_accepted', title: 'Transport quote accepted', entityType: 'transport', entityId: thread.id,
     });
+    return thread;
   });
+  if (updated) changed(updated);
   res.json({ accepted: true });
 }));
 
