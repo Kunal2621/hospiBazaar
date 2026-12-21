@@ -21,7 +21,8 @@ export function WarrantyList({ base, party }) {
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
     <div className="hb-ws-page">
-      <PageHead title="Warranty" sub="Created automatically when an order is completed." />
+      {party === 'supplier' ? <h1 className="sr-only">Warranty Claims</h1> :
+        <PageHead title="Warranty" sub="Created automatically when an order is completed." />}
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.warranties.length === 0 && <Empty title="No warranties yet">Warranty details appear here once an order is completed.</Empty>}
@@ -37,11 +38,12 @@ export function WarrantyList({ base, party }) {
             <table className="hb-ws-table">
               <thead>
                 <tr className="hb-ws-thead-row">
-                  <th className="hb-ws-th">Item</th>
+                  {party === 'supplier' && <th className="hb-ws-th">Order</th>}
+                  <th className="hb-ws-th">{party === 'supplier' ? 'Equipment' : 'Item'}</th>
                   <th className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
-                  <th className="hb-ws-th">{party === 'hospital' ? 'Coverage / serial number' : 'Serial number'}</th>
+                  {party !== 'supplier' && <th className="hb-ws-th">Coverage / serial number</th>}
                   <th className="hb-ws-th">Covered until</th>
-                  <th className="hb-ws-th hb-ws-th--num">{party === 'hospital' ? 'Action' : ''}</th>
+                  <th className="hb-ws-th hb-ws-th--num">{party === 'hospital' ? 'Action' : 'Service'}</th>
                 </tr>
               </thead>
               <tbody>
@@ -86,10 +88,11 @@ function WarrantyRow({ w, base, party }) {
   }
   return (
     <tr className="hb-ws-tr">
+      {party === 'supplier' && <td className="hb-ws-td">{w.order_id ? <Link to={`${base}/orders/${w.order_id}`}>{w.order_number}</Link> : w.order_number}</td>}
       <td className="hb-ws-td">
         <div className="hb-ws-cell-strong">{w.item_name}</div>
-        <div className="hb-ws-cell-sub">{party === 'hospital' && w.order_id
-          ? <Link to={`${base}/orders/${w.order_id}`}>{w.order_number}</Link> : w.order_number}{w.model_number ? ` · ${w.model_number}` : ''}</div>
+        {party !== 'supplier' && <div className="hb-ws-cell-sub">{party === 'hospital' && w.order_id
+          ? <Link to={`${base}/orders/${w.order_id}`}>{w.order_number}</Link> : w.order_number}{w.model_number ? ` · ${w.model_number}` : ''}</div>}
       </td>
       <td className="hb-ws-td">
         {party === 'hospital' ? (
@@ -98,7 +101,7 @@ function WarrantyRow({ w, base, party }) {
           w.hospital_name
         )}
       </td>
-      <td className="hb-ws-td">
+      {party !== 'supplier' && <td className="hb-ws-td">
         {party === 'hospital' && w.warranty_months != null && <div>{w.warranty_months} months</div>}
         {edit ? (
           <div className="hb-ws-edit-stack">
@@ -109,7 +112,7 @@ function WarrantyRow({ w, base, party }) {
         ) : (
           row.serial_number || <span className="hb-ws-muted">Not added</span>
         )}
-      </td>
+      </td>}
       <td className="hb-ws-td">
         <div className="hb-ws-badges">
           <span>{w.expires_on ? dateText(w.expires_on) : '—'}</span>
@@ -117,6 +120,7 @@ function WarrantyRow({ w, base, party }) {
         </div>
       </td>
       <td className="hb-ws-td hb-ws-td--num">
+        {party === 'supplier' && w.open_tickets != null && <span>{w.open_tickets} open</span>}
         {party === 'hospital' && (
           edit ? (
             <div className="hb-ws-actions">
@@ -140,7 +144,7 @@ export function ServiceList({ base, party }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
-    withPageParams('/service-requests', { page, limit: 20 }),
+    withPageParams('/service-requests', { page, limit: 20, ...(party === 'supplier' && status ? { status } : {}) }),
     { keepPrevious: true }
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
@@ -156,11 +160,18 @@ export function ServiceList({ base, party }) {
           statuses={data?.requests.map(ticket => ticket.status) || []} placeholder="Ticket number or equipment" />
         <Link className="btn btn--quiet btn--small" to={base}>Back</Link>
         <Link className="btn btn--small hb-ws-btn-primary" to={`${base}/service/new`}>New Service Ticket</Link>
-      </div> : <PageHead title="Service requests" sub="Issues raised on items under warranty." />}
+      </div> : <div className="hospital-list-toolbar">
+        <h1 className="sr-only">Service &amp; Calibration Queue</h1>
+        <label>Ticket status <select className="input" value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
+          <option value="">All tickets</option>
+          {['open', 'acknowledged', 'in_progress', 'resolved', 'closed'].map(value => <option key={value} value={value}>{label(value)}</option>)}
+        </select></label>
+        <Link className="btn btn--small btn--quiet" to={base}>Back</Link>
+      </div>}
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.requests.length === 0 && (
-        <Empty title="No service requests">
+        <Empty title={party === 'supplier' && status ? 'No tickets with this status' : 'No service requests'}>
           {party === 'hospital' ? 'Raise a request from the Warranty page when something needs attention.' : 'Requests from hospitals show up here.'}
         </Empty>
       )}
@@ -428,7 +439,7 @@ export function ServiceDetail({ base, party }) {
                     </SelectField>
                   )}
                   <div className="hb-ws-form-grid__full">
-                    <AreaField rule="message" field="message" label="Add an update" value={msg} onChange={(e) => setMsg(e.target.value)} />
+                    <AreaField rule="message" field="message" label={party === 'supplier' ? 'Engineer resolution notes' : 'Add an update'} value={msg} onChange={(e) => setMsg(e.target.value)} />
                   </div>
                 </div>
               </div>
@@ -436,7 +447,7 @@ export function ServiceDetail({ base, party }) {
                 {party === 'hospital' && (
                   <button type="button" className="btn btn--quiet hb-ws-btn-secondary" onClick={close} disabled={busy}>Close request</button>
                 )}
-                <button className="btn hb-ws-btn-primary" disabled={busy || !msg.trim()}>{party === 'hospital' ? 'Post Note' : 'Send update'}</button>
+                <button className="btn hb-ws-btn-primary" disabled={busy || !msg.trim()}>{party === 'hospital' ? 'Post Note' : 'Update Ticket'}</button>
               </div>
             </ValidatedForm>
           )}

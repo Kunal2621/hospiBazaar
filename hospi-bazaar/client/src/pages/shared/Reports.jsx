@@ -9,6 +9,7 @@ import { ReportDownload, ReportFilters, ReportingCharts, useReportFilter } from 
 export default function Reports() {
   const { user } = useAuth();
   const hospital = user?.type === 'hospital_user';
+  const supplier = user?.type === 'supplier_user';
   const filter = useReportFilter('12m');
   const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/reports/summary?${filter.query}`);
   const t = data?.totals;
@@ -17,7 +18,7 @@ export default function Reports() {
   return (
     <div className="hb-reports">
       {hospital ? <h1 className="sr-only">Procurement Reports (IST)</h1> : <div className="hb-rpt-head">
-        <PageHead title="Reports" sub={intro}>
+        <PageHead title={supplier ? 'Supplier Reports (IST)' : 'Reports'} sub={intro}>
           <ReportDownload filter={filter} data={data} />
         </PageHead>
       </div>}

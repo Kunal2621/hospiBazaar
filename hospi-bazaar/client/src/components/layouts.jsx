@@ -225,6 +225,16 @@ function hospitalHeaderAction(pathname, role) {
   return null;
 }
 
+function supplierPageTitle(pathname) {
+  const [, , section, record] = pathname.split('/');
+  return {
+    verification: 'Supplier Verification', products: record === 'new' ? 'Add Product' : record ? 'Edit Product' : 'Products',
+    rfqs: record ? 'RFQ Detail' : 'Incoming RFQs', negotiations: record ? 'Negotiation Detail' : 'Negotiations',
+    orders: record ? 'Order Detail' : 'Orders & Dispatch', warranty: 'Warranty Claims',
+    service: record ? 'Service Detail' : 'Service Tickets', reports: 'Reports (IST)',
+  }[section] || 'Supplier Overview';
+}
+
 const NAV = {
   hospital_user: {
     title: 'My Hospital',
@@ -246,13 +256,15 @@ const NAV = {
     title: 'My Business',
     items: [
       { to: '/supplier', label: 'Overview', icon: LayoutDashboard, end: true },
+      { to: '/supplier/verification', label: 'Verification', icon: ShieldCheck },
       { to: '/supplier/products', label: 'Products', icon: Package },
-      { to: '/supplier/rfqs', label: 'RFQs and quotations', icon: FileText },
+      { to: '/supplier/rfqs', label: 'Incoming RFQs', icon: FileText },
       { to: '/supplier/negotiations', label: 'Negotiations', icon: MessagesSquare },
-      { to: '/supplier/orders', label: 'Orders', icon: ReceiptText },
-      { to: '/supplier/reports', label: 'Reports', icon: BarChart3, supplierRoles: SUPPLIER_REPORT_ROLES },
-      { to: '/supplier/warranty', label: 'Warranty', icon: ShieldCheck },
-      { to: '/supplier/service', label: 'Service requests', icon: Wrench },
+      { to: '/supplier/orders', label: 'Orders & Dispatch', icon: ReceiptText },
+      { to: '/supplier/reports', label: 'Reports (IST)', icon: BarChart3, supplierRoles: SUPPLIER_REPORT_ROLES },
+      { to: '/supplier/warranty', label: 'Warranty Claims', icon: ShieldCheck },
+      { to: '/supplier/service', label: 'Service Tickets', icon: Wrench },
+      { to: '/account', label: 'Security & Account', icon: UserCog },
     ],
   },
   admin: {
@@ -391,20 +403,30 @@ function AppShell() {
   const nav = NAV[user.type];
   const role = user.type === 'admin' ? user.adminRole : user.type === 'supplier_user' ? user.supplierRole : user.hospitalRole;
 
+  const supplierPanel = user.type === 'supplier_user' && /^\/supplier(?:\/|$)/.test(pathname);
+  const panelTitle = hospitalPanel ? hospitalPageTitle(pathname) : supplierPanel ? supplierPageTitle(pathname) : '';
+  const supplierCompany = supplierProfile.data?.supplier;
+  const allowSupplierPath = pathname.replace(/\/$/, '') === '/supplier/verification';
+  const supplierCanAdd = supplierPanel && !supplierLocked;
   const hospitalAction = hospitalPanel ? hospitalHeaderAction(pathname, role) : null;
 
   return (
-    <div className={hospitalPanel ? "shell shell--hospital-panel" : "shell"}>
+    <div className={hospitalPanel ? "shell shell--hospital-panel" : supplierPanel ? "shell shell--supplier-panel" : "shell"}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className={`shell__scrim${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden />
       <aside id="app-sidebar" ref={sideRef} className={`shell__side${open ? ' is-open' : ''}`} aria-label="Sidebar" aria-hidden={isMobile && !open ? 'true' : undefined}>
         {hospitalPanel ? <>
           <Link to="/hospital" className="hospital-brand"><Cross aria-hidden size={28} />HospiBazaar</Link>
           <HospitalIdentity user={user} />
+        </> : supplierPanel ? <>
+          <Link to="/supplier" className="hospital-brand"><Cross aria-hidden size={28} />HospiBazaar</Link>
+          <div className="overview-identity"><strong>{supplierCompany?.company_name || 'Supplier Portal'}</strong>
+            {supplierCompany?.city && <small>{supplierCompany.city}{supplierCompany.state && `, ${supplierCompany.state}`} · Supplier Portal</small>}
+          </div>
         </> : <Brand to={homeFor(user)} />}
         <nav className="shell__nav" aria-label={nav.title}>
-          {!hospitalPanel && <span className="shell__heading">{nav.title}</span>}
-          {nav.items.filter((item) => canAccessItem(user, item) && (!supplierLocked || item.to === '/supplier')).map((item) => {
+          {!panelTitle && <span className="shell__heading">{nav.title}</span>}
+          {nav.items.filter((item) => canAccessItem(user, item) && (!supplierLocked || ['/supplier/verification', '/account'].includes(item.to))).map((item) => {
             const Icon = item.icon;
             if (!item.to) {
               return (
@@ -416,7 +438,7 @@ function AppShell() {
             }
             return (
               <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `shell__link${isActive ? ' is-active' : ''}`}>
-                <Icon size={18} aria-hidden /> {supplierLocked ? 'Verification status' : item.label}
+                <Icon size={18} aria-hidden /> {item.label}
               </NavLink>
             );
           })}
@@ -436,7 +458,7 @@ function AppShell() {
       </aside>
       <div className="shell__main">
         <div className="shell__bar">
-          {hospitalPanel ? <strong>{hospitalPageTitle(pathname)}</strong> : <Brand to={homeFor(user)} />}
+          {panelTitle ? <strong>{panelTitle}</strong> : <Brand to={homeFor(user)} />}
           <div className="shell__bar-actions">
             <NotificationBell homePath={homeFor(user)} />
             <button ref={menuToggleRef} type="button" className="icon-button" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="app-sidebar">
@@ -445,16 +467,17 @@ function AppShell() {
           </div>
         </div>
         <div className="topline">
-          {hospitalPanel && <div className="overview-toolbar-title"><strong>{hospitalPageTitle(pathname)}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
+          {panelTitle && <div className="overview-toolbar-title"><strong>{panelTitle}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
           <NotificationBell homePath={homeFor(user)} />
+          {supplierCanAdd && pathname.replace(/\/$/, '') === '/supplier' && <Link className="btn btn--small" to="/supplier/products/new">Add Product</Link>}
           {hospitalAction && <Link className="btn btn--small" to={hospitalAction[0]}>{hospitalAction[1]}</Link>}
           {hospitalOverview && <div id="hospital-cart-action" />}
         </div>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />
           <main><ErrorBoundary embedded>
-            {supplierLocked && pathname.startsWith('/supplier/') ? (
-              !supplierProfile.data && !supplierProfile.failure ? <Loading /> : <Navigate to="/supplier" replace />
+            {supplierLocked && supplierPanel && !allowSupplierPath && pathname.replace(/\/$/, '') !== '/supplier' ? (
+              !supplierProfile.data && !supplierProfile.failure ? <Loading /> : <Navigate to="/supplier/verification" replace />
             ) : <Outlet />}
           </ErrorBoundary></main>
         </div>
