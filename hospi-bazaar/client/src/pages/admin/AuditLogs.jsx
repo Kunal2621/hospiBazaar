@@ -3,10 +3,12 @@ import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
 import { ReadError } from '../../components/errors/ReadError.jsx';
-import { dateTimeText, useLoad, usePageClamp } from '../../lib.js';
+import { useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Loading, SelectField, TextField } from '../../components/ui.jsx';
-import { Empty, PageHead, Pagination } from '../../components/common.jsx';
+import { Empty, Pagination } from '../../components/common.jsx';
+
+const auditTimestamp = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 
 export default function AuditLogs() {
   const [params, setParams] = useSearchParams();
@@ -52,14 +54,6 @@ export default function AuditLogs() {
 
   return (
     <div className="audit-logs">
-      <PageHead
-        sub="Read-only record of administrative, verification, catalog, user and financial state changes. Sensitive fields are redacted."
-      >
-        {(q || action || entityType || batchId || from || to) && (
-          <button type="button" className="btn btn--quiet btn--small" onClick={clearFilters}>Clear filters</button>
-        )}
-      </PageHead>
-
       <section className="audit-logs__card audit-logs__filters" aria-label="Audit log filters">
         <div className="toolbar audit-logs__toolbar">
           <div className="usearch audit-logs__search">
@@ -105,6 +99,9 @@ export default function AuditLogs() {
             placeholder="Optional UUID"
             onChange={(e) => { setBatchId(e.target.value.trim()); setPage(1); }}
           />
+          {(q || action || entityType || batchId || from || to) && (
+            <button type="button" className="btn btn--quiet btn--small" onClick={clearFilters}>Clear filters</button>
+          )}
         </div>
       </section>
 
@@ -125,10 +122,10 @@ export default function AuditLogs() {
               <thead>
                 <tr>
                   <th className="audit-logs__col-expand" aria-label="Expand" />
-                  <th>When</th>
+                  <th>Timestamp (IST)</th>
                   <th>Actor</th>
-                  <th>Action</th>
-                  <th>Entity</th>
+                  <th>Event</th>
+                  <th>Target</th>
                   <th className="audit-logs__col-end">IP</th>
                 </tr>
               </thead>
@@ -152,7 +149,7 @@ export default function AuditLogs() {
                             </button>
                           )}
                         </td>
-                        <td className="small audit-logs__time">{dateTimeText(row.created_at)}</td>
+                        <td className="small audit-logs__time">{row.created_at && auditTimestamp.format(new Date(row.created_at))}</td>
                         <td>
                           <span className="audit-logs__actor">{row.actor_name || 'System'}</span>
                           {row.actor_email && <div className="muted small">{row.actor_email}</div>}
