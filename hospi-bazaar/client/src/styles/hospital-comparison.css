@@ -1,0 +1,51 @@
+.hospital-comparison {
+  min-width: 0;
+}
+
+.hospital-comparison__disclosure {
+  padding: 0.75rem 1rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.hospital-comparison details[open] > summary {
+  border-bottom: 1px solid var(--border);
+}
+
+.hospital-comparison__matrix thead th {
+  min-width: 10rem;
+  overflow-wrap: anywhere;
+}
+
+.hospital-comparison__matrix tbody th {
+  font-weight: 600;
+}
+
+.hospital-comparison__search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+
+.hospital-comparison__search .field {
+  flex: 0 1 22rem;
+  min-width: 0;
+  margin: 0;
+}
+
+.hospital-comparison__candidates {
+  padding: 0 1rem 0.75rem;
+}
+
+.hospital-comparison__candidate {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
