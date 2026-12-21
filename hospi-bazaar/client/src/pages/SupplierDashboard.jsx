@@ -1,12 +1,12 @@
+import { createPortal } from 'react-dom';
 import '../styles/supplier-dashboard.css';
 import { ReadError } from '../components/errors/ReadError.jsx';
 import { useState } from 'react';
 import { ExternalLink, FileText } from 'lucide-react';
 import { api, ApiError, uploadFile } from '../api.js';
-import VerifiedSupplierBadge from '../components/VerifiedSupplierBadge.jsx';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { Alert, Loading, StatusBadge, Timeline, useToast } from '../components/ui.jsx';
-import { FileLink } from '../components/common.jsx';
+import { FileLink, StateBadge, Pagination } from '../components/common.jsx';
 import { inr, useLoad } from '../lib.js';
 
 const STATUS_COPY = {
@@ -49,16 +49,15 @@ const statusTone = (status) => {
   return 'pending';
 };
 
-export default function SupplierDashboard() {
+export function SupplierVerification() {
   const profile = useLoad('/suppliers/me');
   const data = profile.data;
-  const verified = data?.verification?.verification_status === 'verified' && data?.supplier?.account_status !== 'suspended';
-  const { data: summary } = useLoad(verified ? '/summary' : null);
   const checklist = useLoad('/suppliers/me/checklist');
   const checks = checklist.data?.checks || [];
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [documentType, setDocumentType] = useState('business_proof');
+  const [expiry, setExpiry] = useState('');
   const toast = useToast();
 
   const load = () => Promise.all([profile.reload(), checklist.reload()]);
@@ -78,7 +77,7 @@ export default function SupplierDashboard() {
     setError('');
     try {
       const uploaded = await uploadFile(file);
-      await api('/suppliers/me/documents', { method: 'POST', body: { document_type: documentType, file_url: uploaded.url } });
+      await api('/suppliers/me/documents', { method: 'POST', body: { document_type: documentType, file_url: uploaded.url, valid_until: expiry || undefined } });
       await load();
       toast('Verification document submitted');
     } catch (e) {
@@ -92,236 +91,28 @@ export default function SupplierDashboard() {
   const { supplier: s, verification: v } = data;
   const status = v.verification_status;
   const tone = statusTone(status);
-  const showOverview = status === 'verified' && Boolean(summary);
-  const showChecklist = status !== 'verified';
-  const payoutPendingAmount = summary ? Number(summary.payout_pending) || 0 : 0;
 
-  const queueRows = showOverview
-    ? [
-        {
-          id: 'orders-confirm',
-          area: 'Orders',
-          text: 'Orders to confirm',
-          value: summary.orders_to_confirm,
-          statusText: summary.orders_to_confirm > 0 ? 'Action needed' : 'Clear',
-          pillTone: summary.orders_to_confirm > 0 ? 'amber' : 'green',
-          to: '/supplier/orders',
-          action: 'Review',
-        },
-        {
-          id: 'orders-dispatch',
-          area: 'Orders',
-          text: 'Paid orders to dispatch',
-          value: summary.orders_to_dispatch,
-          statusText: summary.orders_to_dispatch > 0 ? 'Ready to dispatch' : 'Clear',
-          pillTone: summary.orders_to_dispatch > 0 ? 'amber' : 'green',
-          to: '/supplier/orders',
-          action: 'Dispatch',
-        },
-        {
-          id: 'rfqs',
-          area: 'RFQs',
-          text: 'RFQs waiting for a quote',
-          value: summary.rfqs_to_quote,
-          statusText: summary.rfqs_to_quote > 0 ? 'Quote needed' : 'Clear',
-          pillTone: summary.rfqs_to_quote > 0 ? 'open' : 'green',
-          to: '/supplier/rfqs',
-          action: 'Respond',
-        },
-        {
-          id: 'negotiations',
-          area: 'Negotiations',
-          text: 'Offers waiting for your reply',
-          value: summary.negotiations_awaiting_you,
-          statusText: summary.negotiations_awaiting_you > 0 ? 'Reply needed' : 'Clear',
-          pillTone: summary.negotiations_awaiting_you > 0 ? 'amber' : 'green',
-          to: '/supplier/negotiations',
-          action: 'Reply',
-        },
-        {
-          id: 'service',
-          area: 'Service',
-          text: 'Open service requests',
-          value: summary.open_tickets,
-          statusText: summary.open_tickets > 0 ? 'Open' : 'Clear',
-          pillTone: summary.open_tickets > 0 ? 'open' : 'green',
-          to: '/supplier/service',
-          action: 'Open',
-        },
-        {
-          id: 'products',
-          area: 'Catalog',
-          text: 'Live products',
-          value: summary.live_products,
-          statusText: summary.live_products > 0 ? 'Active' : 'None live',
-          pillTone: summary.live_products > 0 ? 'green' : 'neutral',
-          to: '/supplier/products',
-          action: 'Manage',
-        },
-        {
-          id: 'payouts',
-          area: 'Payouts',
-          text: 'Payouts on the way',
-          value: inr(summary.payout_pending),
-          statusText: payoutPendingAmount > 0 ? 'Pending' : 'Settled',
-          pillTone: payoutPendingAmount > 0 ? 'open' : 'green',
-          to: null,
-          action: '—',
-        },
-      ]
-    : [];
+  const suspended = s.account_status === 'suspended';
 
   return (
     <div className="sd-page">
-      <header className="sd-header">
-        <div className="sd-header__main">
-          <div className="sd-header__title-row">
-            <h1 className="sd-title">
-              {verified ? s.company_name : 'Verification status'}{' '}
-              {verified && <VerifiedSupplierBadge />}
-            </h1>
-            <StatusBadge status={status} />
-          </div>
-          <p className="sd-subtitle">{label(s.supplier_type)} in {s.city}, {s.state}</p>
-        </div>
-        {showOverview && (
-          <div className="sd-header__actions">
-            <Link className="sd-btn sd-btn--primary" to="/supplier/products/new">Add a product</Link>
-          </div>
-        )}
-      </header>
-
       <ReadError compact {...profile} />
       <ReadError compact {...checklist} />
       <Alert>{error}</Alert>
-
-      <section className={`sd-banner sd-banner--${tone}`} aria-labelledby="app">
-        <div className="sd-banner__top">
-          <div className="sd-banner__meta">
-            <h2 id="app" className="sd-section-title">Application status</h2>
-            <span className="sd-caption">{s.company_name}</span>
-          </div>
-          {status === 'rejected' && (
-            <button type="button" className="sd-btn sd-btn--primary" onClick={reapply} disabled={busy}>
-              {busy ? 'Submitting…' : 'Apply again'}
-            </button>
-          )}
+      <section className="sd-card">
+        <div className="sd-card__title-row">
+          <h1>Supplier Verification</h1>
+          <StatusBadge status={suspended ? 'suspended' : tone} />
         </div>
+        <p>{suspended ? 'Your supplier account is suspended.' : STATUS_COPY[status]}</p>
         <Timeline label="Verification progress" steps={timeline(status)} />
-        <p className="sd-body-copy">{STATUS_COPY[status]}</p>
-        {['pending', 'under_verification'].includes(status) && (
-          <p className="sd-caption">
-            Review usually takes around 48 hours from submission
-            {v.submitted_at ? ' on ' + new Date(v.submitted_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST' : ''}.
-          </p>
-        )}
-        {v.rejection_reason && <Alert>Reason from our team: {v.rejection_reason}</Alert>}
+        {v.rejection_reason && <Alert kind="warn">{v.rejection_reason}</Alert>}
+        {status === 'rejected' && !suspended && <button className="btn" type="button" onClick={reapply} disabled={busy}>Resubmit for Review</button>}
       </section>
-
-      {showOverview && (
-        <section aria-labelledby="today" className="sd-overview">
-          <div className="sd-kpi-grid">
-            <Link to="/supplier/orders" className={`sd-kpi-card${summary.orders_to_confirm > 0 ? ' sd-kpi-card--hot' : ''}`}>
-              <p className="sd-kpi-card__label">Orders to confirm</p>
-              <p className="sd-kpi-card__value">{summary.orders_to_confirm}</p>
-              <p className={`sd-kpi-card__hint${summary.orders_to_confirm > 0 ? ' sd-tone-amber' : ' sd-tone-green'}`}>
-                {summary.orders_to_confirm > 0 ? 'Needs confirmation' : 'All caught up'}
-              </p>
-            </Link>
-            <Link to="/supplier/orders" className={`sd-kpi-card${summary.orders_to_dispatch > 0 ? ' sd-kpi-card--hot' : ''}`}>
-              <p className="sd-kpi-card__label">Paid orders to dispatch</p>
-              <p className="sd-kpi-card__value">{summary.orders_to_dispatch}</p>
-              <p className={`sd-kpi-card__hint${summary.orders_to_dispatch > 0 ? ' sd-tone-amber' : ' sd-tone-green'}`}>
-                {summary.orders_to_dispatch > 0 ? 'Ready to ship' : 'All dispatched'}
-              </p>
-            </Link>
-            <Link to="/supplier/rfqs" className={`sd-kpi-card${summary.rfqs_to_quote > 0 ? ' sd-kpi-card--hot' : ''}`}>
-              <p className="sd-kpi-card__label">RFQs waiting for a quote</p>
-              <p className="sd-kpi-card__value">{summary.rfqs_to_quote}</p>
-              <p className={`sd-kpi-card__hint${summary.rfqs_to_quote > 0 ? ' sd-tone-accent' : ' sd-tone-green'}`}>
-                {summary.rfqs_to_quote > 0 ? 'Awaiting response' : 'No pending RFQs'}
-              </p>
-            </Link>
-            <Link to="/supplier/negotiations" className={`sd-kpi-card${summary.negotiations_awaiting_you > 0 ? ' sd-kpi-card--hot' : ''}`}>
-              <p className="sd-kpi-card__label">Offers waiting for your reply</p>
-              <p className="sd-kpi-card__value">{summary.negotiations_awaiting_you}</p>
-              <p className={`sd-kpi-card__hint${summary.negotiations_awaiting_you > 0 ? ' sd-tone-amber' : ' sd-tone-green'}`}>
-                {summary.negotiations_awaiting_you > 0 ? 'Reply required' : 'No pending offers'}
-              </p>
-            </Link>
-          </div>
-
-          <div className="sd-kpi-grid sd-kpi-grid--three">
-            <Link to="/supplier/service" className="sd-kpi-card">
-              <p className="sd-kpi-card__label">Open service requests</p>
-              <p className="sd-kpi-card__value">{summary.open_tickets}</p>
-              <p className={`sd-kpi-card__hint${summary.open_tickets > 0 ? ' sd-tone-open' : ' sd-tone-muted'}`}>
-                {summary.open_tickets > 0 ? 'Active requests' : 'No open requests'}
-              </p>
-            </Link>
-            <Link to="/supplier/products" className="sd-kpi-card">
-              <p className="sd-kpi-card__label">Live products</p>
-              <p className="sd-kpi-card__value">{summary.live_products}</p>
-              <p className="sd-kpi-card__hint sd-tone-muted">Published in catalog</p>
-            </Link>
-            <div className="sd-kpi-card sd-kpi-card--static">
-              <p className="sd-kpi-card__label">Payouts on the way</p>
-              <p className="sd-kpi-card__value">{inr(summary.payout_pending)}</p>
-              <p className={`sd-kpi-card__hint${payoutPendingAmount > 0 ? ' sd-tone-open' : ' sd-tone-muted'}`}>
-                {payoutPendingAmount > 0 ? 'Pending settlement' : 'No pending payout'}
-              </p>
-            </div>
-          </div>
-
-          <div className="sd-card sd-card--flush">
-            <div className="sd-card__head">
-              <h2 id="today" className="sd-section-title">Where things stand</h2>
-              <div className="sd-card__links">
-                <Link to="/supplier/rfqs" className="sd-text-link">All RFQs</Link>
-                <Link to="/supplier/orders" className="sd-text-link">All Orders</Link>
-              </div>
-            </div>
-            <div className="sd-table-wrap">
-              <table className="sd-table">
-                <thead>
-                  <tr>
-                    <th>Area</th>
-                    <th>Queue</th>
-                    <th>Count / Value</th>
-                    <th>Status</th>
-                    <th className="sd-align-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {queueRows.map((row) => (
-                    <tr key={row.id}>
-                      <td className="sd-cell-strong">{row.area}</td>
-                      <td>{row.text}</td>
-                      <td className="sd-cell-strong">{row.value}</td>
-                      <td>
-                        <span className={`sd-pill sd-pill--${row.pillTone}`}>{row.statusText}</span>
-                      </td>
-                      <td className="sd-align-right">
-                        {row.to ? (
-                          <Link to={row.to} className="sd-text-link">{row.action}</Link>
-                        ) : (
-                          <span className="sd-caption">{row.action}</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {!verified && (
-        <div className="sd-split">
+      <div className="sd-split">
           <section className="sd-card" aria-labelledby="docs">
             <div className="sd-card__title-row">
-              <h2 id="docs" className="sd-section-title">Your documents</h2>
+              <h2 id="docs" className="sd-section-title">Private Compliance Evidence</h2>
               <span className="sd-caption">{data.documents.length} submitted</span>
             </div>
             {data.documents.length === 0 ? (
@@ -335,7 +126,7 @@ export default function SupplierDashboard() {
                   <li key={d.id} className="sd-doc-item">
                     <FileLink className="sd-doc-link" url={d.file_url}>
                       <FileText size={16} aria-hidden className="sd-doc-icon" />
-                      <span>{label(d.document_type)}</span>
+                      <span>{label(d.document_type)}{d.valid_until && ` · Expires ${String(d.valid_until).slice(0, 10)}`}</span>
                     </FileLink>
                     <ExternalLink size={14} aria-hidden className="sd-doc-ext" />
                   </li>
@@ -345,7 +136,7 @@ export default function SupplierDashboard() {
           </section>
 
           <section className="sd-card" aria-labelledby="upload-doc">
-            <h2 id="upload-doc" className="sd-section-title">Submit verification document</h2>
+            <h2 id="upload-doc" className="sd-section-title">Submit compliance evidence</h2>
             <div className="sd-form">
               <div className="sd-field">
                 <label htmlFor="sd-doc-type" className="sd-label">Document type</label>
@@ -362,6 +153,10 @@ export default function SupplierDashboard() {
                 </select>
               </div>
               <div className="sd-field">
+                <label htmlFor="sd-doc-expiry" className="sd-label">Expiry date (optional)</label>
+                <input id="sd-doc-expiry" className="input" type="date" value={expiry} onChange={event => setExpiry(event.target.value)} disabled={busy} />
+              </div>
+              <div className="sd-field">
                 <label htmlFor="sd-doc-file" className="sd-label">Upload verification document</label>
                 <input
                   id="sd-doc-file"
@@ -376,78 +171,98 @@ export default function SupplierDashboard() {
               </p>
             </div>
           </section>
-        </div>
-      )}
 
-      <div className={`sd-split${(!verified && !showChecklist) ? ' sd-split--single' : ''}`}>
-        {showChecklist && (
-          <section className="sd-card" aria-labelledby="checks">
-            <h2 id="checks" className="sd-section-title">What the verifier checks</h2>
-            <p className="sd-caption">This list is based on your supplier type and categories.</p>
-            <ul className="sd-checklist">
-              {checks.map((c) => (
-                <li key={c.key} className="sd-checklist__item">
-                  <span aria-hidden className="sd-checklist__dot" />
-                  <span>{c.label}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        {verified && (
-          <section className="sd-card" aria-labelledby="docs">
-            <div className="sd-card__title-row">
-              <h2 id="docs" className="sd-section-title">Your documents</h2>
-              <span className="sd-caption">{data.documents.length} submitted</span>
-            </div>
-            {data.documents.length === 0 ? (
-              <div className="sd-empty">
-                <span className="sd-empty__title">No documents yet</span>
-                <span className="sd-caption">Documents you submit appear here.</span>
-              </div>
-            ) : (
-              <ul className="sd-doc-list">
-                {data.documents.map((d) => (
-                  <li key={d.id} className="sd-doc-item">
-                    <FileLink className="sd-doc-link" url={d.file_url}>
-                      <FileText size={16} aria-hidden className="sd-doc-icon" />
-                      <span>{label(d.document_type)}</span>
-                    </FileLink>
-                    <ExternalLink size={14} aria-hidden className="sd-doc-ext" />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
-
-        <section className="sd-card" aria-labelledby="prof">
-          <h2 id="prof" className="sd-section-title">What you supply</h2>
-          <div className="sd-tag-group">
-            <p className="sd-label">Categories</p>
-            <div className="sd-tag-list">
-              {data.categories.map((c) => <span key={c.id} className="sd-tag">{c.name}</span>)}
-            </div>
-          </div>
-          {data.brands.length > 0 && (
-            <div className="sd-tag-group">
-              <p className="sd-label">Brands</p>
-              <div className="sd-tag-list">
-                {data.brands.map((b) => <span key={b.id} className="sd-tag">{b.name}</span>)}
-              </div>
-            </div>
-          )}
-          {data.service_locations.length > 0 && (
-            <div className="sd-tag-group">
-              <p className="sd-label">Service in</p>
-              <div className="sd-tag-list">
-                {data.service_locations.map((l) => <span key={l.id} className="sd-tag">{l.state}</span>)}
-              </div>
-            </div>
-          )}
-        </section>
       </div>
+      {checks.length > 0 && <section className="sd-card">
+        <h2 className="sd-section-title">What the verifier checks</h2>
+        <ul className="sd-checklist">{checks.map(check => <li key={check.key}>{check.label}</li>)}</ul>
+      </section>}
+      <Link to="/account">Security &amp; Account</Link>
+    </div>
+  );
+}
+
+export default function SupplierDashboard() {
+  const profile = useLoad('/suppliers/me');
+  const supplier = profile.data?.supplier;
+  const eligible = profile.data?.verification?.verification_status === 'verified' && supplier?.account_status !== 'suspended';
+  if (!supplier) return profile.failure ? <ReadError {...profile} /> : <Loading />;
+  return eligible ? <SupplierOverview /> : <Navigate to="/supplier/verification" replace />;
+}
+
+function SupplierOverview() {
+  const summary = useLoad('/summary');
+  const rfqs = useLoad('/supplier/rfqs?page=1&limit=5');
+  const orders = useLoad('/orders?page=1&limit=5');
+  const service = useLoad('/service-requests?page=1&limit=5');
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const totals = summary.data;
+  const metrics = [
+    ['Incoming RFQs', totals?.rfqs_to_quote, 'Awaiting a quote', '/supplier/rfqs'],
+    ['Orders needing action', totals ? Number(totals.orders_to_confirm ?? 0) + Number(totals.orders_to_dispatch ?? 0) : null, 'Confirm or dispatch', '/supplier/orders'],
+    ['Live Products', totals?.live_products, 'Published in the catalogue', '/supplier/products'],
+    ['Service Tickets', totals?.open_tickets, 'Open tickets', '/supplier/service'],
+  ];
+  const streams = [rfqs, orders, service];
+  const rows = [
+    ...(rfqs.data?.rfqs || []).map(r => ({
+      ref: r.rfq_number, hospital: r.hospital_name, title: r.title, value: r.total_amount, status: r.quotation_status || r.status,
+      to: '/supplier/rfqs/' + r.id, action: r.quote_open && r.my_status !== 'declined' && !r.quotation_id ? 'Respond' : 'View RFQ', created: r.created_at,
+    })),
+    ...(orders.data?.orders || []).map(o => ({
+      ref: o.order_number, hospital: o.hospital_name, title: o.first_item, value: o.total_amount, status: o.status,
+      to: '/supplier/orders/' + o.id, action: o.status === 'paid' ? 'Dispatch' : o.status === 'pending_supplier_confirmation' ? 'Review Order' : 'View Order', created: o.created_at,
+    })),
+    ...(service.data?.requests || []).map(t => ({
+      ref: t.ticket_number, hospital: t.hospital_name, title: t.item_name || t.issue_summary, status: t.status,
+      to: '/supplier/service/' + t.id, action: 'Manage', created: t.created_at,
+    })),
+  ].sort((a, b) => new Date(b.created) - new Date(a.created));
+  const term = search.trim().toLowerCase();
+  const matches = rows.filter(row => [row.ref, row.hospital, row.title].some(value => String(value || '').toLowerCase().includes(term)));
+  const pages = Math.max(1, Math.ceil(matches.length / 3));
+  const current = Math.min(page, pages);
+  const searchSlot = document.getElementById('supplier-overview-search');
+  const searchField = (
+    <label><span className="sr-only">Search recent activity</span>
+      <input className="input" type="search" placeholder="Search recent activity" value={search}
+        onChange={event => { setSearch(event.target.value); setPage(1); }} />
+    </label>
+  );
+
+  return (
+    <div className="hospital-overview supplier-overview">
+      <h1 className="sr-only">Supplier Overview</h1>
+      {searchSlot && createPortal(searchField, searchSlot)}
+      <ReadError compact {...summary} />
+      <section className="overview-metrics" aria-label="Supplier activity summary">
+        {metrics.map(([title, value, caption, to]) => <Link key={to} to={to}>
+          <span>{title}</span><strong>{value ?? '—'}</strong><small>{caption}</small>
+        </Link>)}
+      </section>
+      <section className="overview-panel">
+        <header>
+          <h2>Priority Hospital Activity</h2>
+          <nav aria-label="View activity"><Link to="/supplier/rfqs">All RFQs</Link><Link to="/supplier/orders">All Orders</Link></nav>
+        </header>
+        <div className="supplier-activity-search supplier-activity-search--mobile">{searchField}</div>
+        {streams.map((query, index) => <ReadError key={index} compact {...query} />)}
+        {streams.some(query => query.isFetching && !query.data) && <Loading />}
+        {matches.length > 0 && <>
+          <div className="table-wrap"><table className="overview-table">
+            <thead><tr><th>Ref</th><th>Hospital / Requirement</th><th>Value</th><th>Status</th><th>Action</th></tr></thead>
+            <tbody>{matches.slice((current - 1) * 3, current * 3).map(row => <tr key={row.to}>
+              <th scope="row">{row.ref}</th><td>{[row.hospital, row.title].filter(Boolean).join(' · ')}</td>
+              <td>{row.value == null ? '—' : inr(row.value)}</td><td><StateBadge status={row.status} /></td>
+              <td><Link to={row.to}>{row.action}</Link></td>
+            </tr>)}</tbody>
+          </table></div>
+          <Pagination page={current} pages={pages} total={matches.length} limit={3} onPage={setPage} />
+        </>}
+        {matches.length === 0 && (rows.length > 0 || streams.every(query => query.data)) &&
+          <p className="supplier-activity-search">{term ? 'No matching recent activity.' : 'No recent hospital activity.'}</p>}
+      </section>
     </div>
   );
 }

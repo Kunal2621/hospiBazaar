@@ -12,19 +12,30 @@ import { Empty, FileField, PageHead, Pagination, StateBadge } from '../../compon
 
 export function ProductList() {
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
   const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
     withPageParams('/supplier/products', { page, limit: 20 }),
     { keepPrevious: true }
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
   const toast = useToast();
+  const term = search.trim().toLowerCase();
+  const rows = (data?.products || []).filter(product => [product.name, product.model_number, product.sku]
+    .some(value => String(value || '').toLowerCase().includes(term)));
+  const hasSku = data?.products.some(product => product.sku);
   const act = (id, path, msg) => api(`/supplier/products/${id}${path}`, { method: 'POST' }).then(() => { toast(msg); reload(); }).catch((e) => toast(e.message, 'bad'));
 
   return (
     <div className="sup-prod-page">
-      <PageHead title="Products" sub="New and changed products are checked by our team before buyers see them.">
-        <Link className="btn btn--small sup-prod-add-btn" to="/supplier/products/new"><Plus size={16} aria-hidden /> Add a product</Link>
-      </PageHead>
+      <div className="hospital-list-toolbar">
+        <h1 className="sr-only">Products</h1>
+        <div className="hospital-page-filters"><label>Search this page
+          <input className="input" type="search" placeholder={hasSku ? 'Product, model or SKU' : 'Product or model'} value={search}
+            onChange={event => setSearch(event.target.value)} />
+        </label></div>
+        <Link className="btn btn--quiet btn--small" to="/supplier">Back</Link>
+        <Link className="btn btn--small sup-prod-add-btn" to="/supplier/products/new"><Plus size={16} aria-hidden /> Add Product</Link>
+      </div>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.products.length === 0 && (
@@ -42,7 +53,7 @@ export function ProductList() {
               <thead>
                 <tr>
                   <th>Product Name</th>
-                  <th>SKU</th>
+                  <th>{hasSku ? 'SKU' : 'Model'}</th>
                   <th>Unit Price</th>
                   <th>Stock</th>
                   <th>Approval</th>
@@ -50,7 +61,8 @@ export function ProductList() {
                 </tr>
               </thead>
               <tbody>
-                {data.products.map((p) => (
+                {rows.length === 0 && <tr><td colSpan={6}>No matching products on this page.</td></tr>}
+                {rows.map((p) => (
                   <tr key={p.id}>
                     <td className="sup-prod-td-name">
                       <div className="sup-prod-product-cell">
@@ -66,7 +78,7 @@ export function ProductList() {
                         </div>
                       </div>
                     </td>
-                    <td className="sup-prod-td-sku">{p.sku || '—'}</td>
+                    <td className="sup-prod-td-sku">{(hasSku ? p.sku : p.model_number) || '—'}</td>
                     <td className="sup-prod-td-price">{inr(p.unit_price)}</td>
                     <td className={`sup-prod-td-stock${p.stock_status === 'out_of_stock' ? ' sup-prod-td-stock--out' : p.stock_status === 'made_to_order' ? ' sup-prod-td-stock--mto' : ''}`}>
                       {label(p.stock_status)}
@@ -150,11 +162,11 @@ export function ProductForm() {
 
   return (
     <div className="sup-prod-page">
-      <PageHead title={editing ? 'Edit product' : 'Add a product'} sub="Prices are per unit, before GST.">
+      <PageHead title={editing ? 'Edit Product' : 'Add New Medical Equipment'} sub="Prices are per unit, before GST.">
         {status && <StateBadge status={status} />}
       </PageHead>
       <div className="sup-prod-back-row">
-        <Link to="/supplier/products" className="small sup-prod-back-link">Back to products</Link>
+        <Link to="/supplier/products" className="small sup-prod-back-link">Return to Products</Link>
       </div>
       <div className="sup-prod-form-stack">
         {editing && status === 'approved' && (
@@ -190,7 +202,7 @@ export function ProductForm() {
                   <TextField rule="model_number" field="model_number" label="Model number" optional value={f.model_number} onChange={set('model_number')} />
                   <TextField rule="sku" field="sku" label="SKU" optional value={f.sku} onChange={set('sku')} />
                   <div className="sup-prod-col-span-full">
-                    <TextField rule="short_description" field="short_description" label="One-line summary" optional value={f.short_description} onChange={set('short_description')} error={errs.short_description} />
+                    <TextField rule="short_description" field="short_description" label="Short summary" optional value={f.short_description} onChange={set('short_description')} error={errs.short_description} />
                   </div>
                   <div className="sup-prod-col-span-full">
                     <AreaField rule="description" field="description" label="Description" optional value={f.description} onChange={set('description')} />
@@ -201,7 +213,7 @@ export function ProductForm() {
               <section className="sup-prod-section">
                 <h2 className="sup-prod-section-title">Price and availability</h2>
                 <div className="sup-prod-grid-3">
-                  <TextField rule="unit_price" field="unit_price" label="Price per unit (₹)" inputMode="decimal" value={f.unit_price} onChange={set('unit_price')} error={errs.unit_price} />
+                  <TextField rule="unit_price" field="unit_price" label="Unit price (INR, excl. GST)" inputMode="decimal" value={f.unit_price} onChange={set('unit_price')} error={errs.unit_price} />
                   <TextField rule="gst_rate" field="gst_rate" label="GST rate (%)" inputMode="decimal" value={f.gst_rate} onChange={set('gst_rate')} error={errs.gst_rate} hint={`Usual rate: ${meta.default_gst_rate}%`} />
                   <TextField rule="hsn_code" field="hsn_code" label="HSN code" optional value={f.hsn_code} onChange={set('hsn_code')} />
                   <TextField rule="min_order_qty" field="min_order_qty" label="Minimum order quantity" inputMode="numeric" value={f.min_order_qty} onChange={set('min_order_qty')} error={errs.min_order_qty} />
@@ -315,7 +327,7 @@ function QuickUpdate({ id, price, stock, onSaved }) {
       </div>
       <Alert>{err}</Alert>
       <div className="sup-prod-quick-grid">
-        <TextField rule="unit_price" field="unit_price" label="Price per unit (₹)" inputMode="decimal" value={v.unit_price} onChange={(e) => setV({ ...v, unit_price: e.target.value })} />
+        <TextField rule="unit_price" field="unit_price" label="Unit price (INR, excl. GST)" inputMode="decimal" value={v.unit_price} onChange={(e) => setV({ ...v, unit_price: e.target.value })} />
         <SelectField rule="stock_status" field="stock_status" label="Stock" value={v.stock_status} onChange={(e) => setV({ ...v, stock_status: e.target.value })}>
           <option value="in_stock">In stock</option>
           <option value="made_to_order">Made to order</option>

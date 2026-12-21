@@ -22,7 +22,7 @@ export function SupplierRfqList() {
 
   return (
     <div className="srfq-page">
-      <PageHead title="RFQs and quotations" sub="Requests from hospitals that match what you supply." />
+      <h1 className="sr-only">Incoming Hospital RFQs</h1>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.rfqs.length === 0 && (
@@ -31,10 +31,11 @@ export function SupplierRfqList() {
       {data && data.rfqs.length > 0 && (
         <section className="srfq-card srfq-card--flush">
           <div className="srfq-card__head">
-            <h2 className="srfq-card__title">Incoming hospital RFQs</h2>
+            <h2 className="srfq-card__title">Incoming Hospital RFQs</h2>
             <span className="srfq-card__count num">
               {data.total} {data.total === 1 ? 'RFQ' : 'RFQs'}
             </span>
+            <Link to="/supplier" className="btn btn--quiet btn--small">Back</Link>
           </div>
           <div className="srfq-table-wrap">
             <table className="srfq-table">
@@ -43,7 +44,7 @@ export function SupplierRfqList() {
                   <th>RFQ No.</th>
                   <th>Hospital</th>
                   <th>Requirement</th>
-                  <th className="srfq-num-col">Quote total</th>
+                  <th className="srfq-num-col">Your quoted total</th>
                   <th>Status</th>
                   <th className="srfq-action-col">Action</th>
                 </tr>
