@@ -138,6 +138,37 @@ test('HB-05: normalizeSpecs handles objects, JSON strings, empty, and malformed 
   assert.deepEqual(nullPub.body.product.specifications, {});
 });
 
+test('External equipment reaches admin, with private evidence and no duplicate ticket on replay', async () => {
+  const hash = await bcrypt.hash('Pass1234', 4);
+  const email = `pw.engineer.${run}@hb.test`;
+  const [engineer] = await pool.query(
+    `INSERT INTO users (full_name, email, mobile, password_hash, user_type, email_verified_at)
+     VALUES ('Test engineer', ?, '9000000012', ?, 'hospital_user', NOW())`, [email, hash]);
+  await pool.query(
+    `INSERT INTO hospital_users (hospital_id, user_id, full_name, mobile, email, role, status)
+     VALUES (?, ?, 'Test engineer', '9000000012', ?, 'biomedical_engineer', 'active')`,
+    [h1.hospitalId, engineer.insertId, email]);
+  const login = await api('post', '/api/auth/login').send({ email, password: 'Pass1234' });
+  assert.equal(login.status, 200);
+  const name = `${require('node:crypto').randomBytes(16).toString('hex')}.jpg`;
+  await pool.query(
+    `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility)
+     VALUES (?, 'test.jpg', ?, 'image/jpeg', 100, 'private')`, [engineer.insertId, name]);
+  const body = { external_equipment_name: 'External monitor', description: 'Screen does not turn on', issue_summary: 'Display fault', equipment_photo_url: `/files/${name}` };
+  assert.equal((await api('post', '/api/service-requests', h1.token).send(body)).status, 403);
+  const created = await api('post', '/api/service-requests', login.body.token).send(body);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  assert.equal(created.body.routed_to, 'admin');
+  const replay = await api('post', '/api/service-requests', login.body.token).send(body);
+  assert.equal(replay.body.id, created.body.id);
+  const path = `/api/service-requests/${created.body.id}`;
+  assert.equal((await api('get', path, s1.token)).status, 404);
+  assert.equal((await api('get', path, adminToken)).body.request.item_name, 'External monitor');
+  assert.equal((await api('get', `/api/uploads/link/${name}`, s1.token)).status, 403);
+  assert.equal((await api('post', `${path}/updates`, adminToken).send({ message: 'Assigned to support', status: 'acknowledged' })).status, 201);
+  assert.equal((await api('get', path, h1.token)).body.request.status, 'acknowledged');
+});
+
 test('HB-08: admin stats hospitals_pending matches under_review queue before and after verify/reject', async () => {
   const { review, uploadEvidence, submitEvidence } = require('./fixtures/hospitalReview');
   assert.equal((await submitEvidence(app, h1.token, await uploadEvidence(app, h1.token))).status, 200);

@@ -112,6 +112,8 @@ function routeTree(pathname) {
       </Route>
 
       <Route element={<RequireType type="admin" />}>
+        <Route path="/admin/service" element={<RequireRole adminRoles={['super_admin', 'support']}><ServiceList base="/admin" party="admin" /></RequireRole>} />
+        <Route path="/admin/service/:id" element={<RequireRole adminRoles={['super_admin', 'support']}><ServiceDetail key={pathname} base="/admin" party="admin" /></RequireRole>} />
         <Route path="/admin" element={<AdminHome />} />
         <Route path="/admin/products" element={<RequireRole adminRoles={['super_admin', 'catalog_manager']}><ProductApproval /></RequireRole>} />
         <Route path="/admin/categories" element={<RequireRole adminRoles={['super_admin', 'catalog_manager']}><Categories /></RequireRole>} />
