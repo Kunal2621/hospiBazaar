@@ -11,7 +11,7 @@ export function TransportInbox({ base }) {
   const result = useLoad(`/transport?page=${page}`, { keepPrevious: true });
   const data = result.data;
   return <section className="stack">
-    <h1>Transport conversations</h1>
+    <h1 className="sr-only">Transport conversations</h1>
     <ReadError {...result} />
     {data && <>
       {data.threads.length === 0 && <p>No transport conversations yet.</p>}
@@ -49,7 +49,7 @@ export function TransportNew() {
     }
   }
   return <form className="card stack" onSubmit={start}>
-    <h1>Discuss transport</h1>
+    <h1 className="sr-only">Discuss transport</h1>
     <p>{state.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</p>
     <Alert>{error}</Alert>
     {Object.entries({ address: 'Delivery address', city: 'City', state: 'State', pincode: 'Pincode' }).map(([field, name]) => (
@@ -104,7 +104,7 @@ export function TransportDetail({ base }) {
 
   return <div className="stack">
     <div><Link to={`${base}/transport`}>Back to transport conversations</Link></div>
-    <h1>Transport conversation</h1>
+    <h1 className="sr-only">Transport conversation</h1>
     <ReadError compact {...result} />
     <Alert>{problem}</Alert>
     <section className="card stack">

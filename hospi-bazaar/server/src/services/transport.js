@@ -8,11 +8,17 @@ const destinationSchema = z.object({ address: str(500), city: str(100), state: s
 const itemsSchema = z.array(z.object({
   product_id: z.coerce.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   quantity: z.coerce.number().int().min(1).max(100000),
-})).min(1).max(200).refine((items) => new Set(items.map((item) => item.product_id)).size === items.length, 'Choose each product once');
+})).min(1).max(200).transform(summarizeItems);
 
-function itemQuantities(items) {
-  return items.map(({ product_id, quantity }) => [String(product_id), Number(quantity)])
-    .sort(([a], [b]) => a.localeCompare(b));
+function summarizeItems(items) {
+  const totals = new Map();
+  for (const item of items) {
+    const id = Number(item.product_id);
+    totals.set(id, (totals.get(id) || 0) + Number(item.quantity));
+  }
+  return [...totals]
+    .sort(([a], [b]) => a - b)
+    .map(([product_id, quantity]) => ({ product_id, quantity }));
 }
 
 function sameDestination(left, right) {
@@ -36,7 +42,7 @@ async function acceptedFreight(conn, { quoteId, hospitalId, supplierId, items, d
   if (!thread) throw new ApiError(409, 'This transport quote is unavailable');
   const latest = await currentQuote(conn, thread.id, { lock: true });
   if (String(latest?.id) !== String(quoteId) || !latest.accepted_at) throw new ApiError(409, 'Accept the latest transport quote before checkout');
-  if (JSON.stringify(itemQuantities(parseJson(thread.items))) !== JSON.stringify(itemQuantities(items))
+  if (JSON.stringify(summarizeItems(parseJson(thread.items))) !== JSON.stringify(summarizeItems(items))
     || !sameDestination(parseJson(thread.destination), destination)) {
     throw new ApiError(409, 'The transport quote is for a different delivery address, product or quantity');
   }
