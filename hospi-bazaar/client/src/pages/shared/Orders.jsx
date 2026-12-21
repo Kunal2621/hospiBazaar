@@ -44,7 +44,7 @@ export function OrdersList({ base, party }) {
 
   return (
     <>
-      <PageHead title="Orders" sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : party === 'admin' ? 'All orders on the platform.' : 'Orders from hospitals.'}>
+      <PageHead title={party === 'supplier' ? 'Orders & Dispatch' : 'Orders'} sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : party === 'admin' ? 'All orders on the platform.' : 'Orders from hospitals.'}>
         {(supplierId || hospitalId) && (
           <button type="button" className="btn btn--quiet btn--small" onClick={() => { setParams({}); setPage(1); }}>
             Clear {supplierId ? 'supplier' : 'hospital'} filter
@@ -54,7 +54,7 @@ export function OrdersList({ base, party }) {
       <ReadError compact failure={failure} reload={reload} />
       <div className="ol-card">
         <div className="toolbar ol-toolbar">
-          {party === 'hospital' ? (
+          {party !== 'admin' ? (
             <select className="input hospital-order-status" aria-label="Filter by order status" value={status}
               onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
               {FILTERS.map(([value, caption]) => <option key={value} value={value}>{value ? caption : 'All Orders'}</option>)}
@@ -68,12 +68,12 @@ export function OrdersList({ base, party }) {
             <Search size={18} aria-hidden />
             <input className="input" type="search" aria-label="Search orders" placeholder="Search order no., hospital or supplier" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          {party === 'hospital' && <Link className="btn btn--quiet btn--small hospital-order-back" to={base}>Back</Link>}
+          {party !== 'admin' && <Link className="btn btn--quiet btn--small hospital-order-back" to={base}>Back</Link>}
         </div>
         {!data && !error && <div className="ol-state"><Loading /></div>}
         {data && data.orders.length === 0 && (
           <div className="ol-state">
-            {party === 'hospital' && (q || status) ?
+            {party !== 'admin' && (q || status) ?
               <Empty title="No matching orders">Change the search or status to see more orders.</Empty> :
               <Empty title="No orders here">{party === 'hospital' ? 'Orders appear here after you check out your cart or accept a quotation.' : 'Orders show up when a hospital buys from you.'}</Empty>}
           </div>
@@ -236,7 +236,7 @@ function OrderView({ base, id }) {
 
       <header className="od-card od-header">
         <PageHead
-          title={o.order_number}
+          title={side === 'supplier' ? `Order ${o.order_number}` : o.order_number}
           sub={
             <span className="od-header__sub">
               <span>{side === 'supplier' ? hospital.hospital_name : supplier.company_name}</span>
@@ -297,7 +297,7 @@ function OrderView({ base, id }) {
                   <button className="btn btn--quiet" disabled={busy} onClick={checkout.check}>Check payment status</button>}
                 {!checkout.busy && has('pay') && <button className="btn" onClick={() => startPayment(false)} disabled={busy}>Pay {inr(balance)}</button>}
                 {!checkout.busy && has('pay') && data.emi_eligible && <button className="btn btn--quiet" onClick={() => startPayment(true)} disabled={busy}>Pay via EMI</button>}
-                {has('dispatch') && <button className="btn" onClick={() => setDialog('dispatch')}>Mark as dispatched</button>}
+                {has('dispatch') && <button className="btn" onClick={() => setDialog('dispatch')}>Save Dispatch Details</button>}
                 {has('mark_delivered') && <button className="btn" onClick={() => run('mark-delivered', {}, 'Marked as delivered')} disabled={busy}>Mark as delivered</button>}
                 {has('mark_installed') && <button className="btn" onClick={() => run('mark-installed', {}, 'Marked as installed')} disabled={busy}>Mark as installed</button>}
                 {has('confirm_delivery') && <button className="btn" onClick={() => run('confirm-delivery', {}, 'Delivery confirmed')} disabled={busy}>Confirm delivery</button>}
@@ -394,10 +394,10 @@ function OrderView({ base, id }) {
         <ValidatedForm serverErrors={shipErr} onSubmit={dispatch} className="stack">
           <Alert>{shipErr.form}</Alert>
           <TextField rule="carrier_name" field="carrier_name" label="Carrier or transporter" value={ship.carrier_name} onChange={(e) => setShip({ ...ship, carrier_name: e.target.value })} error={shipErr.carrier_name} autoFocus />
-          <TextField rule="tracking_reference" field="tracking_reference" label="Tracking or LR number" optional value={ship.tracking_reference} onChange={(e) => setShip({ ...ship, tracking_reference: e.target.value })} />
+          <TextField rule="tracking_reference" field="tracking_reference" label="Tracking / AWB number" optional value={ship.tracking_reference} onChange={(e) => setShip({ ...ship, tracking_reference: e.target.value })} />
           <TextField rule="supplier_invoice_number" field="supplier_invoice_number" label="Your invoice number" value={ship.supplier_invoice_number} onChange={(e) => setShip({ ...ship, supplier_invoice_number: e.target.value })} error={shipErr.supplier_invoice_number} />
           <FileField label="Invoice copy (optional)" value={ship.supplier_invoice_url} onChange={(url) => setShip({ ...ship, supplier_invoice_url: url })} />
-          <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setDialog('')}>Back</button><button className="btn" disabled={busy}>Mark as dispatched</button></div>
+          <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setDialog('')}>Back</button><button className="btn" disabled={busy}>Save Dispatch Details</button></div>
         </ValidatedForm>
       </Dialog>
 
