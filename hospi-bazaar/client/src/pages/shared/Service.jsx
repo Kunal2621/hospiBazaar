@@ -7,10 +7,11 @@ import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
 import { dateText, dateTimeText, label, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Alert, AreaField, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, Facts, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
+import { Empty, Facts, FileField, FileLink, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
 
 export function WarrantyList({ base, party }) {
   const [page, setPage] = useState(1);
@@ -142,7 +143,7 @@ export function ServiceList({ base, party }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
-    withPageParams('/service-requests', { page, limit: 20, ...(party === 'supplier' && status ? { status } : {}) }),
+    withPageParams('/service-requests', { page, limit: 20, ...(party !== 'hospital' && status ? { status } : {}), ...(party === 'admin' ? { queue: 'external' } : {}) }),
     { keepPrevious: true }
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
@@ -207,7 +208,7 @@ export function ServiceList({ base, party }) {
                     </td>}
                     <td className="hb-ws-td">
                       {party === 'hospital' ? (
-                        <span className="hb-ws-inline-group">{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
+                        <span className="hb-ws-inline-group">{r.company_name || 'Hospi Bazaar support'} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
                       ) : (
                         r.hospital_name
                       )}
@@ -241,22 +242,31 @@ export function ServiceList({ base, party }) {
 
 export function ServiceNew({ base }) {
   const [params] = useSearchParams();
+  const { user } = useAuth();
+  const canReportExternal = user?.hospitalRole === 'biomedical_engineer';
+  const [external, setExternal] = useState(false);
+  const [equipment, setEquipment] = useState('');
+  const [photo, setPhoto] = useState('');
   const { data, failure, reload } = useLoad('/warranties');
   const navigate = useNavigate();
   const toast = useToast();
   const [f, setF] = useState({ warranty_id: params.get('warranty') || '', issue_summary: '', description: '', priority: 'normal' });
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
-  if (failure && !data) return <ReadError failure={failure} reload={reload} />;
-  if (!data) return <Loading />;
+  if (!external && failure && !data && !canReportExternal) return <ReadError failure={failure} reload={reload} />;
+  if (!external && !data && !failure) return <Loading />;
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   async function submit(e) {
     e.preventDefault();
     setErrs({});
     setBusy(true);
     try {
-      const r = await api('/service-requests', { method: 'POST', body: { ...f, warranty_id: f.warranty_id || undefined } });
-      toast(`Request ${r.ticket_number} sent`);
+      const { warranty_id, ...details } = f;
+      const body = external
+        ? { ...details, external_equipment_name: equipment, equipment_photo_url: photo }
+        : { ...details, warranty_id };
+      const r = await api('/service-requests', { method: 'POST', body });
+      toast(r.routed_to === 'admin' ? `Request ${r.ticket_number} sent to Hospi Bazaar support` : `Request ${r.ticket_number} sent`);
       navigate(`${base}/service/${r.id}`);
     } catch (err) {
       setErrs(err instanceof ApiError && Object.keys(err.fields).length ? err.fields : { form: err.message });
@@ -267,7 +277,13 @@ export function ServiceNew({ base }) {
   return (
     <div className="hb-ws-page">
       <PageHead title="Raise New Service / Calibration Ticket" />
-      {data.warranties.length === 0 ? <Empty title="No linked equipment available"
+      {canReportExternal && <SelectField label="Equipment source" value={external ? 'external' : 'platform'}
+        onChange={(e) => { setExternal(e.target.value === 'external'); setErrs({}); }}>
+        <option value="platform">Equipment purchased on Hospi Bazaar</option>
+        <option value="external">Other equipment</option>
+      </SelectField>}
+      {!external && failure && !data && <ReadError failure={failure} reload={reload} />}
+      {!external && !data ? null : !external && data.warranties.length === 0 ? <Empty title="No linked equipment available"
         action={<Link className="btn btn--quiet" to={`${base}/warranty`}>View warranty registry</Link>}>
         A service ticket needs an item from your warranty registry.
       </Empty> :
@@ -275,14 +291,17 @@ export function ServiceNew({ base }) {
         <div className="hb-ws-card__head">
           <div>
             <h2 className="hb-ws-card__title">Request details</h2>
-            <p className="hb-ws-card__sub">Report an issue on an item covered by warranty.</p>
+            <p className="hb-ws-card__sub">{external ? 'Hospi Bazaar support will review this request.' : 'Report an issue on an item covered by warranty.'}</p>
           </div>
           <Link to={`${base}/service`} className="hb-ws-btn-secondary">Back to service requests</Link>
         </div>
         <div className="hb-ws-card__body hb-ws-form-stack">
           <Alert>{errs.form}</Alert>
           <div className="hb-ws-form-grid">
-            <div>
+            {external ? <>
+              <TextField label="Equipment name" required maxLength={250} value={equipment} onChange={(e) => setEquipment(e.target.value)} />
+              <FileField label="Equipment photo" accept=".jpg,.jpeg,.png,.webp" value={photo} onChange={setPhoto} />
+            </> : <div>
               <SelectField rule="id" field="warranty_id" label="Linked order / asset" value={f.warranty_id} onChange={set('warranty_id')} error={errs.warranty_id}>
                 <option value="">Choose an item</option>
                 {data.warranties.map((w) => (
@@ -291,7 +310,7 @@ export function ServiceNew({ base }) {
                   </option>
                 ))}
               </SelectField>
-            </div>
+            </div>}
             <SelectField rule="priority" field="priority" label="Priority" value={f.priority} onChange={set('priority')}>
               <option value="low">Low</option>
               <option value="normal">Normal</option>
@@ -302,13 +321,13 @@ export function ServiceNew({ base }) {
               <TextField rule="issue_summary" field="issue_summary" label="What is wrong?" value={f.issue_summary} onChange={set('issue_summary')} error={errs.issue_summary} />
             </div>
             <div className="hb-ws-form-grid__full">
-              <AreaField rule="details" field="description" label="Details" optional value={f.description} onChange={set('description')} />
+              <AreaField rule="details" field="description" label={external ? 'Describe the fault' : 'Details'} optional={!external} value={f.description} onChange={set('description')} />
             </div>
           </div>
         </div>
         <div className="hb-ws-card__foot">
           <Link to={`${base}/service`} className="hb-ws-btn-secondary">Cancel</Link>
-          <button className="btn hb-ws-btn-primary" disabled={busy}>Submit Ticket</button>
+          <button className="btn hb-ws-btn-primary" disabled={busy || (external && (!equipment.trim() || !photo || !f.description.trim()))}>Submit Ticket</button>
         </div>
       </ValidatedForm>}
     </div>
@@ -363,7 +382,8 @@ export function ServiceDetail({ base, party }) {
         [party === 'hospital' ? 'Supplier' : 'Hospital', party === 'hospital' ? <>{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name],
         ['Priority', label(r.priority)],
         ['Raised', dateTimeText(r.created_at)],
-        ['Details', r.description]
+        ['Details', r.description],
+        ['Photo', r.equipment_photo_name && <FileLink url={`/files/${r.equipment_photo_name}`}>View equipment photo</FileLink>],
       ]}
     />
   );
@@ -381,7 +401,7 @@ export function ServiceDetail({ base, party }) {
             <h2 className="hb-ws-card__title">
               Ticket {r.ticket_number} •{' '}
               {party === 'hospital' ? (
-                <span className="hb-ws-inline-group">{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
+                <span className="hb-ws-inline-group">{r.company_name || 'Hospi Bazaar support'} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
               ) : (
                 r.hospital_name
               )}
@@ -422,11 +442,11 @@ export function ServiceDetail({ base, party }) {
           {r.status !== 'closed' && (
             <ValidatedForm className="hb-ws-card hb-ws-card--narrow" onSubmit={send}>
               <div className="hb-ws-card__head">
-                <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Update ticket' : 'Add Hospital Note'}</h2>
+                <h2 className="hb-ws-card__title">{party === 'hospital' ? 'Add Hospital Note' : 'Update ticket'}</h2>
               </div>
               <div className="hb-ws-card__body">
                 <div className="hb-ws-form-grid">
-                  {party === 'supplier' && (
+                  {party !== 'hospital' && (
                     <SelectField rule="status" field="status" label="Change status" optional value={status} onChange={(e) => setStatus(e.target.value)}>
                       <option value="">Keep as it is</option>
                       <option value="acknowledged">Acknowledged</option>

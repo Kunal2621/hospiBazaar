@@ -32,6 +32,12 @@ async function canView(user, file) {
     return user.type === 'hospital_user' && ['hospital_admin', 'purchase_manager'].includes(user.hospitalRole)
       && Number(file.hospital_evidence_for) === Number(user.hospitalId);
   }
+  const [[equipmentTicket]] = await pool.query(
+    'SELECT hospital_id FROM service_requests WHERE equipment_photo_name = ?', [file.stored_name]);
+  if (equipmentTicket) {
+    if (user.type === 'admin') return ['super_admin', 'support'].includes(user.adminRole);
+    return user.type === 'hospital_user' && Number(user.hospitalId) === Number(equipmentTicket.hospital_id);
+  }
   if (user.type === 'admin') return true;
   if (Number(file.uploaded_by) === Number(user.id)) return true;
   if (user.type === 'supplier_user' && user.supplierId) {

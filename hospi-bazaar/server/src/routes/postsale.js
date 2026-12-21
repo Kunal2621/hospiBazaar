@@ -10,6 +10,7 @@ const { parsePagination, pageMeta } = require('../utils/pagination');
 const { audit } = require('../utils/audit');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
+const { privateName } = require('../services/fileAccess');
 const { authenticate } = require('../middleware/auth');
 const { BUYER_ROLES, idParam, guardSupplierBusiness } = require('../middleware/guards');
 
@@ -104,20 +105,28 @@ router.patch('/warranties/:id', asyncHandler(async (req, res) => {
 
 const SR_STATUSES = ['acknowledged', 'in_progress', 'resolved'];
 
+const serviceAdmins = ['super_admin', 'support'];
+
 router.get('/service-requests', asyncHandler(async (req, res) => {
   const sd = side(req.user);
   const { page, limit, offset } = parsePagination(req.query);
   const status = req.query.status ? String(req.query.status) : null;
   const where = []; const params = [];
   if (sd.col) { where.push(`sr.${sd.col} = ?`); params.push(sd.val); }
+  if (sd.name === 'admin' && req.query.queue === 'external') {
+    if (!serviceAdmins.includes(req.user.adminRole)) throw new ApiError(403, 'Not allowed');
+    where.push('sr.supplier_id IS NULL');
+  } else if (sd.name === 'admin' && !serviceAdmins.includes(req.user.adminRole)) {
+    where.push('sr.supplier_id IS NOT NULL');
+  }
   if (status) { where.push('sr.status = ?'); params.push(status); }
   const clause = where.length ? `WHERE ${where.join(' AND ')}` : '';
-  const from = `FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id JOIN suppliers s ON s.id = sr.supplier_id
+  const from = `FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id LEFT JOIN suppliers s ON s.id = sr.supplier_id
        LEFT JOIN warranties w ON w.id = sr.warranty_id LEFT JOIN order_items oi ON oi.id = w.order_item_id`;
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} ${clause}`, params);
   const [rows] = await pool.query(
     `SELECT sr.id, sr.ticket_number, sr.issue_summary, sr.priority, sr.status, sr.created_at, sr.updated_at,
-            h.hospital_name, s.company_name, oi.item_name, ${supplierVerified} AS supplier_verified
+            h.hospital_name, s.company_name, COALESCE(oi.item_name, sr.external_equipment_name) AS item_name, ${supplierVerified} AS supplier_verified
        ${from} ${supplierVerificationJoin}
       ${clause} ORDER BY sr.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
@@ -128,12 +137,42 @@ router.get('/service-requests', asyncHandler(async (req, res) => {
 router.post('/service-requests', asyncHandler(async (req, res) => {
   if (!isHospital(req.user)) throw new ApiError(403, 'Only hospitals raise service requests');
   const d = z.object({
-    warranty_id: z.coerce.number().int().positive(),
+    warranty_id: z.coerce.number().int().positive().optional(),
+    external_equipment_name: optionalStr(250),
+    equipment_photo_url: optionalStr(200),
     issue_summary: z.string().trim().min(5, 'Describe the issue in a few words').max(300),
     description: optionalStr(4000),
     priority: z.enum(['low', 'normal', 'high', 'critical']).default('normal'),
   }).parse(req.body);
+  if (!d.warranty_id) {
+    if (req.user.hospitalRole !== 'biomedical_engineer') throw new ApiError(403, 'A biomedical engineer can report external equipment');
+    if (!d.external_equipment_name || !d.description || !privateName(d.equipment_photo_url)) {
+      throw new ApiError(400, 'Enter the equipment name and fault, and upload an equipment photo');
+    }
+  }
   const out = await withTransaction(async (conn) => {
+    if (!d.warranty_id) {
+      const photo = privateName(d.equipment_photo_url);
+      const [[file]] = await conn.query(
+        `SELECT stored_name FROM uploaded_files WHERE stored_name = ? AND uploaded_by = ? AND visibility = 'private'
+         AND hospital_evidence_for IS NULL AND mime_type IN ('image/jpeg','image/png','image/webp') FOR UPDATE`,
+        [photo, req.user.id]);
+      if (!file) throw new ApiError(400, 'Choose a private equipment photo you uploaded');
+      const [[existing]] = await conn.query(
+        'SELECT id, ticket_number FROM service_requests WHERE equipment_photo_name = ? AND raised_by = ? AND hospital_id = ?',
+        [photo, req.user.id, req.user.hospitalId]);
+      if (existing) return { ...existing, hospitalId: req.user.hospitalId, routed_to: 'admin' };
+      const [r] = await conn.query(
+        `INSERT INTO service_requests
+         (hospital_id, raised_by, issue_summary, description, priority, external_equipment_name, equipment_photo_name)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [req.user.hospitalId, req.user.id, d.issue_summary, d.description, d.priority, d.external_equipment_name, photo]);
+      const ticket = `HB-SR-${String(r.insertId).padStart(6, '0')}`;
+      await conn.query('UPDATE service_requests SET ticket_number = ? WHERE id = ?', [ticket, r.insertId]);
+      await notify.toAdmins(conn, { event: 'service_request', title: `External equipment request ${ticket}`, entityType: 'service_request', entityId: r.insertId }, serviceAdmins);
+      await audit(conn, { actorId: req.user.id, action: 'service_request.external_created', entityType: 'service_request', entityId: r.insertId, ip: req.ip });
+      return { id: r.insertId, ticket_number: ticket, hospitalId: req.user.hospitalId, routed_to: 'admin' };
+    }
     const [[w]] = await conn.query('SELECT * FROM warranties WHERE id = ? AND hospital_id = ?', [d.warranty_id, req.user.hospitalId]);
     if (!w) throw new ApiError(404, 'Warranty not found');
     const [r] = await conn.query(
@@ -153,11 +192,12 @@ router.post('/service-requests', asyncHandler(async (req, res) => {
 async function loadRequest(req, conn = pool, { lock = false } = {}) {
   const sd = side(req.user);
   const [[sr]] = await conn.query(
-    `SELECT sr.*, h.hospital_name, s.company_name, oi.item_name, w.serial_number, w.expires_on${lock ? '' : `, ${supplierVerified} AS supplier_verified`}
-       FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id JOIN suppliers s ON s.id = sr.supplier_id ${lock ? '' : supplierVerificationJoin}
+    `SELECT sr.*, h.hospital_name, s.company_name, COALESCE(oi.item_name, sr.external_equipment_name) AS item_name, w.serial_number, w.expires_on${lock ? '' : `, ${supplierVerified} AS supplier_verified`}
+       FROM service_requests sr JOIN hospitals h ON h.id = sr.hospital_id LEFT JOIN suppliers s ON s.id = sr.supplier_id ${lock ? '' : supplierVerificationJoin}
        LEFT JOIN warranties w ON w.id = sr.warranty_id LEFT JOIN order_items oi ON oi.id = w.order_item_id
       WHERE sr.id = ? ${sd.col ? `AND sr.${sd.col} = ?` : ''}${lock ? ' FOR UPDATE' : ''}`, sd.col ? [idParam(req), sd.val] : [idParam(req)]);
   if (!sr) throw new ApiError(404, 'Service request not found');
+  if (sd.name === 'admin' && !sr.supplier_id && !serviceAdmins.includes(req.user.adminRole)) throw new ApiError(404, 'Service request not found');
   return { sr, sd };
 }
 
@@ -174,8 +214,8 @@ router.post('/service-requests/:id/updates', asyncHandler(async (req, res) => {
   const parties = await withTransaction(async (conn) => {
     const { sr, sd } = await loadRequest(req, conn, { lock: true });
     if (sr.status === 'closed') throw new ApiError(409, 'This request is closed');
-    if (sd.name === 'admin') throw new ApiError(403, 'Not allowed');
-    if (d.status && sd.name !== 'supplier') throw new ApiError(403, 'Only the supplier changes the status');
+    if (sd.name === 'admin' && sr.supplier_id) throw new ApiError(403, 'Not allowed');
+    if (d.status && sd.name === 'hospital') throw new ApiError(403, 'The assigned team changes the status');
     await conn.query('INSERT INTO service_request_updates (service_request_id, user_id, message, new_status) VALUES (?, ?, ?, ?)', [sr.id, req.user.id, d.message, d.status ?? null]);
     if (d.status) {
       await conn.query(`UPDATE service_requests SET status = ?, resolved_at = IF(? = 'resolved', NOW(), resolved_at) WHERE id = ?`, [d.status, d.status, sr.id]);
@@ -183,8 +223,9 @@ router.post('/service-requests/:id/updates', asyncHandler(async (req, res) => {
       await conn.query('UPDATE service_requests SET updated_at = NOW() WHERE id = ?', [sr.id]);
     }
     const payload = { event: 'service_update', title: `${sr.ticket_number}: ${d.status ? d.status.replace('_', ' ') : 'new message'}`, body: d.message.slice(0, 200), entityType: 'service_request', entityId: sr.id };
-    if (sd.name === 'supplier') await notify.toHospital(conn, sr.hospital_id, payload);
-    else await notify.toSupplier(conn, sr.supplier_id, payload);
+    if (sd.name !== 'hospital') await notify.toHospital(conn, sr.hospital_id, payload);
+    else if (sr.supplier_id) await notify.toSupplier(conn, sr.supplier_id, payload);
+    else await notify.toAdmins(conn, payload, serviceAdmins);
     return { hospitalId: sr.hospital_id, supplierId: sr.supplier_id };
   });
   realtime.serviceChanged(parties);
@@ -199,7 +240,9 @@ router.post('/service-requests/:id/close', asyncHandler(async (req, res) => {
     if (sr.status === 'closed') throw new ApiError(409, 'Already closed');
     await conn.query(`UPDATE service_requests SET status = 'closed' WHERE id = ?`, [sr.id]);
     await conn.query(`INSERT INTO service_request_updates (service_request_id, user_id, message, new_status) VALUES (?, ?, 'Closed by the hospital', 'closed')`, [sr.id, req.user.id]);
-    await notify.toSupplier(conn, sr.supplier_id, { event: 'service_update', title: `${sr.ticket_number} was closed`, entityType: 'service_request', entityId: sr.id });
+    const payload = { event: 'service_update', title: `${sr.ticket_number} was closed`, entityType: 'service_request', entityId: sr.id };
+    if (sr.supplier_id) await notify.toSupplier(conn, sr.supplier_id, payload);
+    else await notify.toAdmins(conn, payload, serviceAdmins);
     return { hospitalId: sr.hospital_id, supplierId: sr.supplier_id };
   });
   realtime.serviceChanged(parties);
