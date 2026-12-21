@@ -412,32 +412,6 @@
   white-space: nowrap;
 }
 
-.payouts-page .payouts-queue__status {
-  display: inline-flex;
-  align-items: center;
-  padding: 0.125rem 0.5rem;
-  border-radius: 9999px;
-  font-size: var(--text-caption, 0.75rem);
-  font-weight: 500;
-  background: var(--surface-subtle, #f1f5f9);
-  color: var(--ink-muted, var(--muted, #475569));
-}
-
-.payouts-page .payouts-queue__status[data-status="released"] {
-  background: var(--status-green-bg, #ecfdf5);
-  color: var(--status-green-fg, #047857);
-}
-
-.payouts-page .payouts-queue__status[data-status="held"] {
-  background: var(--status-amber-bg, #fffbeb);
-  color: var(--status-amber-fg, #b45309);
-}
-
-.payouts-page .payouts-queue__status[data-status="reversed"] {
-  background: var(--status-red-bg, #fef2f2);
-  color: var(--status-red-fg, #b91c1c);
-}
-
 @media (max-width: 640px) {
   .payouts-page .payouts-queue__head {
     align-items: flex-start;

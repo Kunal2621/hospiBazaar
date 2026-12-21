@@ -362,13 +362,15 @@ export function ManualOrders() {
   const mark = (r, s) => api(`/admin/manual-requests/${r.id}`, { method: 'PATCH', body: { status: s } }).then(() => { toast('Updated'); reload(); }).catch((e) => toast(e.message, 'bad'));
   return (
     <div className="mo-page">
-      <PageHead sub="Orders above the online limit, and anything you arrange on a hospital's behalf."><button type="button" className="btn btn--small" onClick={() => setCustom(true)}><Plus size={16} aria-hidden /> Create an order</button></PageHead>
       <div className="mo-toolbar">
         <div className="mo-filters" role="group" aria-label="Filter">
           {[['', 'All'], ['new', 'New'], ['contacted', 'Contacted'], ['converted', 'Converted'], ['closed', 'Closed']].map(([v, t]) => (
             <button key={v} type="button" className="mo-filter-btn" aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{t}</button>
           ))}
         </div>
+        <button type="button" className="btn btn--small" onClick={() => setCustom(true)}>
+          <Plus size={16} aria-hidden /> Create Custom Order
+        </button>
       </div>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -380,6 +382,7 @@ export function ManualOrders() {
               <table className="mo-table">
                 <thead>
                   <tr>
+                    <th>Request ID</th>
                     <th>Source</th>
                     <th>Hospital</th>
                     <th>Est. Value</th>
@@ -390,6 +393,7 @@ export function ManualOrders() {
                 <tbody>
                   {data.requests.map((r) => (
                     <tr key={r.id} className="mo-row">
+                      <td className="num">{r.id}</td>
                       <td className="mo-cell-source">
                         <span className={r.source === 'rfq' ? 'mo-source mo-source--rfq' : 'mo-source'}>{r.source === 'rfq' ? `RFQ ${r.rfq_number}` : 'Cart'}</span>
                       </td>
@@ -404,7 +408,7 @@ export function ManualOrders() {
                           {['new', 'contacted'].includes(r.status) && (
                             <>
                               {r.status === 'new' && <button type="button" className="btn btn--quiet btn--small" onClick={() => mark(r, 'contacted')}>Mark contacted</button>}
-                              <button type="button" className="btn btn--small" onClick={() => setConvert(r)}>Create order</button>
+                              <button type="button" className="btn btn--small" onClick={() => setConvert(r)}>Convert</button>
                               <button type="button" className="btn btn--quiet btn--small mo-btn-close" onClick={() => mark(r, 'closed')}>Close</button>
                             </>
                           )}
@@ -417,8 +421,8 @@ export function ManualOrders() {
                 </tbody>
               </table>
             </div>
+            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
           </div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
         </>
       )}
       <ConvertDialog request={convert} onClose={() => setConvert(null)} onDone={() => { setConvert(null); reload(); }} />
@@ -578,11 +582,10 @@ export function Payouts() {
                 <thead>
                   <tr>
                     <th>Order</th>
-                    <th>Supplier and bank account</th>
-                    <th className="is-num">Order total</th>
-                    <th className="is-num">Fee</th>
-                    <th className="is-num">Pay supplier</th>
-                    <th />
+                    <th>Supplier</th>
+                    <th className="is-num">Amount</th>
+                    <th>Status</th>
+                    <th className="is-num">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -595,15 +598,16 @@ export function Payouts() {
                         <span className="payouts-queue__company">{p.company_name}</span>
                         <span className="muted small payouts-queue__bank">{p.account_holder_name}, {p.account_number}, {p.ifsc}</span>
                       </td>
-                      <td className="is-num payouts-queue__amount">{inr(p.gross_amount)}</td>
-                      <td className="is-num payouts-queue__amount">{inr(p.platform_fee)}</td>
-                      <td className="is-num payouts-queue__amount payouts-queue__amount--net"><strong>{inr(p.net_amount)}</strong></td>
+                      <td className="is-num payouts-queue__amount payouts-queue__amount--net">
+                        <strong>{p.net_amount == null ? '—' : inr(p.net_amount)}</strong>
+                        {p.gross_amount != null && <div className="muted small">Order {inr(p.gross_amount)}</div>}
+                        {p.platform_fee != null && <div className="muted small">Fee {inr(p.platform_fee)}</div>}
+                      </td>
+                      <td><StateBadge status={p.status} /></td>
                       <td className="is-num payouts-queue__action">
-                        {p.status === 'eligible' ? (
-                          <button className="btn btn--small" onClick={() => { setSel(p); setRef(''); setErr(''); }}>Release</button>
-                        ) : (
-                          <span className="muted small payouts-queue__status" data-status={p.status}>{p.bank_reference || label(p.status)}</span>
-                        )}
+                        {p.status === 'eligible'
+                          ? <button type="button" className="btn btn--small" onClick={() => { setSel(p); setRef(''); setErr(''); }}>Release</button>
+                          : p.bank_reference && <span className="muted small">{p.bank_reference}</span>}
                       </td>
                     </tr>
                   ))}
@@ -680,7 +684,7 @@ export function Disputes() {
         {data && data.disputes.length > 0 && (
           <section className="disputes-card" aria-label="Disputes and escalations">
             <div className="disputes-card__head">
-              <h2 className="disputes-card__title">Disputes &amp; Escalations</h2>
+              <h2 className="disputes-card__title">Dispute Queue</h2>
               <span className="disputes-card__count num">{data.total} {data.total === 1 ? 'dispute' : 'disputes'}</span>
             </div>
             <div className="disputes-table-wrap">

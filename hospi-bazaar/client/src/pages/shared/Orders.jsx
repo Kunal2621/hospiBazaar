@@ -40,42 +40,38 @@ export function OrdersList({ base, party }) {
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
 
-  const partyLabel = party === 'hospital' ? 'Supplier' : party === 'admin' ? 'Hospital / Supplier' : 'Hospital';
+  const admin = party === 'admin';
+  const filtered = Boolean(q || status || supplierId || hospitalId);
+  const partyLabel = party === 'hospital' ? 'Supplier' : 'Hospital';
 
   return (
     <>
-      {party === 'supplier' ? <h1 className="sr-only">Orders &amp; Dispatch</h1> : <PageHead title={party === 'admin' ? undefined : 'Orders'} sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : 'All orders on the platform.'}>
-        {(supplierId || hospitalId) && (
-          <button type="button" className="btn btn--quiet btn--small" onClick={() => { setParams({}); setPage(1); }}>
-            Clear {supplierId ? 'supplier' : 'hospital'} filter
-          </button>
-        )}
-      </PageHead>}
+      {party === 'supplier' && <h1 className="sr-only">Orders &amp; Dispatch</h1>}
+      {party === 'hospital' && <PageHead title="Orders" sub="Everything you have ordered, and where it is now." />}
       <ReadError compact failure={failure} reload={reload} />
       <div className="ol-card">
         <div className="toolbar ol-toolbar">
-          {party !== 'admin' ? (
-            <select className="input hospital-order-status" aria-label="Filter by order status" value={status}
-              onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-              {FILTERS.map(([value, caption]) => <option key={value} value={value}>{value ? caption : 'All Orders'}</option>)}
-            </select>
-          ) : (
-            <div className="segmented ol-segmented" role="group" aria-label="Filter by status">
-              {FILTERS.map(([v, t]) => <button key={v} className="segmented__item" aria-pressed={status === v} onClick={() => { setStatus(v); setPage(1); }}>{t}</button>)}
-            </div>
-          )}
+          <select className="input hospital-order-status" aria-label="Filter by order status" value={status}
+            onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            {FILTERS.map(([value, caption]) => <option key={value} value={value}>{value ? caption : 'All Orders'}</option>)}
+          </select>
           <div className="usearch ol-search">
             <Search size={18} aria-hidden />
             <input className="input" type="search" aria-label="Search orders" placeholder="Search order no., hospital or supplier" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
-          {party !== 'admin' && <Link className="btn btn--quiet btn--small hospital-order-back" to={base}>Back</Link>}
+          {admin && (supplierId || hospitalId) && (
+            <button type="button" className="btn btn--quiet btn--small" onClick={() => { setParams({}); setPage(1); }}>
+              Clear {supplierId ? 'supplier' : 'hospital'} filter
+            </button>
+          )}
+          {!admin && <Link className="btn btn--quiet btn--small hospital-order-back" to={base}>Back</Link>}
         </div>
         {!data && !error && <div className="ol-state"><Loading /></div>}
         {data && data.orders.length === 0 && (
           <div className="ol-state">
-            {party !== 'admin' && (q || status) ?
+            {filtered ?
               <Empty title="No matching orders">Change the search or status to see more orders.</Empty> :
-              <Empty title="No orders here">{party === 'hospital' ? 'Orders appear here after you check out your cart or accept a quotation.' : 'Orders show up when a hospital buys from you.'}</Empty>}
+              <Empty title="No orders here">{!admin && (party === 'hospital' ? 'Orders appear here after you check out your cart or accept a quotation.' : 'Orders show up when a hospital buys from you.')}</Empty>}
           </div>
         )}
         {data && data.orders.length > 0 && (
@@ -85,8 +81,9 @@ export function OrdersList({ base, party }) {
                 <thead>
                   <tr>
                     <th>Order ID</th>
-                    <th>Equipment</th>
+                    {!admin && <th>Equipment</th>}
                     <th>{partyLabel}</th>
+                    {admin && <th>Supplier</th>}
                     <th>Amount</th>
                     <th>Status</th>
                     <th className="ol-th-right">Action</th>
@@ -98,18 +95,19 @@ export function OrdersList({ base, party }) {
                       <td className="ol-cell-id">
                         <Link to={`${base}/orders/${o.id}`} className="ol-id">{o.order_number}</Link>
                       </td>
-                      <td>
+                      {!admin && <td>
                         <div className="ol-equip">{o.first_item}{o.item_count > 1 ? ` and ${o.item_count - 1} more` : ''}</div>
                         <div className="ol-meta">{dateText(o.created_at)}{o.created_via === 'manual_admin' ? ' · Arranged by our team' : ''}</div>
-                      </td>
+                      </td>}
                       <td>
                         <div className="ol-party">
-                          <span>{party === 'hospital' ? o.company_name : party === 'admin' ? `${o.hospital_name} buying from ${o.company_name}` : o.hospital_name}</span>
-                          {(party === 'hospital' || party === 'admin') && Boolean(o.supplier_verified) && <VerifiedSupplierBadge />}
+                          <span>{party === 'hospital' ? o.company_name : o.hospital_name}</span>
+                          {party === 'hospital' && Boolean(o.supplier_verified) && <VerifiedSupplierBadge />}
                         </div>
                       </td>
+                      {admin && <td><div className="ol-party">{o.company_name}{Boolean(o.supplier_verified) && <VerifiedSupplierBadge />}</div></td>}
                       <td className="ol-cell-amount">
-                        <strong className="num ol-amount">{inr(o.total_amount)}</strong>
+                        <strong className="num ol-amount">{admin && o.total_amount == null ? '—' : inr(o.total_amount)}</strong>
                       </td>
                       <td className="ol-cell-status">
                         <StateBadge status={o.status} />
@@ -238,7 +236,8 @@ function OrderView({ base, id }) {
           heading={side === 'admin' ? 'h2' : 'h1'}
           sub={
             <span className="od-header__sub">
-              <span>{side === 'supplier' ? hospital.hospital_name : supplier.company_name}</span>
+              <span>{side === 'supplier' || side === 'admin' ? hospital.hospital_name : supplier.company_name}</span>
+              {side === 'admin' && <><span className="od-sep" aria-hidden="true">·</span><span>{supplier.company_name}</span></>}
               {side !== 'supplier' && Boolean(supplier.supplier_verified) && <VerifiedSupplierBadge />}
               <span className="od-sep" aria-hidden="true">·</span>
               <span>placed {dateText(o.created_at)}</span>
@@ -271,7 +270,7 @@ function OrderView({ base, id }) {
 
       <div className="od-grid">
         <section className="od-card od-fulfilment">
-          <h2 className="od-title">Fulfilment timeline</h2>
+          <h2 className="od-title">{side === 'admin' ? 'Order Progress' : 'Fulfilment timeline'}</h2>
           <div className="od-timeline">
             <Timeline label="Order progress" steps={steps(o, o.installation_required)} />
           </div>
@@ -320,7 +319,7 @@ function OrderView({ base, id }) {
             {o.status !== 'cancelled' && balance > 0 && payments.some((p) => p.status === 'captured') && <p className="small od-balance">Balance due <strong className="num">{inr(balance)}</strong></p>}
             {side === 'admin' && refunds.length > 0 && (
               <div className="od-refunds">
-                <h3 className="od-subtitle">Refunds</h3>
+                <h3 className="od-subtitle">Refunds{refunds.some((refund) => refund.status === 'requested') ? ' · Pending' : ''}</h3>
                 <div className="doc-list od-doc-list">{refunds.map((rf) => (
                   <div key={rf.id} className="doc-list__item">
                     <span>
