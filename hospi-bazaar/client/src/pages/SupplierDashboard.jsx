@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { ExternalLink, FileText } from 'lucide-react';
 import { api, ApiError, uploadFile } from '../api.js';
 import { Link, Navigate } from 'react-router-dom';
-import { Alert, Loading, StatusBadge, Timeline, useToast } from '../components/ui.jsx';
+import { Alert, Loading, useToast } from '../components/ui.jsx';
 import { FileLink, StateBadge, Pagination } from '../components/common.jsx';
 import { inr, useLoad } from '../lib.js';
 
@@ -31,23 +31,7 @@ const DOCUMENT_TYPES = [
   'other',
 ];
 
-function timeline(status) {
-  const bad = status === 'rejected';
-  return [
-    { label: 'Application received', state: 'done' },
-    { label: 'Under verification', state: status === 'pending' ? 'current' : 'done' },
-    { label: bad ? 'Not approved' : 'Verified', state: status === 'verified' ? 'done' : bad ? 'bad' : status === 'under_verification' ? 'current' : 'todo' },
-  ];
-}
-
 const label = (s) => s.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-
-const statusTone = (status) => {
-  if (status === 'verified') return 'verified';
-  if (status === 'rejected') return 'rejected';
-  if (status === 'under_verification') return 'open';
-  return 'pending';
-};
 
 export function SupplierVerification() {
   const profile = useLoad('/suppliers/me');
@@ -90,7 +74,7 @@ export function SupplierVerification() {
   if (!data) return profile.failure ? <ReadError {...profile} /> : <Loading />;
   const { supplier: s, verification: v } = data;
   const status = v.verification_status;
-  const tone = statusTone(status);
+
 
   const suspended = s.account_status === 'suspended';
 
@@ -99,15 +83,14 @@ export function SupplierVerification() {
       <ReadError compact {...profile} />
       <ReadError compact {...checklist} />
       <Alert>{error}</Alert>
-      <section className="sd-card">
-        <div className="sd-card__title-row">
-          <h1>Supplier Verification</h1>
-          <StatusBadge status={suspended ? 'suspended' : tone} />
+      <h1 className="sr-only">Supplier Verification</h1>
+      <section className="sd-card supplier-compliance-status" aria-label="Verification status">
+        <div className="row">
+          <StateBadge status={suspended ? 'suspended' : status} />
+          <strong>{s.company_name}</strong>
         </div>
+        {v.rejection_reason && <p>{v.rejection_reason}</p>}
         <p>{suspended ? 'Your supplier account is suspended.' : STATUS_COPY[status]}</p>
-        <Timeline label="Verification progress" steps={timeline(status)} />
-        {v.rejection_reason && <Alert kind="warn">{v.rejection_reason}</Alert>}
-        {status === 'rejected' && !suspended && <button className="btn" type="button" onClick={reapply} disabled={busy}>Resubmit for Review</button>}
       </section>
       <div className="sd-split">
           <section className="sd-card" aria-labelledby="docs">
@@ -167,8 +150,13 @@ export function SupplierVerification() {
                 />
               </div>
               <p className="sd-caption">
-                {busy ? 'Uploading document…' : 'The selected file is submitted immediately for verifier review.'}
+                {busy ? 'Submitting…' : 'Selecting a file submits it for review.'}
               </p>
+              <div className="row">
+                <Link className="btn btn--quiet" to="/account">Security &amp; Account</Link>
+                {status === 'rejected' && !suspended &&
+                  <button className="btn" type="button" onClick={reapply} disabled={busy}>Resubmit for Review</button>}
+              </div>
             </div>
           </section>
 
@@ -177,7 +165,6 @@ export function SupplierVerification() {
         <h2 className="sd-section-title">What the verifier checks</h2>
         <ul className="sd-checklist">{checks.map(check => <li key={check.key}>{check.label}</li>)}</ul>
       </section>}
-      <Link to="/account">Security &amp; Account</Link>
     </div>
   );
 }
