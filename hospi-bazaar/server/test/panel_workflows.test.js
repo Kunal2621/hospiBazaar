@@ -186,7 +186,9 @@ test('Transport quotes persist, enforce party access, and charge only the select
   await pool.query("UPDATE hospitals SET verification_status = 'verified' WHERE id = ?", [h1.hospitalId]);
   try {
     const destination = { address: '20 Test Road', city: 'Bhopal', state: 'Madhya Pradesh', pincode: '462001' };
-    const thread = await api('post', '/api/transport', h1.token).send({ destination, items: [{ product_id: created[0], quantity: 2 }] });
+    const thread = await api('post', '/api/transport', h1.token).send({
+      destination, items: [{ product_id: created[0], quantity: 1 }, { product_id: created[0], quantity: 1 }],
+    });
     assert.equal(thread.status, 201, JSON.stringify(thread.body));
     const path = `/api/transport/${thread.body.id}`;
     assert.equal((await api('get', path, s2.token)).status, 404);
@@ -215,10 +217,15 @@ test('Transport quotes persist, enforce party access, and charge only the select
     assert.equal(unmatched.body.products[0].delivered_total, null);
     const delivery = Object.fromEntries(Object.entries(destination).map(([key, value]) => [`delivery_${key}`, value]));
     assert.equal((await api('post', '/api/cart/checkout', h1.token).send(delivery)).status, 409);
-    const order = await api('post', '/api/cart/checkout', h1.token).send({
+    const checkout = {
       ...delivery, supplier_id: s1.supplierId, transport_quote_id: latest, expected_total: 2415.50,
-    });
-    assert.equal(order.status, 201, JSON.stringify(order.body));
+    };
+    const results = await Promise.all([
+      api('post', '/api/cart/checkout', h1.token).send(checkout),
+      api('post', '/api/cart/checkout', h1.token).send(checkout),
+    ]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [201, 400]);
+    const order = results.find((result) => result.status === 201);
     assert.equal(order.body.orders.length, 1);
     assert.equal(order.body.orders[0].total_amount, 2415.5);
     const cart = await api('get', '/api/cart', h1.token);
