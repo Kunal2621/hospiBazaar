@@ -664,3 +664,5 @@
   .shell--supplier-panel .hb-rpt-charts > .stack > :is(p, .stats) { grid-column: 1 / -1; }
   .shell--supplier-panel .hb-rpt-charts .rgrid { display: contents; }
 }
+
+.supplier-compliance-status p { font-size: .85rem; }
