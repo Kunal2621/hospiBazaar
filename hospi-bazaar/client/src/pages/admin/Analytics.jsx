@@ -37,7 +37,6 @@ export default function Analytics() {
   return (
     <div className="admin-analytics">
       <PageHead
-        title="Analytics"
         sub="Procurement funnel, conversion KPIs, GMV and queue health. Dates use India Standard Time."
       >
         <ReportDownload filter={filter} data={data} />

@@ -271,19 +271,19 @@ const NAV = {
     title: 'Admin Panel',
     items: [
       { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-      { to: '/admin/suppliers', label: 'Suppliers', icon: Building2, adminRoles: ['super_admin', 'verifier', 'support'] },
-      { to: '/admin/hospitals', label: 'Hospitals', icon: Building2, adminRoles: ['super_admin', 'verifier', 'support'] },
-      { to: '/admin/products', label: 'Product approval', icon: Package, adminRoles: ['super_admin', 'catalog_manager'] },
+      { to: '/admin/suppliers', label: 'Suppliers Queue', icon: ShieldCheck, adminRoles: ['super_admin', 'verifier', 'support'] },
+      { to: '/admin/hospitals', label: 'Hospitals Queue', icon: ShieldCheck, adminRoles: ['super_admin', 'verifier', 'support'] },
+      { to: '/admin/products', label: 'Product Approvals', icon: Package, adminRoles: ['super_admin', 'catalog_manager'] },
       { to: '/admin/categories', label: 'Categories', icon: FolderTree, adminRoles: ['super_admin', 'catalog_manager'] },
       { to: '/admin/orders', label: 'Orders', icon: ReceiptText },
-      { to: '/admin/analytics', label: 'Analytics', icon: Activity, adminRoles: ['super_admin', 'support'] },
-      { to: '/admin/supplier-performance', label: 'Supplier performance', icon: ShieldCheck, adminRoles: ['super_admin', 'support'] },
-      { to: '/admin/reports', label: 'Reports', icon: BarChart3, adminRoles: ['super_admin', 'support'] },
-      { to: '/admin/manual', label: 'Manual orders', icon: ClipboardList, adminRoles: ['super_admin', 'support'] },
-      { to: '/admin/payouts', label: 'Supplier payouts', icon: Wallet, adminRoles: ['super_admin', 'support'] },
+      { to: '/admin/manual', label: 'Manual Orders', icon: ClipboardList, adminRoles: ['super_admin', 'support'] },
+      { to: '/admin/payouts', label: 'Payouts', icon: Wallet, adminRoles: ['super_admin', 'support'] },
       { to: '/admin/disputes', label: 'Disputes', icon: Scale, adminRoles: ['super_admin', 'support'] },
-      { to: '/admin/users', label: 'Users', icon: Users, adminRoles: ['super_admin'] },
-      { to: '/admin/audit-logs', label: 'Audit logs', icon: History, adminRoles: ['super_admin'] },
+      { to: '/admin/analytics', label: 'Analytics', icon: Activity, adminRoles: ['super_admin', 'support'] },
+      { to: '/admin/supplier-performance', label: 'Supplier SLA', icon: ShieldCheck, adminRoles: ['super_admin', 'support'] },
+      { to: '/admin/reports', label: 'Reports (IST)', icon: BarChart3, adminRoles: ['super_admin', 'support'] },
+      { to: '/admin/users', label: 'Users & Roles', icon: Users, adminRoles: ['super_admin'] },
+      { to: '/admin/audit-logs', label: 'Audit Logs', icon: History, adminRoles: ['super_admin'] },
       { to: '/admin/settings', label: 'Settings', icon: Settings, adminRoles: ['super_admin'] },
     ],
   },
@@ -359,6 +359,24 @@ function VerifyEmailBanner() {
   );
 }
 
+const ADMIN_PAGE_TITLES = {
+  '/admin': 'Admin Overview',
+  '/admin/suppliers': 'Suppliers Verification Queue',
+  '/admin/hospitals': 'Hospitals Verification Queue',
+  '/admin/products': 'Product Approvals',
+  '/admin/categories': 'Categories',
+  '/admin/orders': 'Platform Orders',
+  '/admin/manual': 'Manual Orders',
+  '/admin/payouts': 'Supplier Payouts',
+  '/admin/disputes': 'Disputes & Escalations',
+  '/admin/analytics': 'Platform Analytics',
+  '/admin/supplier-performance': 'Supplier Performance',
+  '/admin/reports': 'Admin Reports (IST)',
+  '/admin/users': 'Users & Roles',
+  '/admin/audit-logs': 'Audit Logs (IST)',
+  '/admin/settings': 'Platform Settings',
+};
+
 function AppShell() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
@@ -404,6 +422,12 @@ function AppShell() {
   const role = user.type === 'admin' ? user.adminRole : user.type === 'supplier_user' ? user.supplierRole : user.hospitalRole;
 
   const supplierPanel = user.type === 'supplier_user' && /^\/supplier(?:\/|$)/.test(pathname);
+  const adminPanel = user.type === 'admin' && /^\/admin(?:\/|$)/.test(pathname);
+  const adminPath = pathname.replace(/\/$/, '');
+  const adminTitle = ADMIN_PAGE_TITLES[adminPath] || (adminPath.startsWith('/admin/orders/') ? 'Order Detail' : '');
+  const adminQueuePath = nav.items.find((item) =>
+    ['/admin/suppliers', '/admin/hospitals', '/admin/products'].includes(item.to) && canAccessItem(user, item)
+  )?.to;
   const panelTitle = hospitalPanel ? hospitalPageTitle(pathname) : supplierPanel ? supplierPageTitle(pathname) : '';
   const supplierCompany = supplierProfile.data?.supplier;
   const allowSupplierPath = pathname.replace(/\/$/, '') === '/supplier/verification';
@@ -411,7 +435,7 @@ function AppShell() {
   const hospitalAction = hospitalPanel ? hospitalHeaderAction(pathname, role) : null;
 
   return (
-    <div className={hospitalPanel ? "shell shell--hospital-panel" : supplierPanel ? "shell shell--supplier-panel" : "shell"}>
+    <div className={hospitalPanel ? "shell shell--hospital-panel" : supplierPanel ? "shell shell--supplier-panel" : adminPanel ? "shell shell--admin-panel" : "shell"}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className={`shell__scrim${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden />
       <aside id="app-sidebar" ref={sideRef} className={`shell__side${open ? ' is-open' : ''}`} aria-label="Sidebar" aria-hidden={isMobile && !open ? 'true' : undefined}>
@@ -423,9 +447,18 @@ function AppShell() {
           <div className="overview-identity"><strong>{supplierCompany?.company_name || 'Supplier Portal'}</strong>
             {supplierCompany?.city && <small>{supplierCompany.city}{supplierCompany.state && `, ${supplierCompany.state}`} · Supplier Portal</small>}
           </div>
+        </> : adminPanel ? <>
+          <div className="admin-sidebar-brand">
+            <Link to="/admin" className="hospital-brand"><Cross aria-hidden size={28} />HospiBazaar</Link>
+            {isMobile && <button className="icon-button" type="button" aria-label="Close navigation" onClick={() => {
+              setOpen(false);
+              requestAnimationFrame(() => menuToggleRef.current?.focus());
+            }}><X size={18} aria-hidden /></button>}
+          </div>
+          <div className="overview-identity"><strong>Admin Operations</strong><small>Platform Control Plane</small></div>
         </> : <Brand to={homeFor(user)} />}
         <nav className="shell__nav" aria-label={nav.title}>
-          {!panelTitle && <span className="shell__heading">{nav.title}</span>}
+          {!panelTitle && !adminPanel && <span className="shell__heading">{nav.title}</span>}
           {nav.items.filter((item) => canAccessItem(user, item) && (!supplierLocked || ['/supplier/verification', '/account'].includes(item.to))).map((item) => {
             const Icon = item.icon;
             if (!item.to) {
@@ -457,7 +490,7 @@ function AppShell() {
         </div>
       </aside>
       <div className="shell__main">
-        <div className="shell__bar">
+        {!adminPanel && <div className="shell__bar">
           {panelTitle ? <strong>{panelTitle}</strong> : <Brand to={homeFor(user)} />}
           <div className="shell__bar-actions">
             <NotificationBell homePath={homeFor(user)} />
@@ -465,15 +498,23 @@ function AppShell() {
               {open ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}
             </button>
           </div>
-        </div>
-        <div className="topline">
+        </div>}
+        <header className="topline">
+          {adminPanel && <div className="overview-toolbar-title">
+            {isMobile && <button ref={menuToggleRef} className="icon-button" type="button"
+              aria-label="Open navigation" aria-expanded={open} aria-controls="app-sidebar"
+              onClick={() => setOpen(true)}><Menu size={18} aria-hidden /></button>}
+            <h1>{adminTitle}</h1>
+            <span className="overview-chip">{ROLE_TEXT[role]}</span>
+          </div>}
           {panelTitle && <div className="overview-toolbar-title"><strong>{panelTitle}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
           <NotificationBell homePath={homeFor(user)} />
           {supplierPanel && pathname.replace(/\/$/, '') === '/supplier' && <div id="supplier-overview-search" />}
           {supplierCanAdd && pathname.replace(/\/$/, '') === '/supplier' && <Link className="btn btn--small" to="/supplier/products/new">Add Product</Link>}
           {hospitalAction && <Link className="btn btn--small" to={hospitalAction[0]}>{hospitalAction[1]}</Link>}
           {hospitalOverview && <div id="hospital-cart-action" />}
-        </div>
+          {adminPanel && adminPath === '/admin' && adminQueuePath && <Link className="btn btn--small" to={adminQueuePath}>Review Queues</Link>}
+        </header>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />
           <main><ErrorBoundary embedded>

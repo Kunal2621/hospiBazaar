@@ -54,7 +54,7 @@ export default function Users() {
 
   return (
     <div className="au-page">
-      <PageHead title="Users" sub="Everyone who can sign in. Suspending a person signs them out at once.">
+      <PageHead sub="Everyone who can sign in. Suspending a person signs them out at once.">
         <button className="btn btn--small" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add admin</button>
       </PageHead>
 

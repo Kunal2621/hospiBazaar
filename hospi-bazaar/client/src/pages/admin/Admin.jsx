@@ -11,121 +11,94 @@ import { useAuth } from '../../auth.jsx';
 import { dateText, inr, label, parseSpecs, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Alert, AreaField, Dialog, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, Facts, PageHead, Pagination, ReasonDialog, Stat, StateBadge } from '../../components/common.jsx';
+import { Empty, Facts, PageHead, Pagination, ReasonDialog, StateBadge } from '../../components/common.jsx';
 import { BULK_MAX, BulkBar } from './BulkBar.jsx';
 
 /* ---------------- Overview ---------------- */
+const OVERVIEW_PAGE_SIZE = 3;
+
+function OverviewMetric({ to, title, value, detail }) {
+  return (
+    <Link to={to} className="admin-home__metric">
+      <span className="muted">{title}</span>
+      <strong>{value}</strong>
+      {detail && <span className="admin-home__metric-detail">{detail}</span>}
+    </Link>
+  );
+}
+
 export function AdminHome() {
   const { user } = useAuth();
-  const { data, error, failure, reload } = useLoad('/admin/stats');
+  const { data, failure, reload } = useLoad('/admin/stats');
+  const [page, setPage] = useState(1);
+
   if (failure && !data) return <ReadError failure={failure} reload={reload} />;
   if (!data) return <Loading />;
+
   const role = user?.adminRole;
-  const can = (...roles) => role === 'super_admin' || roles.includes(role);
+  const canVerify = ['super_admin', 'verifier', 'support'].includes(role);
+  const canCatalog = ['super_admin', 'catalog_manager'].includes(role);
+  const canSupport = ['super_admin', 'support'].includes(role);
+  const queues = [
+    canVerify && { name: 'Suppliers', to: '/admin/suppliers', count: data.suppliers_pending, detail: 'Supplier verification', status: 'Review' },
+    canVerify && { name: 'Hospitals', to: '/admin/hospitals', count: data.hospitals_pending, detail: 'Hospital verification', status: 'Pending' },
+    { name: 'Orders', to: '/admin/orders', count: data.orders_in_progress, detail: 'Orders in progress', status: 'Active', action: 'View Orders' },
+    canCatalog && { name: 'Products', to: '/admin/products', count: data.products_pending, detail: 'Product approvals', status: 'Pending' },
+    canSupport && { name: 'Manual Orders', to: '/admin/manual', count: data.manual_requests_open, detail: 'Manual order requests', status: 'Open' },
+    canSupport && { name: 'Disputes', to: '/admin/disputes', count: data.disputes_open, detail: 'Open disputes', status: 'Open' },
+    canSupport && { name: 'Payouts', to: '/admin/payouts', count: data.payouts_ready, detail: data.payouts_ready_amount == null ? 'Payouts ready' : `Payouts ready · ${inr(data.payouts_ready_amount)}`, status: 'Ready' },
+  ].filter((queue) => queue && queue.count != null);
+  const verificationCounts = [data.suppliers_pending, data.hospitals_pending];
+  const pages = Math.ceil(queues.length / OVERVIEW_PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(1, pages));
+  const first = (currentPage - 1) * OVERVIEW_PAGE_SIZE;
+
   return (
     <div className="admin-home">
       {failure && <ReadError compact failure={failure} reload={reload} />}
-      <PageHead title="Overview" sub="What needs a decision today." />
-      <section className="stats admin-home__stats" aria-label="Key metrics">
-        {can('verifier', 'support') && <Stat to="/admin/suppliers" value={data.suppliers_pending} label="Suppliers to verify" hot />}
-        {can('verifier', 'support') && <Stat to="/admin/hospitals" value={data.hospitals_pending} label="Hospitals to verify" hot />}
-        {can('catalog_manager') && <Stat to="/admin/products" value={data.products_pending} label="Products to approve" hot />}
-        {can('support') && <Stat to="/admin/manual" value={data.manual_requests_open} label="Manual order requests" hot />}
-        {can('support') && <Stat to="/admin/disputes" value={data.disputes_open} label="Open disputes" hot />}
-        {can('support') && <Stat to="/admin/payouts" value={data.payouts_ready} label={`Payouts ready (${inr(data.payouts_ready_amount)})`} hot />}
-        <Stat to="/admin/orders" value={data.orders_in_progress} label="Orders in progress" />
-        {can('support') && data.completed_value !== undefined && <Stat value={inr(data.completed_value)} label="Completed order value" />}
+      <section className="admin-home__stats" aria-label="Key metrics">
+        {canVerify && verificationCounts.every((count) => count != null) && (
+          <OverviewMetric to="/admin/suppliers" title="Pending Verifications"
+            value={verificationCounts.reduce((sum, count) => sum + Number(count), 0)}
+            detail={`${data.suppliers_pending} suppliers · ${data.hospitals_pending} hospitals`} />
+        )}
+        {canSupport && data.completed_value != null
+          ? <OverviewMetric to="/admin/orders" title="Completed order value" value={inr(data.completed_value)}
+              detail={data.orders_in_progress == null ? undefined : `${data.orders_in_progress} orders in progress`} />
+          : data.orders_in_progress != null && <OverviewMetric to="/admin/orders" title="Orders in progress" value={data.orders_in_progress} />}
+        {canCatalog && data.products_pending != null && (
+          <OverviewMetric to="/admin/products" title="Product Approvals" value={data.products_pending} />
+        )}
+        {canSupport && data.disputes_open != null && (
+          <OverviewMetric to="/admin/disputes" title="Open Disputes" value={data.disputes_open} />
+        )}
       </section>
       <section className="admin-home__panel" aria-labelledby="admin-home-queues-title">
         <div className="admin-home__panel-head">
           <h2 id="admin-home-queues-title" className="admin-home__panel-title">Priority Verification &amp; Order Queues</h2>
-          {role === 'super_admin' && (
-            <Link to="/admin/audit-logs" className="admin-home__panel-link">Audit Trail →</Link>
-          )}
+          {role === 'super_admin' && <Link to="/admin/audit-logs" className="admin-home__panel-link">Audit Trail →</Link>}
         </div>
-        <div className="admin-home__table-wrap">
-          <table className="admin-home__table">
-            <thead>
-              <tr>
-                <th>Queue</th>
-                <th>Detail</th>
-                <th>Count</th>
-                <th>Status</th>
-                <th className="admin-home__th-right">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {can('verifier', 'support') && (
-                <tr>
-                  <td className="admin-home__cell-strong">Suppliers</td>
-                  <td>Suppliers to verify</td>
-                  <td className="admin-home__cell-num">{data.suppliers_pending}</td>
-                  <td><span className={`admin-home__badge ${Number(data.suppliers_pending) > 0 ? 'admin-home__badge--amber' : 'admin-home__badge--green'}`}>{Number(data.suppliers_pending) > 0 ? 'Review' : 'Clear'}</span></td>
-                  <td className="admin-home__cell-right"><Link to="/admin/suppliers" className="admin-home__action admin-home__action--strong">Inspect Queue</Link></td>
-                </tr>
-              )}
-              {can('verifier', 'support') && (
-                <tr>
-                  <td className="admin-home__cell-strong">Hospitals</td>
-                  <td>Hospitals to verify</td>
-                  <td className="admin-home__cell-num">{data.hospitals_pending}</td>
-                  <td><span className={`admin-home__badge ${Number(data.hospitals_pending) > 0 ? 'admin-home__badge--open' : 'admin-home__badge--green'}`}>{Number(data.hospitals_pending) > 0 ? 'Pending' : 'Clear'}</span></td>
-                  <td className="admin-home__cell-right"><Link to="/admin/hospitals" className="admin-home__action">Inspect Queue</Link></td>
-                </tr>
-              )}
-              {can('catalog_manager') && (
-                <tr>
-                  <td className="admin-home__cell-strong">Products</td>
-                  <td>Products to approve</td>
-                  <td className="admin-home__cell-num">{data.products_pending}</td>
-                  <td><span className={`admin-home__badge ${Number(data.products_pending) > 0 ? 'admin-home__badge--amber' : 'admin-home__badge--green'}`}>{Number(data.products_pending) > 0 ? 'Pending' : 'Clear'}</span></td>
-                  <td className="admin-home__cell-right"><Link to="/admin/products" className="admin-home__action">Inspect Queue</Link></td>
-                </tr>
-              )}
-              {can('support') && (
-                <tr>
-                  <td className="admin-home__cell-strong">Manual Orders</td>
-                  <td>Manual order requests</td>
-                  <td className="admin-home__cell-num">{data.manual_requests_open}</td>
-                  <td><span className={`admin-home__badge ${Number(data.manual_requests_open) > 0 ? 'admin-home__badge--open' : 'admin-home__badge--green'}`}>{Number(data.manual_requests_open) > 0 ? 'Open' : 'Clear'}</span></td>
-                  <td className="admin-home__cell-right"><Link to="/admin/manual" className="admin-home__action">Inspect Queue</Link></td>
-                </tr>
-              )}
-              {can('support') && (
-                <tr>
-                  <td className="admin-home__cell-strong">Disputes</td>
-                  <td>Open disputes</td>
-                  <td className="admin-home__cell-num">{data.disputes_open}</td>
-                  <td><span className={`admin-home__badge ${Number(data.disputes_open) > 0 ? 'admin-home__badge--amber' : 'admin-home__badge--green'}`}>{Number(data.disputes_open) > 0 ? 'Open' : 'Clear'}</span></td>
-                  <td className="admin-home__cell-right"><Link to="/admin/disputes" className="admin-home__action">Inspect Queue</Link></td>
-                </tr>
-              )}
-              {can('support') && (
-                <tr>
-                  <td className="admin-home__cell-strong">Payouts</td>
-                  <td>{`Payouts ready (${inr(data.payouts_ready_amount)})`}</td>
-                  <td className="admin-home__cell-num">{data.payouts_ready}</td>
-                  <td><span className={`admin-home__badge ${Number(data.payouts_ready) > 0 ? 'admin-home__badge--green' : 'admin-home__badge--open'}`}>{Number(data.payouts_ready) > 0 ? 'Ready' : 'Clear'}</span></td>
-                  <td className="admin-home__cell-right"><Link to="/admin/payouts" className="admin-home__action">Inspect Queue</Link></td>
-                </tr>
-              )}
-              <tr>
-                <td className="admin-home__cell-strong">Orders</td>
-                <td>Orders in progress</td>
-                <td className="admin-home__cell-num">{data.orders_in_progress}</td>
-                <td><span className={`admin-home__badge ${Number(data.orders_in_progress) > 0 ? 'admin-home__badge--open' : 'admin-home__badge--green'}`}>{Number(data.orders_in_progress) > 0 ? 'Active' : 'Clear'}</span></td>
-                <td className="admin-home__cell-right"><Link to="/admin/orders" className="admin-home__action">View Orders</Link></td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        {queues.length ? <>
+          <div className="admin-home__table-wrap" tabIndex={0} aria-label="Priority queues table" role="region">
+            <table className="admin-home__table">
+              <thead><tr><th>Queue / Ref</th><th>Count</th><th>Detail</th><th>Status</th><th className="admin-home__th-right">Action</th></tr></thead>
+              <tbody>
+                {queues.slice(first, first + OVERVIEW_PAGE_SIZE).map(({ name, to, count, detail, status, action }) => (
+                  <tr key={to}>
+                    <td className="admin-home__cell-strong">{name}</td>
+                    <td className="admin-home__cell-num">{count}</td>
+                    <td>{detail}</td>
+                    <td><span className={`admin-home__badge admin-home__badge--${Number(count) === 0 ? 'green' : status === 'Review' ? 'amber' : 'open'}`}>{Number(count) === 0 ? 'Clear' : status}</span></td>
+                    <td className="admin-home__cell-right"><Link to={to} className="admin-home__action">{action || 'Inspect Queue'}</Link></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination page={currentPage} pages={pages} total={queues.length} limit={OVERVIEW_PAGE_SIZE}
+            onPage={setPage} label="Priority queues pagination" itemLabel={['queue', 'queues']} />
+        </> : <Empty title="No queue data available" />}
       </section>
-      <div className="row admin-home__actions">
-        {can('support') && <Link to="/admin/analytics" className="btn btn--quiet btn--small">View analytics</Link>}
-        {can('support') && <Link to="/admin/supplier-performance" className="btn btn--quiet btn--small">Supplier performance</Link>}
-        {can('catalog_manager') && <Link to="/admin/categories" className="btn btn--quiet btn--small">Manage categories</Link>}
-        {role === 'super_admin' && <Link to="/admin/audit-logs" className="btn btn--quiet btn--small">Audit logs</Link>}
-      </div>
     </div>
   );
 }
@@ -166,7 +139,7 @@ export function ProductApproval() {
 
   return (
     <>
-      <PageHead title="Product approval" sub="Check the listing and photos, then approve or send it back with a reason." />
+      <PageHead sub="Check the listing and photos, then approve or send it back with a reason." />
       <div className="pa-shell">
         <section className="pa-card" aria-label="Product Approval Queue">
           <div className="pa-card__head">
@@ -390,7 +363,7 @@ export function ManualOrders() {
   const mark = (r, s) => api(`/admin/manual-requests/${r.id}`, { method: 'PATCH', body: { status: s } }).then(() => { toast('Updated'); reload(); }).catch((e) => toast(e.message, 'bad'));
   return (
     <div className="mo-page">
-      <PageHead title="Manual orders" sub="Orders above the online limit, and anything you arrange on a hospital's behalf."><button type="button" className="btn btn--small" onClick={() => setCustom(true)}><Plus size={16} aria-hidden /> Create an order</button></PageHead>
+      <PageHead sub="Orders above the online limit, and anything you arrange on a hospital's behalf."><button type="button" className="btn btn--small" onClick={() => setCustom(true)}><Plus size={16} aria-hidden /> Create an order</button></PageHead>
       <div className="mo-toolbar">
         <div className="mo-filters" role="group" aria-label="Filter">
           {[['', 'All'], ['new', 'New'], ['contacted', 'Contacted'], ['converted', 'Converted'], ['closed', 'Closed']].map(([v, t]) => (
@@ -584,7 +557,7 @@ export function Payouts() {
   }
   return (
     <div className="payouts-page">
-      <PageHead title="Supplier payouts" sub="Funds are held until the hospital confirms delivery. Pay the supplier from your bank, then record the reference here." />
+      <PageHead sub="Funds are held until the hospital confirms delivery. Pay the supplier from your bank, then record the reference here." />
       <section className="payouts-queue" aria-label="Supplier Payouts Queue">
         <div className="payouts-queue__head">
           <h2 className="payouts-queue__title">Supplier Payouts Queue</h2>
@@ -688,7 +661,7 @@ export function Disputes() {
   return (
     <>
       <div className="disputes-page">
-        <PageHead title="Disputes" sub="A dispute holds the supplier payout until you decide." />
+        <PageHead sub="A dispute holds the supplier payout until you decide." />
         <div className="segmented" role="group" aria-label="Filter">
           {[['open', 'Open'], ['resolved_release', 'Released'], ['resolved_refund', 'Refunded'], ['closed', 'Closed']].map(([v, t]) => (
             <button
@@ -827,7 +800,7 @@ export function PlatformSettings() {
   return (
     <div className="ps-page">
       {failure && <ReadError compact failure={failure} reload={reload} />}
-      <PageHead title="Settings" sub="Business rules. Changes apply within a few seconds, no restart needed." />
+      <PageHead sub="Business rules. Changes apply within a few seconds, no restart needed." />
       <section className="ps-card" aria-labelledby="ps-card-title">
         <div className="ps-card__head">
           <h2 id="ps-card-title" className="ps-card__title">Platform Settings (Admin Only)</h2>

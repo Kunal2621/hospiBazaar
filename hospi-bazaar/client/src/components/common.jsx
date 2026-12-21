@@ -11,13 +11,13 @@ import { isRealtimeConnected } from '../realtime.js';
 import { label, dateTimeText } from '../lib.js';
 import { Alert, AreaField, Dialog, Loading, useToast } from './ui.jsx';
 
-export function PageHead({ title, sub, children }) {
+export function PageHead({ title, sub, children, heading: Heading = 'h1' }) {
   return (
     <header className="page-head">
-      <div className="page-head__row">
-        <h1 style={{ fontSize: '1.9rem' }}>{title}</h1>
+      {(title || children) && <div className="page-head__row">
+        {title && <Heading style={{ fontSize: '1.9rem' }}>{title}</Heading>}
         {children}
-      </div>
+      </div>}
       {sub && <p className="page-head__sub">{sub}</p>}
     </header>
   );

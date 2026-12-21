@@ -53,7 +53,6 @@ export default function AuditLogs() {
   return (
     <div className="audit-logs">
       <PageHead
-        title="Audit logs"
         sub="Read-only record of administrative, verification, catalog, user and financial state changes. Sensitive fields are redacted."
       >
         {(q || action || entityType || batchId || from || to) && (

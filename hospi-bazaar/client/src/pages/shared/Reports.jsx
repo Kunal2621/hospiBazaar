@@ -18,7 +18,7 @@ export default function Reports() {
   return (
     <div className="hb-reports">
       {panelReport ? <h1 className="sr-only">{supplier ? 'Reports (IST)' : 'Procurement Reports (IST)'}</h1> : <div className="hb-rpt-head">
-        <PageHead title="Reports" sub="Orders across the whole platform.">
+        <PageHead sub="Orders across the whole platform.">
           <ReportDownload filter={filter} data={data} />
         </PageHead>
       </div>}
