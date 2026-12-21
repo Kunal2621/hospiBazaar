@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Pagination } from '../../components/common.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
-import { Loading } from '../../components/ui.jsx';
+import { Loading, TextField } from '../../components/ui.jsx';
 import { inr, label, parseSpecs, useLoad } from '../../lib.js';
 
 const FIELDS = [
@@ -22,8 +22,10 @@ export default function CompareProducts() {
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState('');
   const [page, setPage] = useState(1);
+  const [deliveryDraft, setDeliveryDraft] = useState({ quantity: '1', address: '', city: '', state: '', pincode: '' });
+  const [delivery, setDelivery] = useState(null);
   const valid = /^[1-9]\d*(,[1-9]\d*){0,2}$/.test(ids);
-  const query = new URLSearchParams({ ids, page, q: search });
+  const query = new URLSearchParams({ ids, page, q: search, ...delivery });
   const result = useLoad(valid ? `/products/compare?${query}` : null);
   const data = result.data;
 
@@ -47,6 +49,20 @@ export default function CompareProducts() {
           <div><button type="submit" className="btn btn--outline">Search</button></div>
         </form>
       )}
+      {valid && <details>
+        <summary>Compare delivered prices</summary>
+        <form className="stack" onSubmit={(event) => { event.preventDefault(); setDelivery({ ...deliveryDraft }); }}>
+          <div className="hb-ws-form-grid">
+            {Object.entries({ quantity: 'Quantity per product', address: 'Delivery address', city: 'City', state: 'State', pincode: 'Pincode' }).map(([field, name]) => (
+              <TextField key={field} label={name} required value={deliveryDraft[field]}
+                type={field === 'quantity' ? 'number' : 'text'} min={field === 'quantity' ? 1 : undefined} max={field === 'quantity' ? 100000 : undefined}
+                pattern={field === 'pincode' ? '[0-9]{6}' : undefined}
+                onChange={(event) => setDeliveryDraft({ ...deliveryDraft, [field]: event.target.value })} />
+            ))}
+          </div>
+          <div><button className="btn btn--outline" type="submit">Check accepted freight</button></div>
+        </form>
+      </details>}
       <ReadError {...result} />
       {valid && !data && !result.failure && <Loading />}
       {data && <>
@@ -73,6 +89,18 @@ export default function CompareProducts() {
                   <th scope="row">{name}</th>
                   {data.products.map((p) => <td key={p.id}>{get(p) || 'Unavailable'}</td>)}
                 </tr>)}
+                {delivery && <tr>
+                  <th scope="row">Delivered price for {delivery.quantity}</th>
+                  {data.products.map((p) => <td key={p.id}>
+                    {p.delivered_total != null
+                      ? <>{inr(p.delivered_total)} <span className="muted small">({inr(p.freight)} freight)</span></>
+                      : Number(delivery.quantity) < Number(p.min_order_qty) ? 'Below minimum quantity'
+                        : <Link to="/hospital/transport/new" state={{
+                          items: [{ product_id: p.id, quantity: Number(delivery.quantity), name: p.name }],
+                          destination: { address: delivery.address, city: delivery.city, state: delivery.state, pincode: delivery.pincode },
+                        }}>Request freight for this quantity</Link>}
+                  </td>)}
+                </tr>}
                 {[...new Set(data.products.flatMap((p) => Object.keys(parseSpecs(p.specifications))))].map((key) => (
                   <tr key={key}>
                     <th scope="row">{label(key)}</th>
@@ -82,7 +110,6 @@ export default function CompareProducts() {
               </tbody>
             </table>
           </div>
-          <p className="muted small">Prices shown exclude transport. Ask the supplier for a quote for your quantity and delivery address.</p>
         </section>
         {data.products.length < 3 && <section className="card stack">
           <h2>Add a product</h2>

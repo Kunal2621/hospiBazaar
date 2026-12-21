@@ -14,7 +14,8 @@ const settings = require('../services/settings');
 const { toPaise } = require('../services/money');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
-const { attachPrivate } = require('../services/fileAccess');
+const { attachPrivate, privateName } = require('../services/fileAccess');
+const { fiveWorkingDaysAfter, getInstalments } = require('../services/payouts');
 const { invoiceForOrder, INVOICE_STATUSES } = require('../services/invoiceData');
 const orders = require('../services/orders');
 const payments = require('../services/payments');
@@ -55,7 +56,14 @@ async function openDispute(conn, orderId) {
 }
 
 /** What this user can do next, so the screens never guess. */
-function actionsFor(o, sc, req, delivery, dispute) {
+function canRaiseDispute(order, delivery, claimDays) {
+  if (['dispatched', 'delivered', 'installed'].includes(order.status)) return true;
+  if (!order.dispatch_payout_policy || order.status !== 'completed' || claimDays <= 0) return false;
+  const completed = delivery?.installation_confirmed_at || delivery?.buyer_confirmed_at;
+  return Boolean(completed && Date.now() < new Date(completed).getTime() + claimDays * 86400000);
+}
+
+function actionsFor(o, sc, req, delivery, dispute, claimDays) {
   const a = [];
   if (sc.side === 'supplier') {
     if (o.status === 'pending_supplier_confirmation') a.push('confirm', 'reject');
@@ -71,7 +79,7 @@ function actionsFor(o, sc, req, delivery, dispute) {
     if (buyer && o.status === 'payment_pending' && !manualOffline) a.push('pay');
     if (confirmer && !dispute && o.status === 'delivered' && delivery && !delivery.buyer_confirmed_at) a.push('confirm_delivery');
     if (confirmer && !dispute && o.status === 'installed') a.push('confirm_installation');
-    if (confirmer && !dispute && ['dispatched', 'delivered', 'installed'].includes(o.status)) a.push('dispute');
+    if (confirmer && !dispute && canRaiseDispute(o, delivery, claimDays)) a.push('dispute');
   }
   return a;
 }
@@ -145,7 +153,10 @@ router.get('/:id', asyncHandler(async (req, res) => {
   const dispute = await pool.query('SELECT * FROM order_disputes WHERE order_id = ? ORDER BY id DESC LIMIT 1', [o.id]).then(([r]) => r[0] || null);
   let payout = null;
   let refunds = [];
-  if (sc.side !== 'hospital') [[payout]] = await pool.query('SELECT status, gross_amount, platform_fee_rate, platform_fee, net_amount, eligible_at, released_at, bank_reference FROM supplier_payouts WHERE order_id = ?', [o.id]);
+  if (sc.side !== 'hospital') {
+    [[payout]] = await pool.query('SELECT id, status, gross_amount, platform_fee_rate, platform_fee, net_amount, eligible_at, released_at, bank_reference FROM supplier_payouts WHERE order_id = ?', [o.id]);
+    if (payout && o.dispatch_payout_policy) payout.instalments = await getInstalments(pool, [payout.id]);
+  }
   if (sc.side === 'admin') {
     [refunds] = await pool.query(
       `SELECT r.id, r.payment_id, r.dispute_id, r.refund_channel, r.razorpay_refund_id, r.amount, r.status, r.gateway_status, r.failure_reason, r.created_at, r.processed_at
@@ -159,7 +170,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
   res.json({
     order: o, hospital: h, supplier: s, items, history, delivery: delivery || null, payments: pays, payout: payout || null, dispute,
     ...(sc.side === 'admin' ? { refunds } : {}),
-    actions: actionsFor(o, sc, req, delivery, openD),
+    actions: actionsFor(o, sc, req, delivery, openD, await settings.num('quality_claim_days_after_completion', 0)),
     side: sc.side,
     dispute_note: await settings.get('dispute_window_note'),
     manual_payment_note: o.created_via === 'manual_admin'
@@ -226,6 +237,7 @@ const dispatchSchema = z.object({
   supplier_invoice_number: str(60),
   supplier_invoice_url: z.preprocess((v) => (v === '' ? undefined : v), z.string().max(500).regex(/^(\/(files|uploads)\/[a-f0-9]{32}\.[a-z]+|https?:\/\/\S+)$/).optional()),
   notes: optionalStr(1000),
+  dispatch_evidence_url: optionalStr(255),
 });
 
 router.post('/:id/dispatch', asyncHandler(async (req, res) => {
@@ -233,16 +245,36 @@ router.post('/:id/dispatch', asyncHandler(async (req, res) => {
   const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'supplier'); mustBe(o, 'paid');
+    const dispatchedAt = new Date();
+    let creditTarget = null;
+    if (o.dispatch_payout_policy) {
+      const proof = privateName(d.dispatch_evidence_url);
+      const [[file]] = proof ? await conn.query(
+        "SELECT id FROM uploaded_files WHERE stored_name = ? AND uploaded_by = ? AND visibility = 'private'", [proof, req.user.id]) : [[]];
+      if (!file || !d.tracking_reference) throw new ApiError(400, 'Upload dispatch evidence and enter the tracking or consignment reference');
+      const holidays = JSON.parse(await settings.get('payout_bank_holidays', '[]'));
+      if (!Array.isArray(holidays) || holidays.some((date) => typeof date !== 'string' || !validDate(date))) {
+        throw new ApiError(409, 'The payout calendar needs to be checked by Hospi Bazaar support');
+      }
+      creditTarget = fiveWorkingDaysAfter(dispatchedAt, holidays);
+    }
     await attachPrivate(conn, [d.supplier_invoice_url], req.user.id);
     const [[big]] = await conn.query(`SELECT COUNT(*) AS n FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? AND p.logistics_type = 'large_equipment'`, [o.id]);
     const type = big.n > 0 ? 'large_equipment' : 'small_parcel';
     await conn.query('UPDATE orders SET supplier_invoice_number = ?, supplier_invoice_url = ? WHERE id = ?', [d.supplier_invoice_number, d.supplier_invoice_url ?? null, o.id]);
     await conn.query(
-      `INSERT INTO deliveries (order_id, delivery_type, carrier_name, tracking_reference, dispatched_at, notes) VALUES (?, ?, ?, ?, NOW(), ?)
-       ON DUPLICATE KEY UPDATE carrier_name = VALUES(carrier_name), tracking_reference = VALUES(tracking_reference), dispatched_at = NOW(), notes = VALUES(notes)`,
-      [o.id, type, d.carrier_name, d.tracking_reference ?? null, d.notes ?? null]
+      `INSERT INTO deliveries (order_id, delivery_type, carrier_name, tracking_reference, dispatched_at, notes, dispatch_evidence_url, bank_credit_target_on)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE carrier_name = VALUES(carrier_name), tracking_reference = VALUES(tracking_reference),
+       dispatched_at = COALESCE(dispatched_at, VALUES(dispatched_at)), notes = VALUES(notes),
+       dispatch_evidence_url = VALUES(dispatch_evidence_url), bank_credit_target_on = COALESCE(bank_credit_target_on, VALUES(bank_credit_target_on))`,
+      [o.id, type, d.carrier_name, d.tracking_reference ?? null, dispatchedAt, d.notes ?? null, d.dispatch_evidence_url ?? null, creditTarget]
     );
     await orders.setStatus(conn, o.id, 'dispatched', { by: req.user.id, note: `Dispatched with ${d.carrier_name}` });
+    if (o.dispatch_payout_policy) {
+      await conn.query("UPDATE supplier_payouts SET status = 'eligible', eligible_at = NOW() WHERE order_id = ? AND status = 'held'", [o.id]);
+      await notify.toAdmins(conn, { event: 'dispatch_payout_due', title: `Verify dispatch for ${o.order_number}`, entityType: 'order', entityId: o.id }, ['super_admin', 'support']);
+    }
     await notify.toHospital(conn, o.hospital_id, { event: 'order_dispatched', title: `${o.order_number} was dispatched`, body: `${d.carrier_name}${d.tracking_reference ? `, tracking ${d.tracking_reference}` : ''}`, entityType: 'order', entityId: o.id });
     return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
@@ -396,13 +428,34 @@ router.post('/:id/confirm-installation', asyncHandler(async (req, res) => {
 }));
 
 router.post('/:id/dispute', asyncHandler(async (req, res) => {
-  const { reason } = z.object({ reason: z.string().trim().min(10, 'Describe the problem in a few words').max(2000) }).parse(req.body);
+  const { reason, order_item_id, specification, evidence_url } = z.object({
+    reason: z.string().trim().min(10, 'Describe the problem in a few words').max(2000),
+    order_item_id: z.coerce.number().int().positive().optional(),
+    specification: optionalStr(500),
+    evidence_url: optionalStr(255),
+  }).parse(req.body);
   const out = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'hospital'); requireRole(req, CONFIRM_ROLES);
-    mustBe(o, 'dispatched', 'delivered', 'installed');
+    const [[delivery]] = await conn.query('SELECT * FROM deliveries WHERE order_id = ?', [o.id]);
+    if (!canRaiseDispute(o, delivery, await settings.num('quality_claim_days_after_completion', 0))) {
+      throw new ApiError(409, 'This order is outside the quality claim window');
+    }
     if (await openDispute(conn, o.id)) throw new ApiError(409, 'A dispute is already open for this order');
-    const [r] = await conn.query('INSERT INTO order_disputes (order_id, raised_by, reason) VALUES (?, ?, ?)', [o.id, req.user.id, reason]);
+    if (o.dispatch_payout_policy || order_item_id || specification || evidence_url) {
+      const [[item]] = await conn.query('SELECT id FROM order_items WHERE id = ? AND order_id = ?', [order_item_id || 0, o.id]);
+      const proof = privateName(evidence_url);
+      const [[file]] = proof ? await conn.query(
+        "SELECT id FROM uploaded_files WHERE stored_name = ? AND uploaded_by = ? AND visibility = 'private' AND hospital_evidence_for IS NULL",
+        [proof, req.user.id]) : [[]];
+      if (!item || !specification || !file) throw new ApiError(400, 'Choose the purchased item, state the promised specification, and upload your evidence');
+    }
+    const [r] = await conn.query(
+      'INSERT INTO order_disputes (order_id, raised_by, reason, quality_order_item_id, promised_specification, quality_evidence_url) VALUES (?, ?, ?, ?, ?, ?)',
+      [o.id, req.user.id, reason, order_item_id || null, specification || null, evidence_url || null]);
+    if (o.dispatch_payout_policy) {
+      await conn.query("UPDATE supplier_payouts SET status = 'held' WHERE order_id = ? AND status = 'eligible'", [o.id]);
+    }
     await conn.query('UPDATE deliveries SET auto_confirm_at = NULL WHERE order_id = ?', [o.id]);
     await notify.toAdmins(conn, { event: 'dispute_opened', title: `Dispute on ${o.order_number}`, body: reason.slice(0, 200), entityType: 'dispute', entityId: r.insertId }, ['super_admin', 'support']);
     await notify.toSupplier(conn, o.supplier_id, { event: 'dispute_opened', title: `The hospital raised a dispute on ${o.order_number}`, entityType: 'order', entityId: o.id });

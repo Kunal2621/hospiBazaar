@@ -144,21 +144,19 @@ test('HB-11: negotiation ₹5,000 vs ₹5,001, stale price rejection on checkout
   const cAfter = (await api('get', '/api/cart', h1.token)).body;
   await api('delete', `/api/cart/items/${cAfter.items[0].id}`, h1.token);
 
-  // Multi-supplier cart cap: ₹5,00,000 exact -> 201 (2 orders), ₹5,00,001 -> 202 (1 manual request, 0 online orders)
-  const pS1 = await mkProduct(s1.token, 250000, `Cap S1 ${run}`);
-  const pS2a = await mkProduct(s2.token, 250000, `Cap S2a ${run}`);
-  const pS2b = await mkProduct(s2.token, 250001, `Cap S2b ${run}`);
+  // Apply the cap to one supplier and keep the other supplier's items in the cart.
+  const pS1 = await mkProduct(s1.token, 500000, `Cap S1 ${run}`);
+  const pS2 = await mkProduct(s2.token, 500001, `Cap S2 ${run}`);
 
   await api('post', '/api/cart/items', h1.token).send({ product_id: pS1, quantity: 1 });
-  await api('post', '/api/cart/items', h1.token).send({ product_id: pS2a, quantity: 1 });
-  const atCap = await api('post', '/api/cart/checkout', h1.token).send({ ...deliveryBody, expected_total: 500000 });
+  await api('post', '/api/cart/items', h1.token).send({ product_id: pS2, quantity: 1 });
+  assert.equal((await api('post', '/api/cart/checkout', h1.token).send(deliveryBody)).status, 409);
+  const atCap = await api('post', '/api/cart/checkout', h1.token).send({ ...deliveryBody, supplier_id: s1.supplierId, expected_total: 500000 });
   assert.equal(atCap.status, 201, JSON.stringify(atCap.body));
-  assert.equal(atCap.body.orders.length, 2);
+  assert.equal(atCap.body.orders.length, 1);
 
   const [[beforeOver]] = await pool.query('SELECT COUNT(*) AS n FROM orders WHERE hospital_id = ?', [h1.hospitalId]);
-  await api('post', '/api/cart/items', h1.token).send({ product_id: pS1, quantity: 1 });
-  await api('post', '/api/cart/items', h1.token).send({ product_id: pS2b, quantity: 1 });
-  const overCap = await api('post', '/api/cart/checkout', h1.token).send({ ...deliveryBody, expected_total: 500001 });
+  const overCap = await api('post', '/api/cart/checkout', h1.token).send({ ...deliveryBody, supplier_id: s2.supplierId, expected_total: 500001 });
   assert.equal(overCap.status, 202, JSON.stringify(overCap.body));
   assert.equal(overCap.body.manual, true);
   const [[afterOver]] = await pool.query('SELECT COUNT(*) AS n FROM orders WHERE hospital_id = ?', [h1.hospitalId]);

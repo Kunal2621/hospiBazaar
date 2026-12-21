@@ -67,18 +67,19 @@ function buckets({ range, period }) {
 
 const ORDER = 'orders o';
 const PAYOUT = 'supplier_payouts sp JOIN orders o ON o.id = sp.order_id';
+const CREDITED_INSTALMENTS = '(SELECT COALESCE(SUM(pi.amount_paise), 0) / 100 FROM payout_instalments pi WHERE pi.payout_id = sp.id AND pi.credited_at IS NOT NULL)';
 const MONEY = [
   { key: 'placed', label: 'Placed order value', from: ORDER, date: 'o.created_at', value: 'o.total_amount', filter: "o.status <> 'cancelled'" },
   { key: 'captured', label: 'Captured payments', from: 'payments p JOIN orders o ON o.id = p.order_id', date: 'p.captured_at', value: 'p.amount', filter: "p.status IN ('captured','partially_refunded','refunded')" },
   { key: 'refunded', label: 'Processed refunds', from: 'refunds r JOIN payments p ON p.id = r.payment_id JOIN orders o ON o.id = p.order_id', date: 'r.processed_at', value: 'r.amount', filter: "r.status = 'processed'" },
 ];
 const PAYOUTS = [
-  { key: 'held', label: 'Payouts currently held', from: PAYOUT, date: 'sp.created_at', value: 'sp.net_amount', filter: "sp.status = 'held'" },
-  { key: 'eligible', label: 'Payouts currently ready', from: PAYOUT, date: 'sp.eligible_at', value: 'sp.net_amount', filter: "sp.status = 'eligible'" },
-  { key: 'released', label: 'Payouts released', from: PAYOUT, date: 'sp.released_at', value: 'sp.net_amount', filter: '1 = 1' },
+  { key: 'held', label: 'Payout balances currently held', from: PAYOUT, date: 'sp.created_at', value: `sp.net_amount - ${CREDITED_INSTALMENTS}`, filter: "sp.status = 'held'" },
+  { key: 'eligible', label: 'Outstanding dispatch payouts', from: PAYOUT, date: 'sp.eligible_at', value: `sp.net_amount - ${CREDITED_INSTALMENTS}`, filter: "sp.status = 'eligible'" },
+  { key: 'released', label: 'Payouts credited', from: PAYOUT, date: 'sp.released_at', value: 'sp.net_amount', filter: 'o.dispatch_payout_policy = 0' },
 ];
 const FEES = [
-  { key: 'fee', label: 'Platform fees earned', from: PAYOUT, date: 'sp.eligible_at', value: 'sp.platform_fee', filter: "sp.status IN ('eligible','released')" },
+  { key: 'fee', label: 'Platform fees earned', from: PAYOUT, date: 'sp.eligible_at', value: 'sp.platform_fee', filter: "sp.status IN ('eligible','released') AND o.status = 'completed'" },
 ];
 
 async function eventReport(scope, window) {
@@ -91,6 +92,15 @@ async function eventReport(scope, window) {
       [...scope.args, start, end]);
     return new Map(values.map((row) => [row.bucket, Math.round(row.value * 100)]));
   }));
+  const released = rows[metrics.findIndex(({ key }) => key === 'released')];
+  if (released) {
+    const [instalments] = await pool.query(
+      `SELECT DATE_FORMAT(${inIndia('pi.credited_at')}, '${formats[period.grain]}') AS bucket, SUM(pi.amount_paise) AS amount
+       FROM ${PAYOUT} JOIN payout_instalments pi ON pi.payout_id = sp.id
+       WHERE ${scope.sql} AND pi.credited_at >= ? AND pi.credited_at < ? GROUP BY bucket`,
+      [...scope.args, start, end]);
+    for (const row of instalments) released.set(row.bucket, (released.get(row.bucket) || 0) + Number(row.amount));
+  }
   const totals = Object.fromEntries([...metrics.map(({ key }) => [key, 0]), ['net', 0]]);
   const series = buckets(window).map((bucket) => {
     const values = Object.fromEntries(metrics.map(({ key }, idx) => [key, rows[idx].get(bucket) || 0]));
@@ -105,4 +115,4 @@ async function eventReport(scope, window) {
   };
 }
 
-module.exports = { TIMEZONE, reportPeriod, inIndia, eventReport };
+module.exports = { TIMEZONE, reportPeriod, inIndia, eventReport, CREDITED_INSTALMENTS };

@@ -30,7 +30,7 @@ export function TransportInbox({ base }) {
 export function TransportNew() {
   const { state } = useLocation();
   const navigate = useNavigate();
-  const [destination, setDestination] = useState({ address: '', city: '', state: '', pincode: '' });
+  const [destination, setDestination] = useState(state?.destination ?? { address: '', city: '', state: '', pincode: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   if (!state?.items?.length) return <p>Open a product or your cart to discuss transport.</p>;

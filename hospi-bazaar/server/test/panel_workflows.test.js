@@ -206,6 +206,13 @@ test('Transport quotes persist, enforce party access, and charge only the select
     const latest = await offer('175.50');
     assert.equal((await accept(firstQuote)).status, 409);
     assert.equal((await accept(latest)).status, 200);
+    const comparison = new URLSearchParams({ ids: String(created[0]), quantity: '2', ...destination });
+    const comparable = await api('get', `/api/products/compare?${comparison}`, h1.token);
+    assert.equal(comparable.status, 200, JSON.stringify(comparable.body));
+    assert.equal(comparable.body.products[0].delivered_total, 2415.5);
+    comparison.set('address', 'Different address');
+    const unmatched = await api('get', `/api/products/compare?${comparison}`, h1.token);
+    assert.equal(unmatched.body.products[0].delivered_total, null);
     const delivery = Object.fromEntries(Object.entries(destination).map(([key, value]) => [`delivery_${key}`, value]));
     assert.equal((await api('post', '/api/cart/checkout', h1.token).send(delivery)).status, 409);
     const order = await api('post', '/api/cart/checkout', h1.token).send({
@@ -217,8 +224,99 @@ test('Transport quotes persist, enforce party access, and charge only the select
     const cart = await api('get', '/api/cart', h1.token);
     assert.deepEqual(cart.body.items.map((item) => Number(item.product_id)), [Number(created[1])]);
     await api('delete', `/api/cart/items/${cart.body.items[0].id}`, h1.token);
+
+    assert.equal((await api('post', '/api/cart/items', h1.token).send({ product_id: created[0], quantity: 500 })).status, 201);
+    const largeThread = await api('post', '/api/transport', h1.token).send({ destination, items: [{ product_id: created[0], quantity: 500 }] });
+    const largeQuote = await api('post', `/api/transport/${largeThread.body.id}/quotes`, s1.token).send({ amount: '0' });
+    assert.equal((await api('post', `/api/transport/${largeThread.body.id}/quotes/${largeQuote.body.id}/accept`, h1.token)).status, 200);
+    const manual = await api('post', '/api/cart/checkout', h1.token).send({
+      ...delivery, supplier_id: s1.supplierId, transport_quote_id: largeQuote.body.id, expected_total: 560000,
+    });
+    assert.equal(manual.status, 202, JSON.stringify(manual.body));
+    const converted = await api('post', '/api/admin/orders', adminToken).send({ manual_request_id: manual.body.manual_request_id, freight: 999 });
+    assert.equal(converted.status, 201, JSON.stringify(converted.body));
+    assert.equal(converted.body.orders[0].total_amount, 560000);
   } finally {
     await pool.query("UPDATE hospitals SET verification_status = 'unverified' WHERE id = ?", [h1.hospitalId]);
+  }
+});
+
+test('Dispatch settlement freezes bank credit on an India working-day calendar and holds the unpaid instalment for a quality claim', async () => {
+  const { fiveWorkingDaysAfter } = require('../src/services/payouts');
+  const settings = require('../src/services/settings');
+  assert.equal(fiveWorkingDaysAfter(new Date('2026-12-18T10:00:00Z')), '2026-12-25');
+  assert.equal(fiveWorkingDaysAfter(new Date('2026-12-18T10:00:00Z'), ['2026-12-25']), '2026-12-28');
+  assert.equal(fiveWorkingDaysAfter(new Date('2026-12-18T20:00:00Z')), '2026-12-25');
+  await pool.query("UPDATE platform_settings SET setting_value = 'true' WHERE setting_key = 'dispatch_payout_policy'");
+  await pool.query("UPDATE hospitals SET verification_status = 'verified' WHERE id = ?", [h1.hospitalId]);
+  settings.clear();
+  async function proof(token, filename) {
+    const upload = await api('post', '/api/uploads', token)
+      .attach('file', Buffer.from('%PDF-1.4\nTest evidence'), { filename, contentType: 'application/pdf' });
+    assert.equal(upload.status, 201, JSON.stringify(upload.body));
+    return upload.body.url;
+  }
+  try {
+    const product = await api('post', '/api/supplier/products', s1.token).send({
+      category_id: catId, brand: 'PanelMed', name: `Dispatch Table ${run}`, specifications: { Capacity: '250 kg' },
+      unit_price: 1001, gst_rate: 0, stock_status: 'in_stock', min_order_qty: 1,
+    });
+    assert.equal(product.status, 201);
+    const pid = product.body.id;
+    await api('post', `/api/supplier/products/${pid}/submit`, s1.token);
+    await api('post', `/api/admin/products/${pid}/approve`, adminToken);
+    assert.equal((await api('post', '/api/cart/items', h1.token).send({ product_id: pid, quantity: 1 })).status, 201);
+    const order = await api('post', '/api/cart/checkout', h1.token).send({
+      delivery_address: '10 Road', delivery_city: 'Bhopal', delivery_state: 'Madhya Pradesh', delivery_pincode: '462001',
+    });
+    assert.equal(order.status, 201, JSON.stringify(order.body));
+    const path = `/api/orders/${order.body.orders[0].id}`;
+    assert.equal((await api('post', `${path}/confirm`, s1.token).send({})).status, 200);
+    const pay = await api('post', `${path}/pay`, h1.token);
+    assert.equal(pay.status, 200, JSON.stringify(pay.body));
+    const capture = await api('post', '/api/payments/mock-capture', h1.token).send({ razorpay_order_id: pay.body.razorpay_order_id });
+    assert.equal(capture.status, 200, JSON.stringify(capture.body));
+    const paid = (await api('get', path, s1.token)).body;
+    assert.equal(Number(paid.payout.platform_fee_rate), 5);
+    assert.deepEqual(paid.payout.instalments.map((line) => Number(line.amount_paise)), [47547, 47548]);
+    const payout = `/api/admin/payouts/${paid.payout.id}`;
+    const dispatch = { carrier_name: 'Test carrier', tracking_reference: 'ABC-001', supplier_invoice_number: 'T-001' };
+    assert.equal((await api('post', `${path}/dispatch`, s1.token).send(dispatch)).status, 400);
+    dispatch.dispatch_evidence_url = await proof(s1.token, 'dispatch.pdf');
+    assert.equal((await api('post', `${path}/dispatch`, s1.token).send(dispatch)).status, 200);
+    assert.equal((await api('post', `${path}/dispatch`, s1.token).send(dispatch)).status, 409);
+    const record = (number, reference, credited = false) => api('post', `${payout}/instalments/${number}/record`, adminToken)
+      .send({ bank_reference: reference, credited });
+    assert.equal((await record(2, `bank-b-${run}`)).status, 409);
+    assert.equal((await record(1, `bank-a-${run}`)).status, 200);
+    const orderView = (await api('get', path, h1.token)).body;
+    const evidence = await proof(h1.token, 'quality.pdf');
+    const dispute = await api('post', `${path}/dispute`, h1.token).send({
+      order_item_id: orderView.items[0].id, specification: 'Capacity of 250 kg', evidence_url: evidence,
+      reason: 'The load label states a capacity of only 100 kg.',
+    });
+    assert.equal(dispute.status, 201, JSON.stringify(dispute.body));
+    assert.equal((await api('post', `${payout}/verify-dispatch`, adminToken).send({ note: 'Matched the consignment evidence' })).status, 200);
+    assert.equal((await record(2, `bank-b-${run}`)).status, 409);
+    const casePath = `/api/admin/disputes/${dispute.body.id}`;
+    const caseData = await api('get', `${casePath}/evidence`, adminToken);
+    assert.equal(caseData.status, 200, JSON.stringify(caseData.body));
+    assert.deepEqual(normalizeSpecs(caseData.body.dispute.purchased_specifications), { Capacity: '250 kg' });
+    assert.equal((await api('post', `${casePath}/resolve`, adminToken).send({
+      resolution: 'refund', note: 'Mismatch reviewed', quality_reviewed: true,
+    })).status, 409);
+    assert.equal((await api('post', `${casePath}/resolve`, adminToken).send({
+      resolution: 'close', note: 'The capacity shown was for a different model',
+    })).status, 200);
+    assert.equal((await record(1, `bank-a-${run}`, true)).status, 200);
+    assert.equal((await record(2, `bank-a-${run}`)).status, 409);
+    assert.equal((await record(2, `bank-b-${run}`)).status, 200);
+    assert.equal((await record(2, `bank-b-${run}`, true)).status, 200);
+    assert.equal((await api('get', path, s1.token)).body.payout.status, 'released');
+  } finally {
+    await pool.query("UPDATE platform_settings SET setting_value = 'false' WHERE setting_key = 'dispatch_payout_policy'");
+    await pool.query("UPDATE hospitals SET verification_status = 'unverified' WHERE id = ?", [h1.hospitalId]);
+    settings.clear();
   }
 });
 

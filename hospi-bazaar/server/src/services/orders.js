@@ -8,6 +8,7 @@ const { audit } = require('../utils/audit');
 const { priceLines, gstSplit, round2, toPaise } = require('./money');
 const settings = require('./settings');
 const notify = require('./notify');
+const { createInstalments } = require('./payouts');
 
 const pad = (id) => String(id).padStart(6, '0');
 
@@ -50,15 +51,22 @@ async function createOrder(conn, p) {
       p.paymentTerms || null]
   );
   const orderId = r.insertId;
-  await conn.query('UPDATE orders SET order_number = ?, po_number = ?, transport_quote_id = ? WHERE id = ?',
-    [`HB-ORD-${pad(orderId)}`, `HB-PO-${pad(orderId)}`, p.transportQuoteId || null, orderId]);
+  const dispatchPolicy = await settings.get('dispatch_payout_policy') === 'true';
+  await conn.query(
+    'UPDATE orders SET order_number = ?, po_number = ?, transport_quote_id = ?, dispatch_payout_policy = ?, order_platform_fee_rate = ? WHERE id = ?',
+    [`HB-ORD-${pad(orderId)}`, `HB-PO-${pad(orderId)}`, p.transportQuoteId || null, dispatchPolicy ? 1 : 0, dispatchPolicy ? 5 : null, orderId]);
 
   for (const l of lines) {
+    const [[product]] = l.product_id
+      ? await conn.query('SELECT specifications FROM products WHERE id = ?', [l.product_id])
+      : [[]];
+    const specifications = product?.specifications;
     await conn.query(
       `INSERT INTO order_items (order_id, product_id, negotiation_id, item_name, model_number, quantity, unit_price, gst_rate,
-         line_subtotal, line_gst, warranty_months) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         line_subtotal, line_gst, warranty_months, purchased_specifications) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [orderId, l.product_id || null, l.negotiation_id || null, l.item_name, l.model_number || null, l.quantity, l.unit_price,
-        l.gst_rate, l.line_subtotal, l.line_gst, l.warranty_months || null]
+        l.gst_rate, l.line_subtotal, l.line_gst, l.warranty_months || null,
+        typeof specifications === 'string' ? specifications : JSON.stringify(specifications ?? null)]
     );
   }
   await conn.query(
@@ -77,13 +85,15 @@ async function createOrder(conn, p) {
 async function ensurePayout(conn, order) {
   const [[existing]] = await conn.query('SELECT id FROM supplier_payouts WHERE order_id = ?', [order.id]);
   if (existing) return;
-  const rate = await settings.num('platform_fee_percent', 3);
+  const rate = order.order_platform_fee_rate ?? await settings.num('platform_fee_percent', 3);
   const fee = round2((order.subtotal * rate) / 100);
-  await conn.query(
+  const net = round2(order.total_amount - fee);
+  const [result] = await conn.query(
     `INSERT INTO supplier_payouts (order_id, supplier_id, gross_amount, platform_fee_rate, platform_fee, net_amount, status)
      VALUES (?, ?, ?, ?, ?, ?, 'held')`,
-    [order.id, order.supplier_id, order.total_amount, rate, fee, round2(order.total_amount - fee)]
+    [order.id, order.supplier_id, order.total_amount, rate, fee, net]
   );
+  if (order.dispatch_payout_policy) await createInstalments(conn, result.insertId, net);
 }
 
 /** Mark the order paid when captured payments cover the total. Returns true if it just became paid. */
@@ -170,7 +180,7 @@ async function completeOrder(conn, orderId, { by = null, note = 'Delivery confir
   const [[open]] = await conn.query(`SELECT COUNT(*) AS n FROM order_disputes WHERE order_id = ? AND status = 'open'`, [orderId]);
   const [[refund]] = await conn.query(`SELECT 1 FROM refunds r JOIN payments p ON p.id=r.payment_id
     WHERE p.order_id=? AND r.status IN ('requested','processed') LIMIT 1`, [orderId]);
-  if (open.n === 0 && !refund) {
+  if (!order.dispatch_payout_policy && open.n === 0 && !refund) {
     await conn.query(`UPDATE supplier_payouts SET status = 'eligible', eligible_at = NOW() WHERE order_id = ? AND status = 'held'`, [orderId]);
   }
 
@@ -186,8 +196,8 @@ async function completeOrder(conn, orderId, { by = null, note = 'Delivery confir
   }
 
   await notify.toHospital(conn, order.hospital_id, { event: 'order_completed', title: `${order.order_number} completed`, body: items.length ? 'Warranty details are saved under Warranty and service.' : null, entityType: 'order', entityId: orderId });
-  await notify.toSupplier(conn, order.supplier_id, { event: 'order_completed', title: `${order.order_number} completed`, body: 'Your payout is queued for release.', entityType: 'order', entityId: orderId });
-  if (open.n === 0 && !refund) await notify.toAdmins(conn, { event: 'payout_eligible', title: `Payout ready for ${order.order_number}`, entityType: 'order', entityId: orderId }, ['super_admin', 'support']);
+  await notify.toSupplier(conn, order.supplier_id, { event: 'order_completed', title: `${order.order_number} completed`, body: order.dispatch_payout_policy ? null : 'Your payout is queued for release.', entityType: 'order', entityId: orderId });
+  if (!order.dispatch_payout_policy && open.n === 0 && !refund) await notify.toAdmins(conn, { event: 'payout_eligible', title: `Payout ready for ${order.order_number}`, entityType: 'order', entityId: orderId }, ['super_admin', 'support']);
 }
 
 async function confirmDelivery(conn, orderId, { by = null, system = false } = {}) {
