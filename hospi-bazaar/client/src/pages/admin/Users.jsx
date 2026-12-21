@@ -8,7 +8,7 @@ import { useAuth } from '../../auth.jsx';
 import { dateTimeText, label, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Alert, Dialog, Loading, SelectField, TextField, useFields, useToast } from '../../components/ui.jsx';
-import { Empty, PageHead, Pagination, ReasonDialog } from '../../components/common.jsx';
+import { Empty, Pagination, ReasonDialog } from '../../components/common.jsx';
 
 const TABS = [
   { key: 'everyone', text: 'Everyone', filter: {}, tone: '' },
@@ -54,10 +54,6 @@ export default function Users() {
 
   return (
     <div className="au-page">
-      <PageHead sub="Everyone who can sign in. Suspending a person signs them out at once.">
-        <button className="btn btn--small" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add admin</button>
-      </PageHead>
-
       <div className="au-toolbar">
         <div className="au-tabs" role="group" aria-label="Show">
           {TABS.map((t) => (
@@ -89,6 +85,9 @@ export default function Users() {
             <span id="search-hint" role="status" className="field__hint au-search__hint">Only the first 100 characters are searched.</span>
           )}
         </div>
+        <button type="button" className="btn btn--small" onClick={() => setAdding(true)}>
+          <Plus size={16} aria-hidden /> Add admin
+        </button>
       </div>
 
       <ReadError compact failure={failure} reload={reload} />

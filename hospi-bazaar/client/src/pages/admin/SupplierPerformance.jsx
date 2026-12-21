@@ -8,7 +8,7 @@ import { ReadError } from '../../components/errors/ReadError.jsx';
 import { inr, label, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
+import { Empty, Facts, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
 import { utcPresets } from './Analytics.jsx';
 
 const SORTS = [
@@ -118,14 +118,9 @@ export default function SupplierPerformance() {
                 <thead>
                   <tr>
                     <th>Supplier</th>
-                    <th>Status</th>
-                    <th className="is-num">Orders (done/cancel)</th>
-                    <th className="is-num">GMV</th>
-                    <th className="is-num">RFQ response</th>
-                    <th className="is-num">Dispatch / Delivery</th>
-                    <th className="is-num">Disputes / Refunds</th>
-                    <th className="is-num">Tickets (open)</th>
-                    <th className="is-num">Catalog</th>
+                    <th className="is-num">Dispatch</th>
+                    <th className="is-num">Active Tickets</th>
+                    <th>Details</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -139,34 +134,33 @@ export default function SupplierPerformance() {
                           <Link to="/admin/suppliers">Verification</Link>
                         </div>
                       </td>
-                      <td><StateBadge status={s.verification_status} /></td>
                       <td className="is-num">
-                        {s.orders_active}
-                        <div className="muted small">{s.orders_completed} / {s.orders_cancelled} ({s.cancellation_rate}%)</div>
+                        {s.avg_dispatch_hours == null ? '—' : `${s.avg_dispatch_hours}h avg`}
+                        {s.avg_delivery_days != null && <div className="muted small">{s.avg_delivery_days}d transit</div>}
                       </td>
                       <td className="is-num">
-                        {inr(s.gmv)}
-                        <div className="muted small">Done {inr(s.completed_gmv)}</div>
+                        {s.service_tickets_open ?? '—'}
+                        {s.avg_ticket_resolution_hours != null && <div className="muted small">{s.avg_ticket_resolution_hours}h avg resolution</div>}
                       </td>
-                      <td className="is-num">
-                        {s.rfqs_received ? `${s.response_rate}%` : '—'}
-                        <div className="muted small">{s.rfqs_responded}/{s.rfqs_received} · {s.avg_response_hours !== null ? `${s.avg_response_hours}h` : '—'}</div>
-                      </td>
-                      <td className="is-num">
-                        {s.avg_dispatch_hours !== null ? `${s.avg_dispatch_hours}h` : '—'}
-                        <div className="muted small">{s.avg_delivery_days !== null ? `${s.avg_delivery_days}d transit` : '—'}</div>
-                      </td>
-                      <td className="is-num">
-                        {s.disputes_count} ({s.dispute_rate}%)
-                        <div className="muted small">{s.refunds_processed_count ? `${inr(s.refunds_processed_amount)} refunded` : 'No refunds'}</div>
-                      </td>
-                      <td className="is-num">
-                        {s.service_tickets_count} ({s.service_tickets_open})
-                        <div className="muted small">{s.avg_ticket_resolution_hours !== null ? `${s.avg_ticket_resolution_hours}h avg` : '—'}</div>
-                      </td>
-                      <td className="is-num">
-                        {s.live_products} live
-                        <div className="muted small">{s.pending_products} waiting</div>
+                      <td>
+                        <details className="sp-metrics">
+                          <summary>Performance metrics</summary>
+                          <Facts rows={[
+                            ['Status', <StateBadge status={s.verification_status} />],
+                            ['Active orders', s.orders_active],
+                            ['Completed orders', s.orders_completed],
+                            ['Cancelled orders', s.orders_cancelled == null ? null : `${s.orders_cancelled} (${s.cancellation_rate}%)`],
+                            ['GMV', s.gmv == null ? null : inr(s.gmv)],
+                            ['Completed GMV', s.completed_gmv == null ? null : inr(s.completed_gmv)],
+                            ['RFQ response', s.rfqs_received ? `${s.rfqs_responded}/${s.rfqs_received} (${s.response_rate}%)` : null],
+                            ['Average RFQ response', s.avg_response_hours == null ? null : `${s.avg_response_hours}h`],
+                            ['Disputes', s.disputes_count == null ? null : `${s.disputes_count} (${s.dispute_rate}%)`],
+                            ['Processed refunds', s.refunds_processed_count ? inr(s.refunds_processed_amount) : null],
+                            ['Service tickets', s.service_tickets_count],
+                            ['Live listings', s.live_products],
+                            ['Listings waiting for approval', s.pending_products],
+                          ]} />
+                        </details>
                       </td>
                     </tr>
                   ))}

@@ -701,6 +701,7 @@ export function Disputes() {
                 <tbody>
                   {data.disputes.map((d) => {
                     const refunds = d.refunds || [];
+                    const refundPending = refunds.some((refund) => refund.status === 'requested');
                     const refunded = refunds.reduce((sum, r) => sum + (r.status === 'processed' ? Number(r.amount) : 0), 0);
                     return (
                       <tr key={d.id}>
@@ -744,7 +745,7 @@ export function Disputes() {
                           {d.status === 'open' && (
                             <div className="disputes-actions">
                               <button type="button" className="btn btn--quiet btn--small" onClick={() => reconcile(d)}>Check refund status</button>
-                              <button type="button" className="btn btn--small" onClick={() => { setSel(d); setResolution(refunds.length ? 'refund' : 'release'); setNote(d.resolution_note || ''); setErr(''); }}>{refunded > 0 ? 'Refund remaining balance' : refunds.some((r) => r.status === 'failed') ? 'Retry refund' : 'Decide'}</button>
+                              {!refundPending && <button type="button" className="btn btn--small" onClick={() => { setSel(d); setResolution(refunds.length ? 'refund' : 'release'); setNote(d.resolution_note || ''); setErr(''); }}>{refunded > 0 ? 'Refund remaining balance' : refunds.some((r) => r.status === 'failed') ? 'Retry refund' : 'Decide'}</button>}
                             </div>
                           )}
                         </td>
@@ -803,11 +804,11 @@ export function PlatformSettings() {
   return (
     <div className="ps-page">
       {failure && <ReadError compact failure={failure} reload={reload} />}
-      <PageHead sub="Business rules. Changes apply within a few seconds, no restart needed." />
       <section className="ps-card" aria-labelledby="ps-card-title">
         <div className="ps-card__head">
           <h2 id="ps-card-title" className="ps-card__title">Platform Settings (Admin Only)</h2>
         </div>
+        {data.settings.length === 0 && <Empty title="No platform settings available" />}
         <div className="rowlist ps-list">
           {data.settings.map((s) => (
             <div key={s.setting_key} className="rowlist__item ps-item">
@@ -831,7 +832,7 @@ export function PlatformSettings() {
                 disabled={vals[s.setting_key] === undefined || vals[s.setting_key] === s.setting_value}
                 onClick={() => save(s.setting_key)}
               >
-                Save
+                Save <span className="sr-only">{label(s.setting_key)}</span>
               </button>
             </div>
           ))}

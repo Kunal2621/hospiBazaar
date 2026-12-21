@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { inr, useLoad } from '../../lib.js';
 import { Loading } from '../../components/ui.jsx';
-import { Empty, PageHead, Stat } from '../../components/common.jsx';
+import { Empty, Pagination, Stat } from '../../components/common.jsx';
 import { ReportDownload, ReportFilters, ReportingCharts, useReportFilter } from '../../components/reporting.jsx';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -30,22 +30,22 @@ export function utcPresets() {
 export default function Analytics() {
   const filter = useReportFilter('90d');
   const [showDefs, setShowDefs] = useState(false);
+  const [categoryPage, setCategoryPage] = useState(1);
   const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/admin/analytics?${filter.query}`);
   const k = data?.kpis;
+  const pages = Math.ceil((data?.categories.length || 0) / 10);
+  const page = Math.min(categoryPage, Math.max(1, pages));
   const maxFunnel = data ? Math.max(1, ...data.funnel.map((f) => f.count)) : 1;
 
   return (
     <div className="admin-analytics">
-      <PageHead
-        sub="Procurement funnel, conversion KPIs, GMV and queue health. Dates use India Standard Time."
-      >
-        <ReportDownload filter={filter} data={data} />
-        <Link to="/admin/supplier-performance" className="btn btn--quiet btn--small">Supplier performance</Link>
-      </PageHead>
-
-      <div className="admin-analytics__filters">
+      <section className="admin-analytics__filters" aria-label="Analytics filters">
         <ReportFilters filter={filter} displayedRange={data?.range} older={['30d', '90d', 'fy', '12m']} />
-      </div>
+        <div className="row">
+          <ReportDownload filter={filter} data={data} />
+          <Link to="/admin/supplier-performance" className="btn btn--quiet btn--small">Supplier performance</Link>
+        </div>
+      </section>
 
       <ReadError compact failure={failure} reload={reload} />
       {!filter.invalid && !data && !error && <Loading />}
@@ -60,6 +60,47 @@ export default function Analytics() {
               items={data.categories.map((c) => ({ id: c.category_id, name: c.category_name, value: c.value_before_gst }))}
             />
           </div>
+
+            <section className="panel admin-analytics__card admin-analytics__card--table">
+              <div className="admin-analytics__card-head">
+                <h2 className="admin-analytics__title">Marketplace Analytics &amp; Category Ledger (IST)</h2>
+                {data.categories.length > 0 && (
+                  <span className="admin-analytics__pill">
+                    {data.categories.length} {data.categories.length === 1 ? 'category' : 'categories'}
+                  </span>
+                )}
+              </div>
+              {data.categories.length === 0 ? (
+                <div className="admin-analytics__empty">
+                  <Empty title="No category sales in this period" />
+                </div>
+              ) : (
+                <div className="table-wrap admin-analytics__table-wrap">
+                  <table className="table admin-analytics__table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Category</th>
+                        <th scope="col" className="is-num">Orders</th>
+                        <th scope="col" className="is-num">Units</th>
+                        <th scope="col" className="is-num">Value excl. GST</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {data.categories.slice((page - 1) * 10, page * 10).map((c) => (
+                        <tr key={c.category_id}>
+                          <td className="admin-analytics__cell-strong">{c.category_name}</td>
+                          <td className="is-num">{c.orders}</td>
+                          <td className="is-num">{c.units}</td>
+                          <td className="is-num admin-analytics__cell-strong">{inr(c.value_before_gst)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <Pagination page={page} pages={pages} total={data.categories.length} limit={10}
+                onPage={setCategoryPage} label="Category ledger pages" itemLabel={['category', 'categories']} />
+            </section>
 
           <section className="stats admin-analytics__kpis" aria-label="Key metrics">
             <Stat value={`${k.rfq_to_completed_order_rate}%`} label={`RFQ → Completed (${k.rfqs_completed}/${k.rfqs_active})`} hot />
@@ -149,45 +190,6 @@ export default function Analytics() {
           </div>
 
           <div className="rgrid admin-analytics__grid">
-            <section className="panel admin-analytics__card admin-analytics__card--table">
-              <div className="admin-analytics__card-head">
-                <h2 className="admin-analytics__title">Categories by value</h2>
-                {data.categories.length > 0 && (
-                  <span className="admin-analytics__pill">
-                    {data.categories.length} {data.categories.length === 1 ? 'category' : 'categories'}
-                  </span>
-                )}
-              </div>
-              {data.categories.length === 0 ? (
-                <div className="admin-analytics__empty">
-                  <Empty title="No category sales in this period" />
-                </div>
-              ) : (
-                <div className="table-wrap admin-analytics__table-wrap">
-                  <table className="table admin-analytics__table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Category</th>
-                        <th scope="col" className="is-num">Orders</th>
-                        <th scope="col" className="is-num">Units</th>
-                        <th scope="col" className="is-num">Value excl. GST</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {data.categories.map((c) => (
-                        <tr key={c.category_id}>
-                          <td className="admin-analytics__cell-strong">{c.category_name}</td>
-                          <td className="is-num">{c.orders}</td>
-                          <td className="is-num">{c.units}</td>
-                          <td className="is-num admin-analytics__cell-strong">{inr(c.value_before_gst)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-
             <section className="panel admin-analytics__card admin-analytics__card--table">
               <div className="admin-analytics__card-head">
                 <h2 className="admin-analytics__title">Negotiations, manual &amp; service</h2>
