@@ -12,6 +12,7 @@ import RegisterSupplier from './pages/RegisterSupplier.jsx';
 import Registration from './pages/Registration.jsx';
 import Marketplace from './pages/Marketplace.jsx';
 import ProductPage from './pages/ProductPage.jsx';
+import CompareProducts from './pages/hospital/CompareProducts.jsx';
 import HospitalDashboard from './pages/HospitalDashboard.jsx';
 import SupplierDashboard, { SupplierVerification } from './pages/SupplierDashboard.jsx';
 import AdminQueue from './pages/AdminDashboard.jsx';
@@ -75,6 +76,7 @@ function routeTree(pathname) {
       <Route element={<RequireType type="hospital_user" />}>
         <Route path="/hospital" element={<HospitalDashboard />} />
         <Route path="/hospital/favorites" element={<Favorites />} />
+        <Route path="/hospital/compare" element={<CompareProducts />} />
         <Route path="/hospital/cart" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><Cart /></RequireRole>} />
         <Route path="/hospital/rfqs" element={<RfqList />} />
         <Route path="/hospital/rfqs/new" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><RfqNew /></RequireRole>} />
