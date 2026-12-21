@@ -71,7 +71,6 @@ export default function Categories() {
   return (
     <div className="adm-cats">
       <PageHead
-        title="Categories"
         sub="Manage catalogue groups and subcategories. Categories with products cannot be deleted; deactivate them to hide from new listings."
       >
         <button type="button" className="btn btn--small" onClick={openCreate}>

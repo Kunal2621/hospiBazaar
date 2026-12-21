@@ -65,7 +65,6 @@ export default function SupplierPerformance() {
   return (
     <div className="sp-page">
       <PageHead
-        title="Supplier performance"
         sub="Factual fulfilment, RFQ responsiveness, dispute and service metrics in the selected UTC period."
       >
         <button type="button" className="btn btn--small" disabled={busyExport || !data || Boolean(invalid)} onClick={exportXlsx}>

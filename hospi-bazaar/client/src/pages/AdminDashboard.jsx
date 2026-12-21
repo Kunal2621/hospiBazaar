@@ -74,7 +74,6 @@ function Queue({ kind }) {
   return (
     <section className="aq">
       <header className="page-head aq__head">
-        <h1 className="aq__title">{isSupplier ? 'Supplier verification' : 'Hospital verification'}</h1>
         <p className="page-head__sub">
           {isSupplier ? 'Review applications, check documents and decide. Verification itself stays per supplier to protect checklist review.' : 'Hospitals are verified before their first order.'}
         </p>

@@ -44,7 +44,7 @@ export function OrdersList({ base, party }) {
 
   return (
     <>
-      {party === 'supplier' ? <h1 className="sr-only">Orders &amp; Dispatch</h1> : <PageHead title="Orders" sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : 'All orders on the platform.'}>
+      {party === 'supplier' ? <h1 className="sr-only">Orders &amp; Dispatch</h1> : <PageHead title={party === 'admin' ? undefined : 'Orders'} sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : 'All orders on the platform.'}>
         {(supplierId || hospitalId) && (
           <button type="button" className="btn btn--quiet btn--small" onClick={() => { setParams({}); setPage(1); }}>
             Clear {supplierId ? 'supplier' : 'hospital'} filter
@@ -234,7 +234,8 @@ function OrderView({ base, id }) {
 
       <header className="od-card od-header">
         <PageHead
-          title={side === 'supplier' ? `Order ${o.order_number}` : o.order_number}
+          title={side === 'supplier' || side === 'admin' ? `Order ${o.order_number}` : o.order_number}
+          heading={side === 'admin' ? 'h2' : 'h1'}
           sub={
             <span className="od-header__sub">
               <span>{side === 'supplier' ? hospital.hospital_name : supplier.company_name}</span>

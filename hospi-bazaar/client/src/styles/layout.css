@@ -88,3 +88,37 @@
   .site-nav__long { display: none; }
   .brand { width: 7rem; }
 }
+
+
+/* Admin navigation and toolbar share the panel tokens. */
+.shell--admin-panel { background: var(--surface); }
+.shell--admin-panel .shell__side { gap: .625rem; }
+.admin-sidebar-brand { padding: .375rem; display: flex; align-items: center; justify-content: space-between; gap: .25rem; }
+.shell--admin-panel .overview-identity { margin: 0; padding: .375rem .5rem; font-size: .75rem; }
+.shell--admin-panel .overview-identity small { font-size: .6875rem; }
+.shell--admin-panel .shell__link { min-height: 2rem; font-size: .8125rem; gap: .5rem; }
+.shell--admin-panel .shell__link svg { width: 1rem; height: 1rem; flex-shrink: 0; }
+.shell--admin-panel .shell__link.is-active { color: var(--accent-text); box-shadow: inset 2px 0 var(--primary); }
+.shell--admin-panel .shell__content { padding: 1.25rem; }
+.shell--admin-panel .shell__main > .topline { display: flex; align-items: center; gap: .625rem; padding-inline: 1.25rem; }
+.shell--admin-panel .overview-toolbar-title { min-width: 0; }
+.shell--admin-panel .overview-toolbar-title h1 { margin: 0; font-size: 1.125rem; line-height: 1.25; }
+.shell--admin-panel .overview-chip { white-space: nowrap; }
+.shell--admin-panel .topline .icon-button { width: 2.25rem; height: 2.25rem; flex-shrink: 0; }
+.shell--admin-panel .bell__count { background: var(--primary); color: var(--on-primary, #000); }
+.shell--admin-panel .shell__user { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem; padding-top: .625rem; }
+.shell--admin-panel .shell__user > div { grid-column: 1 / -1; }
+.shell--admin-panel .shell__user > :is(a, button) { padding: .25rem; justify-content: center; font-size: .75rem; }
+.shell--admin-panel .shell__user > button svg { display: none; }
+
+@media (max-width: 600px) {
+  .shell--admin-panel .topline { gap: .5rem; padding-inline: .75rem; }
+  .shell--admin-panel .overview-toolbar-title { gap: .5rem; }
+  .shell--admin-panel .overview-toolbar-title h1 { font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .shell--admin-panel .topline > .btn { white-space: nowrap; font-size: .75rem; }
+  .shell--admin-panel .overview-chip { display: none; }
+  .shell--admin-panel .bell { position: static; }
+  .shell--admin-panel .bell__count { top: -4px; right: -4px; }
+  .shell--admin-panel .bell > button { position: relative; }
+  .shell--admin-panel .bell__panel { right: .75rem; }
+}
