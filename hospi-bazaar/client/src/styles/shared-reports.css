@@ -263,3 +263,17 @@
     padding: 0.5rem 0.75rem;
   }
 }
+
+
+.shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) > .stack { display: grid; gap: 1rem; }
+.shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) .stats { gap: .75rem; }
+.shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) .report-trend { min-width: 0; }
+.shell--admin-panel .hb-rpt-filter-card > .btn { margin-top: .75rem; }
+
+@media (min-width: 1120px) {
+  .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) > .stack {
+    grid-template-columns: minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+  }
+  .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) > .stack > :is(p, .stats) { grid-column: 1 / -1; }
+  .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) .rgrid { display: contents; }
+}

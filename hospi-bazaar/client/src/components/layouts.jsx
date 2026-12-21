@@ -377,6 +377,22 @@ const ADMIN_PAGE_TITLES = {
   '/admin/settings': 'Platform Settings',
 };
 
+const ADMIN_PAGE_LINKS = {
+  '/admin/suppliers': ['/admin/hospitals', 'Hospitals Queue'],
+  '/admin/hospitals': ['/admin/suppliers', 'Suppliers Queue'],
+  '/admin/orders': ['/admin/manual', '+ Manual Order'],
+  '/admin/manual': ['/admin/orders', 'All Orders'],
+  '/admin/payouts': ['/admin/orders', 'Orders'],
+  '/admin/analytics': ['/admin/reports', 'Reports (IST)'],
+  '/admin/products': ['/admin', 'Overview'],
+  '/admin/categories': ['/admin', 'Overview'],
+  '/admin/disputes': ['/admin', 'Overview'],
+  '/admin/supplier-performance': ['/admin', 'Overview'],
+  '/admin/users': ['/admin', 'Overview'],
+  '/admin/audit-logs': ['/admin', 'Overview'],
+  '/admin/settings': ['/admin', 'Overview'],
+};
+
 function AppShell() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
@@ -428,6 +444,8 @@ function AppShell() {
   const adminQueuePath = nav.items.find((item) =>
     ['/admin/suppliers', '/admin/hospitals', '/admin/products'].includes(item.to) && canAccessItem(user, item)
   )?.to;
+  const adminLink = ADMIN_PAGE_LINKS[adminPath] || (adminPath.startsWith('/admin/orders/') ? ['/admin/orders', 'Back'] : null);
+  const visibleAdminLink = adminPanel && adminLink && nav.items.some((item) => item.to === adminLink[0] && canAccessItem(user, item));
   const panelTitle = hospitalPanel ? hospitalPageTitle(pathname) : supplierPanel ? supplierPageTitle(pathname) : '';
   const supplierCompany = supplierProfile.data?.supplier;
   const allowSupplierPath = pathname.replace(/\/$/, '') === '/supplier/verification';
@@ -514,6 +532,7 @@ function AppShell() {
           {hospitalAction && <Link className="btn btn--small" to={hospitalAction[0]}>{hospitalAction[1]}</Link>}
           {hospitalOverview && <div id="hospital-cart-action" />}
           {adminPanel && adminPath === '/admin' && adminQueuePath && <Link className="btn btn--small" to={adminQueuePath}>Review Queues</Link>}
+          {visibleAdminLink && <Link className={`btn btn--small${adminPath === '/admin/orders' ? '' : ' btn--quiet'}`} to={adminLink[0]}>{adminLink[1]}</Link>}
         </header>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />

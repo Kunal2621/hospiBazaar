@@ -267,11 +267,7 @@ export function ProductApproval() {
             </>
           )}
         </section>
-        {sel ? (
-          <ProductReview key={sel} id={sel} onDone={() => { setSel(null); reload(); }} />
-        ) : (
-          <div className="review__empty pa-review-empty">Select a product to review.</div>
-        )}
+        {sel && <ProductReview key={sel} id={sel} onDone={() => { setSel(null); reload(); }} />}
       </div>
     </>
   );
