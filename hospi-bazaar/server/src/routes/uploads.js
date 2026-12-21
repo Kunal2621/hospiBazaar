@@ -8,6 +8,7 @@ const { canView } = require('../services/fileAccess');
 const { pool } = require('../db');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { authenticate } = require('../middleware/auth');
+const { guardSupplierBusiness } = require('../middleware/guards');
 
 const router = express.Router();
 
@@ -24,24 +25,34 @@ const readFile = (req, res, next) => {
   });
 };
 
-async function store(req, res, { owner, visibility }) {
+async function store(req, res, { owner, visibility, hospitalEvidenceFor = null }) {
   const f = req.file;
   if (!f) throw new ApiError(400, 'Choose a file to upload');
   if (!storage.isAllowed(f.mimetype)) throw new ApiError(415, 'Upload a PDF, JPG, PNG or WebP file');
+  if (!storage.matchesMime(f.buffer, f.mimetype)) {
+    throw new ApiError(415, 'File content does not match the declared file type. Upload a valid PDF, JPG, PNG or WebP file.');
+  }
   const saved = await storage.save(f.buffer, f.mimetype, visibility);
   await pool.query(
-    `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility) VALUES (?, ?, ?, ?, ?, ?)`,
-    [owner, f.originalname.slice(0, 255), saved.storedName, f.mimetype, f.size, visibility]
+    `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility, hospital_evidence_for)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [owner, f.originalname.slice(0, 255), saved.storedName, f.mimetype, f.size, visibility, hospitalEvidenceFor]
   );
   res.status(201).json({ url: saved.url, name: f.originalname });
 }
 
 // POST /api/uploads?visibility=public|private  (multipart, field "file")  ->  { url, name }
 // Private is the default. Public is for product photos and brochures, so only suppliers and admins may use it.
-router.post('/', authenticate, readFile, asyncHandler(async (req, res) => {
+router.post('/', authenticate, (req, res, next) => {
+  if (req.query.visibility === 'public') return guardSupplierBusiness(req, res, next);
+  next();
+}, readFile, asyncHandler(async (req, res) => {
   const visibility = req.query.visibility === 'public' ? 'public' : 'private';
   if (visibility === 'public' && req.user.type === 'hospital_user') throw new ApiError(403, 'Not allowed');
-  await store(req, res, { owner: req.user.id, visibility });
+  const evidence = req.query.purpose === 'hospital-verification';
+  if (evidence && (visibility !== 'private' || req.user.type !== 'hospital_user' || !req.user.hospitalId ||
+    !['hospital_admin','purchase_manager'].includes(req.user.hospitalRole))) throw new ApiError(403, 'Not allowed');
+  await store(req, res, { owner: req.user.id, visibility, hospitalEvidenceFor: evidence ? req.user.hospitalId : null });
 }));
 
 // POST /api/uploads/registration  (no sign-in: a supplier attaches documents while registering)
@@ -54,7 +65,7 @@ router.post('/registration', readFile, asyncHandler(async (req, res) => {
 router.get('/link/:name', authenticate, asyncHandler(async (req, res) => {
   const name = req.params.name;
   if (!storage.isValidName(name)) throw new ApiError(404, 'File not found');
-  const [[file]] = await pool.query(`SELECT stored_name, uploaded_by, visibility FROM uploaded_files WHERE stored_name = ?`, [name]);
+  const [[file]] = await pool.query(`SELECT stored_name, uploaded_by, visibility, hospital_evidence_for FROM uploaded_files WHERE stored_name = ?`, [name]);
   if (!file) throw new ApiError(404, 'File not found');
   if (!(await canView(req.user, file))) throw new ApiError(403, 'You do not have access to this file');
   res.json({ url: file.visibility === 'public' ? `/uploads/${name}` : storage.signedPath(name) });

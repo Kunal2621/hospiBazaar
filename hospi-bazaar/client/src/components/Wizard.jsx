@@ -8,7 +8,7 @@ import { Check } from 'lucide-react';
 export function Wizard({ title, intro, steps, current, onGo, errorSteps, children }) {
   const idx = steps.findIndex((s) => s.id === current);
   // Each step starts at the top, so the heading and any messages are visible.
-  useEffect(() => { window.scrollTo({ top: 0 }); }, [current]);
+  useEffect(() => { window.scrollTo({ top: 0 }); document.querySelector('.toast-content')?.scrollTo(0, 0); }, [current]);
   return (
     <div className="wrap reg">
       <aside className="reg__rail" aria-label="Progress">
@@ -45,7 +45,10 @@ export function StepPanel({ title, description, children, onBack, onNext, nextLa
       {children}
       <div className="reg__nav">
         {onBack ? <button type="button" className="btn btn--quiet" onClick={onBack}>Back</button> : <span />}
-        <button type={last ? 'submit' : 'button'} className="btn" onClick={last ? undefined : onNext} disabled={busy}>
+        <button type={last ? 'submit' : 'button'} className="btn" onClick={last ? undefined : e => {
+          const upload = e.currentTarget.form?.querySelector('[data-uploading="true"]');
+          if (!upload) onNext();
+        }} disabled={busy}>
           {busy ? 'Submitting…' : nextLabel}
         </button>
       </div>

@@ -1,0 +1,337 @@
+.ol-card {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: var(--radius-card, 12px);
+  box-shadow: var(--shadow-card, 0 1px 2px rgba(15, 23, 42, 0.05));
+  overflow: hidden;
+  max-width: 1156px;
+}
+
+.ol-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  margin: 0;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+}
+
+.ol-segmented {
+  flex-wrap: wrap;
+}
+
+.ol-search {
+  margin: 0;
+  flex: 1 1 14rem;
+  max-width: 22rem;
+}
+
+.ol-state {
+  padding: 1.5rem 1rem;
+}
+
+.ol-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ol-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.875rem;
+}
+
+.ol-table thead tr {
+  height: 2.5rem;
+  background: var(--surface-subtle, #f8fafc);
+  border-bottom: 1px solid var(--border, #e2e8f0);
+}
+
+.ol-table th {
+  padding: 0.625rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-muted, #64748b);
+  white-space: nowrap;
+}
+
+.ol-table th:first-child,
+.ol-table td:first-child {
+  padding-left: 1rem;
+}
+
+.ol-table th:last-child,
+.ol-table td:last-child {
+  padding-right: 1rem;
+}
+
+.ol-th-right,
+.ol-cell-action {
+  text-align: right;
+}
+
+.ol-table tbody tr {
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  transition: background-color 120ms ease;
+}
+
+.ol-table tbody tr:last-child {
+  border-bottom: none;
+}
+
+.ol-table tbody tr:nth-child(odd) {
+  background: color-mix(in srgb, var(--surface-subtle, #f8fafc) 50%, transparent);
+}
+
+.ol-table tbody tr:hover {
+  background: var(--surface-subtle, #f8fafc);
+}
+
+.ol-table td {
+  padding: 0.75rem;
+  vertical-align: middle;
+  color: var(--ink, #1e293b);
+}
+
+.ol-cell-id,
+.ol-cell-amount,
+.ol-cell-status,
+.ol-cell-action {
+  white-space: nowrap;
+}
+
+.ol-id {
+  font-weight: 600;
+  color: var(--ink-strong, #0f172a);
+  text-decoration: none;
+}
+
+.ol-id:hover {
+  color: var(--accent-text, #0f766e);
+  text-decoration: underline;
+}
+
+.ol-equip {
+  font-weight: 500;
+  color: var(--ink-strong, #0f172a);
+}
+
+.ol-meta {
+  margin-top: 0.125rem;
+  font-size: 0.75rem;
+  color: var(--ink-muted, #64748b);
+}
+
+.ol-party {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.ol-amount {
+  font-weight: 600;
+  color: var(--ink-strong, #0f172a);
+  font-variant-numeric: tabular-nums;
+}
+
+.ol-action {
+  font-weight: 600;
+  color: var(--accent-text, #0f766e);
+  text-decoration: none;
+}
+
+.ol-action:hover {
+  text-decoration: underline;
+}
+
+@media (max-width: 720px) {
+  .ol-search {
+    max-width: none;
+    flex-basis: 100%;
+  }
+}
+
+.od-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 1156px;
+  width: 100%;
+}
+.od-card {
+  background: var(--surface, #fff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: var(--radius-card, 12px);
+  box-shadow: var(--shadow-card, 0 1px 2px rgba(15, 23, 42, 0.05));
+  padding: 1rem;
+}
+.od-card--flush {
+  padding: 0;
+  overflow: hidden;
+}
+.od-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+}
+.od-header .page-head {
+  margin: 0;
+}
+.od-header__sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  color: var(--ink-muted, #64748b);
+}
+.od-sep {
+  opacity: 0.6;
+}
+.od-strong {
+  color: var(--ink-strong, #0f172a);
+  font-weight: 600;
+}
+.od-back {
+  white-space: nowrap;
+}
+.od-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .od-grid {
+    grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+  }
+}
+.od-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+.od-fulfilment,
+.od-actions,
+.od-payment {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.od-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink-strong, #0f172a);
+}
+.od-subtitle {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--ink-strong, #0f172a);
+}
+.od-delivery {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+.od-delivery__link {
+  padding-top: 0.25rem;
+}
+.od-actions__row {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.od-status-msg,
+.od-note,
+.od-empty,
+.od-balance {
+  margin: 0;
+}
+.od-doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.od-refunds {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+.od-block-err {
+  display: block;
+}
+.od-invoice-btn {
+  align-self: flex-start;
+}
+.od-payout {
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+.od-table-wrap {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.od-table {
+  margin: 0;
+}
+.od-table thead tr {
+  background: var(--surface-subtle, #f8fafc);
+}
+.od-table thead th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted, #64748b);
+  padding: 0.625rem 1rem;
+  border-bottom: 1px solid var(--border, #e2e8f0);
+}
+.od-table tbody td {
+  padding: 0.625rem 1rem;
+}
+.od-item-name {
+  font-weight: 600;
+  color: var(--ink-strong, #0f172a);
+}
+.od-totals-wrap {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.75rem 1rem;
+  background: var(--surface-subtle, #f8fafc);
+  border-top: 1px solid var(--border, #e2e8f0);
+}
+.od-totals {
+  min-width: min(100%, 260px);
+  margin: 0;
+}
+.od-history-wrap {
+  padding: 0.75rem 1rem;
+}
+@media (max-width: 640px) {
+  .od-card {
+    padding: 0.875rem;
+  }
+  .od-card--flush {
+    padding: 0;
+  }
+  .od-table thead th,
+  .od-table tbody td {
+    padding: 0.5rem 0.75rem;
+  }
+}

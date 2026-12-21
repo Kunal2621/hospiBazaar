@@ -1,124 +1,139 @@
+import '../../styles/shared-reports.css';
 import { useState } from 'react';
-import { Download } from 'lucide-react';
-import { downloadFile } from '../../api.js';
+import { useAuth } from '../../auth.jsx';
+import { ReadError } from '../../components/errors/ReadError.jsx';
 import { inr, useLoad } from '../../lib.js';
-import { Alert, Loading, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, PageHead, Stat, StateBadge } from '../../components/common.jsx';
+import { Loading } from '../../components/ui.jsx';
+import { Pagination, Stat } from '../../components/common.jsx';
+import { ReportDownload, ReportFilters, ReportingCharts, useReportFilter } from '../../components/reporting.jsx';
 
-const pad = (n) => String(n).padStart(2, '0');
-const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const REPORT_PAGE_SIZE = 10;
 
-function presets() {
-  const now = new Date();
-  const y = now.getFullYear(); const m = now.getMonth();
-  const fyStart = new Date(m >= 3 ? y : y - 1, 3, 1); // Indian financial year starts 1 April
-  return [
-    { key: 'month', text: 'This month', from: ymd(new Date(y, m, 1)), to: ymd(now) },
-    { key: '3m', text: 'Last 3 months', from: ymd(new Date(y, m - 2, 1)), to: ymd(now) },
-    { key: 'fy', text: 'This financial year', from: ymd(fyStart), to: ymd(now) },
-    { key: '12m', text: 'Last 12 months', from: ymd(new Date(y, m - 11, 1)), to: ymd(now) },
-  ];
+function FinancialLedger({ events, money }) {
+  const [page, setPage] = useState(1);
+  const rows = events?.series || [];
+  const pages = Math.ceil(rows.length / REPORT_PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(1, pages));
+  const first = (currentPage - 1) * REPORT_PAGE_SIZE;
+
+  if (!rows.length) return null;
+  return (
+    <section className="panel hb-rpt-card" aria-labelledby="admin-financial-ledger">
+      <div className="hb-rpt-card-head">
+        <h2 className="hb-rpt-card-title" id="admin-financial-ledger">Marketplace Financial &amp; Fee Ledger (IST)</h2>
+      </div>
+      {money?.platform_fee != null && <div className="hb-rpt-card-head muted small">
+        <span>Earned fee {inr(money.platform_fee)}</span>
+        {money.platform_fee_pending != null && <span>Pending fee {inr(money.platform_fee_pending)}</span>}
+      </div>}
+      <div className="table-wrap hb-rpt-table-wrap">
+        <table className="table hb-rpt-table">
+          <thead><tr><th scope="col">Period (IST)</th>
+            {events.metrics.map(({ key, label }) => <th key={key} scope="col" className="is-num">{label}</th>)}
+          </tr></thead>
+          <tbody>{rows.slice(first, first + REPORT_PAGE_SIZE).map((row) => (
+            <tr key={row.bucket}><th scope="row">{row.bucket}</th>
+              {events.metrics.map(({ key }) => <td key={key} className="is-num">{row[key] == null ? '—' : inr(row[key])}</td>)}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <Pagination page={currentPage} pages={pages} total={rows.length} limit={REPORT_PAGE_SIZE}
+        onPage={setPage} label="Financial ledger pages" itemLabel={['period', 'periods']} />
+    </section>
+  );
 }
-
-/** ₹1.2 L, ₹3.4 Cr: short enough for chart labels. */
-function short(n) {
-  if (n >= 1e7) return `₹${(n / 1e7).toFixed(n >= 1e8 ? 0 : 1)} Cr`;
-  if (n >= 1e5) return `₹${(n / 1e5).toFixed(n >= 1e6 ? 0 : 1)} L`;
-  if (n >= 1e3) return `₹${(n / 1e3).toFixed(0)}k`;
-  return `₹${Math.round(n)}`;
-}
-const monthText = (m) => new Date(`${m}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
 
 export default function Reports() {
-  const toast = useToast();
-  const list = presets();
-  const [preset, setPreset] = useState('12m');
-  const [range, setRange] = useState({ from: list[3].from, to: list[3].to });
-  const [busy, setBusy] = useState(false);
-  const { data, error } = useLoad(`/reports/summary?from=${range.from}&to=${range.to}`);
-
-  const pick = (p) => { setPreset(p.key); setRange({ from: p.from, to: p.to }); };
-  const custom = (k) => (e) => { setPreset('custom'); setRange((r) => ({ ...r, [k]: e.target.value })); };
-  async function download() {
-    setBusy(true);
-    try { await downloadFile(`/reports/orders.xlsx?from=${range.from}&to=${range.to}`, 'hospi-bazaar-orders.xlsx'); }
-    catch (e) { toast(e.message, 'bad'); } finally { setBusy(false); }
-  }
-
+  const { user } = useAuth();
+  const hospital = user?.type === 'hospital_user';
+  const supplier = user?.type === 'supplier_user';
+  const filter = useReportFilter('12m');
+  const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/reports/summary?${filter.query}`);
   const t = data?.totals;
-  const max = data ? Math.max(1, ...data.months.map((m) => m.value)) : 1;
-  const intro = data?.party === 'hospital' ? 'What your hospital has bought.' : data?.party === 'supplier' ? 'What you have sold.' : 'Orders across the whole platform.';
+  const panelReport = hospital || supplier;
 
   return (
-    <>
-      <PageHead title="Reports" sub={intro}>
-        <button className="btn btn--small" onClick={download} disabled={busy || !data}><Download size={16} aria-hidden /> {busy ? 'Preparing…' : 'Download Excel'}</button>
-      </PageHead>
+    <div className="hb-reports">
+      {panelReport && <h1 className="sr-only">{supplier ? 'Reports (IST)' : 'Procurement Reports (IST)'}</h1>}
 
-      <div className="toolbar" style={{ marginBottom: '1.25rem' }}>
-        <div className="segmented" role="group" aria-label="Period">
-          {list.map((p) => <button key={p.key} className="segmented__item" aria-pressed={preset === p.key} onClick={() => pick(p)}>{p.text}</button>)}
-        </div>
-        <TextField label="From" type="date" value={range.from} max={range.to} onChange={custom('from')} />
-        <TextField label="To" type="date" value={range.to} min={range.from} onChange={custom('to')} />
+      <section className="hb-rpt-filter-card" aria-label="Report filters">
+        <ReportFilters filter={filter} displayedRange={data?.range} older={['fy', '12m']} />
+        <ReportDownload filter={filter} data={data} />
+      </section>
+
+      <div className="hb-rpt-feedback">
+        <ReadError compact failure={failure} reload={reload} />
       </div>
 
-      <Alert>{error}</Alert>
-      {!data && !error && <Loading />}
-      {data && t.orders === 0 && <Empty title="No orders in this period">Pick a longer period to see more.</Empty>}
-      {data && t.orders > 0 && (
-        <div className="stack stack--lg">
-          <div className="stats">
-            <Stat value={t.active} label={`Orders${t.cancelled ? ` (${t.cancelled} cancelled)` : ''}`} />
-            <Stat value={inr(t.value)} label="Order value" />
-            <Stat value={inr(t.average)} label="Average order" />
-            <Stat value={inr(t.awaiting_payment)} label="Waiting for payment" />
-            {data.money && <Stat value={inr(data.money.to_be_paid)} label="Supplier payouts pending" />}
-            {data.money && <Stat value={inr(data.money.paid_out)} label="Supplier payouts released" />}
-            {data.party === 'admin' && data.money && <Stat value={inr(data.money.platform_fee)} label="Platform fee earned" />}
-          </div>
-
-          <section className="panel" aria-label="Order value by month">
-            <h2 style={{ fontSize: '1.1rem' }}>Order value by month</h2>
-            <div className="rbars" role="img" aria-label={data.months.map((m) => `${monthText(m.month)}: ${inr(m.value)}`).join('. ')}>
-              {data.months.map((m) => (
-                <div key={m.month} className="rbar" title={`${monthText(m.month)}: ${inr(m.value)} from ${m.orders} orders`}>
-                  <span className="rbar__value">{m.value ? short(m.value) : ''}</span>
-                  <span className="rbar__col" style={{ height: `${Math.max(m.value ? 3 : 0, (m.value / max) * 100)}%` }} />
-                  <span className="rbar__label">{monthText(m.month)}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <div className="rgrid">
-            <section className="panel">
-              <h2 style={{ fontSize: '1.1rem' }}>Orders by status</h2>
-              <div className="table-wrap"><table className="table">
-                <thead><tr><th>Status</th><th className="is-num">Orders</th><th className="is-num">Value</th></tr></thead>
-                <tbody>{data.statuses.map((s) => <tr key={s.status}><td><StateBadge status={s.status} /></td><td className="is-num">{s.orders}</td><td className="is-num">{inr(s.value)}</td></tr>)}</tbody>
-              </table></div>
-            </section>
-            {data.parties.map((p) => (
-              <section key={p.title} className="panel">
-                <h2 style={{ fontSize: '1.1rem' }}>{p.title}</h2>
-                <div className="table-wrap"><table className="table">
-                  <thead><tr><th>Name</th><th className="is-num">Orders</th><th className="is-num">Value</th></tr></thead>
-                  <tbody>{p.rows.map((r) => <tr key={r.name}><td>{r.name}</td><td className="is-num">{r.orders}</td><td className="is-num">{inr(r.value)}</td></tr>)}</tbody>
-                </table></div>
-              </section>
-            ))}
-            <section className="panel">
-              <h2 style={{ fontSize: '1.1rem' }}>Top items</h2>
-              <div className="table-wrap"><table className="table">
-                <thead><tr><th>Item</th><th className="is-num">Units</th><th className="is-num">Value before GST</th></tr></thead>
-                <tbody>{data.products.map((r) => <tr key={r.name}><td>{r.name}</td><td className="is-num">{r.quantity}</td><td className="is-num">{inr(r.value)}</td></tr>)}</tbody>
-              </table></div>
-            </section>
-          </div>
-          <p className="muted small">Cancelled orders are left out of values. The Excel file lists every order and item in this period, with totals that recalculate if you filter it.</p>
+      {!filter.invalid && !data && !error && (
+        <div className="hb-rpt-loading">
+          <Loading />
         </div>
       )}
-    </>
+
+      {data && (
+        <section className="hb-rpt-charts" aria-label="Reporting charts">
+          <ReportingCharts data={data} items={data.products} itemTitle={data.party === 'hospital' ? 'Top Products / Category' : 'Top items'} />
+        </section>
+      )}
+
+      {!panelReport && data && <FinancialLedger key={filter.query} events={data.events} money={data.money} />}
+
+      {data && t.orders > 0 && (
+        <div className="stack stack--lg hb-rpt-body">
+          {(data.party !== 'hospital' || !data.events?.series?.length) && (
+          <section className="stats hb-rpt-kpis" aria-label="Order summary">
+            <div className="hb-rpt-kpi-card">
+              <Stat value={t.active} label={`Orders${t.cancelled ? ` (${t.cancelled} cancelled)` : ''}`} />
+            </div>
+            <div className="hb-rpt-kpi-card">
+              <Stat value={inr(t.average)} label="Average order" />
+            </div>
+            <div className="hb-rpt-kpi-card">
+              <Stat value={inr(t.awaiting_payment)} label="Waiting for payment" />
+            </div>
+          </section>
+          )}
+
+          <div className="rgrid hb-rpt-grid">
+            {data.parties.map((p) => (
+              <section key={p.title} className="panel hb-rpt-card">
+                <div className="hb-rpt-card-head">
+                  <h2 className="hb-rpt-card-title">{p.title}</h2>
+                  <span className="hb-rpt-count">
+                    {p.rows.length} {p.rows.length === 1 ? 'entry' : 'entries'}
+                  </span>
+                </div>
+                <div className="table-wrap hb-rpt-table-wrap">
+                  <table className="table hb-rpt-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col" className="is-num">Orders</th>
+                        <th scope="col" className="is-num">Value</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {p.rows.map((r) => (
+                        <tr key={r.name}>
+                          <td>{r.name}</td>
+                          <td className="is-num">{r.orders}</td>
+                          <td className="is-num">{inr(r.value)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            ))}
+          </div>
+
+          <div className="hb-rpt-note-bar">
+            <p className="muted small hb-rpt-note">The Excel file includes orders, item lines and period activity totals.</p>
+          </div>
+        </div>
+      )}
+    </div>
   );
-}        
+}

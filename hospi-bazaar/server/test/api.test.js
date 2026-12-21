@@ -5,10 +5,12 @@
 // then: DB_NAME=hospi_bazaar_test npm test
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+const net = require('node:net');
 const request = require('supertest');
 const bcrypt = require('bcryptjs');
 
 process.env.NODE_ENV = 'test';
+const config = require('../src/config');
 const app = require('../src/app');
 const { pool } = require('../src/db');
 
@@ -45,8 +47,70 @@ const supplierBody = async (suffix, overrides = {}) => ({
 });
 
 let adminToken; let verifierToken; let supportToken;
+let smtpServer;
+const sentMail = [];
+let prevSmtp;
+
+function startSmtpSink() {
+  return new Promise((resolve) => {
+    const srv = net.createServer((sock) => {
+      let buf = '';
+      let inData = false;
+      let to = '';
+      let dataBuf = '';
+      sock.write('220 localhost ESMTP sink\r\n');
+      sock.on('data', (chunk) => {
+        buf += chunk.toString('utf8');
+        while (true) {
+          if (inData) {
+            const endIdx = buf.indexOf('\r\n.\r\n');
+            if (endIdx === -1) break;
+            dataBuf += buf.slice(0, endIdx);
+            buf = buf.slice(endIdx + 5);
+            inData = false;
+            const decoded = dataBuf
+              .replace(/=\r?\n/g, '')
+              .replace(/=([0-9A-Fa-f]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+            sentMail.push({ to, body: decoded });
+            to = '';
+            dataBuf = '';
+            sock.write('250 OK\r\n');
+            continue;
+          }
+          const nl = buf.indexOf('\r\n');
+          if (nl === -1) break;
+          const line = buf.slice(0, nl);
+          buf = buf.slice(nl + 2);
+          const upper = line.toUpperCase();
+          if (upper.startsWith('EHLO') || upper.startsWith('HELO')) sock.write('250-localhost\r\n250 OK\r\n');
+          else if (upper.startsWith('MAIL FROM')) sock.write('250 OK\r\n');
+          else if (upper.startsWith('RCPT TO')) { to = line; sock.write('250 OK\r\n'); }
+          else if (upper === 'DATA') { inData = true; sock.write('354 End with <CRLF>.<CRLF>\r\n'); }
+          else if (upper === 'QUIT') { sock.write('221 Bye\r\n'); sock.end(); }
+          else sock.write('250 OK\r\n');
+        }
+      });
+    });
+    srv.listen(0, '127.0.0.1', () => resolve(srv));
+  });
+}
+
+function verificationTokenFor(email) {
+  const entry = [...sentMail].reverse().find((m) => m.to.toLowerCase().includes(email.toLowerCase()) && m.body.includes('/verify-email?token='));
+  assert.ok(entry, `Expected verification email for ${email}`);
+  const match = entry.body.match(/\/verify-email\?token=([a-f0-9]+)/);
+  assert.ok(match, `Expected verification token in email for ${email}`);
+  return match[1];
+}
 
 before(async () => {
+  smtpServer = await startSmtpSink();
+  prevSmtp = { ...config.smtp };
+  config.smtp.host = '127.0.0.1';
+  config.smtp.port = smtpServer.address().port;
+  config.smtp.user = '';
+  config.smtp.pass = '';
+
   const [[eq]] = await pool.query(`SELECT id FROM categories WHERE slug = 'patient-monitors-ecg'`);
   const [[fu]] = await pool.query(`SELECT id FROM categories WHERE slug = 'hospital-beds'`);
   equipmentCatId = eq.id; furnitureCatId = fu.id;
@@ -63,7 +127,11 @@ before(async () => {
   supportToken = await mk('support');
 });
 
-after(async () => { await pool.end(); });
+after(async () => {
+  if (prevSmtp) Object.assign(config.smtp, prevSmtp);
+  if (smtpServer) await new Promise((r) => smtpServer.close(r));
+  await pool.end();
+});
 
 test('health check and public lookups', async () => {
   assert.equal((await request(app).get('/api/health')).status, 200);
@@ -104,12 +172,26 @@ test('hospital registration, login, duplicate GSTIN and validation', async () =>
 });
 
 test('hospital verification flow (decision 7)', async () => {
+  const { review, uploadEvidence, submitEvidence } = require('./fixtures/hospitalReview');
   const login = await request(app).post('/api/auth/login').send({ email: `rao.a.${run}@citycare.in`, password: 'Secret123' });
   const hTok = login.body.token;
   const hospitalId = login.body.user.hospitalId;
 
   // admin cannot verify before the hospital asks
   assert.equal((await request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${verifierToken}`)).status, 409);
+
+  // unverified email blocks verification request with 409; once email is verified, request succeeds
+  assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 409);
+  const hEmailTok = verificationTokenFor(`rao.a.${run}@citycare.in`);
+  assert.equal((await request(app).post('/api/auth/verify-email').send({ token: hEmailTok })).status, 200);
+
+  assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', 'Bearer ' + hTok)).status, 422);
+  const file = await uploadEvidence(app, hTok);
+  assert.equal((await submitEvidence(app, hTok, file, { expires_on: '2000-01-01' })).status, 422);
+  assert.equal((await submitEvidence(app, hTok, file)).status, 200);
+  const fileLink = '/api/uploads/link/' + file.split('/').pop();
+  assert.equal((await request(app).get(fileLink).set('Authorization', 'Bearer ' + supportToken)).status, 403);
+  assert.equal((await request(app).get(fileLink).set('Authorization', 'Bearer ' + verifierToken)).status, 200);
 
   assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 200);
   assert.equal((await request(app).post('/api/hospitals/me/request-verification').set('Authorization', `Bearer ${hTok}`)).status, 409);
@@ -119,7 +201,19 @@ test('hospital verification flow (decision 7)', async () => {
   assert.equal((await request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${supportToken}`)).status, 403);
   assert.equal((await request(app).get('/api/admin/hospitals').set('Authorization', `Bearer ${hTok}`)).status, 403);
 
-  const ok = await request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${verifierToken}`);
+  const verify = body => request(app).post(`/api/admin/hospitals/${hospitalId}/verify`).set('Authorization', `Bearer ${verifierToken}`).send(body);
+  assert.equal((await verify({ ...review, checklist: { ...review.checklist, address: false } })).status, 422);
+  const duplicate = hospitalBody('duplicate');
+  Object.assign(duplicate.hospital, { registration_number: hospitalBody().hospital.registration_number, state: 'Maharashtra', gstin: '27ABCDE1234F1Z5' });
+  assert.equal((await request(app).post('/api/auth/register/hospital').send(duplicate)).status, 201);
+  const detail = await request(app).get(`/api/admin/hospitals/${hospitalId}`).set('Authorization', `Bearer ${verifierToken}`);
+  assert.equal(detail.body.duplicate_count, 1);
+  assert.equal(detail.body.submitted_by.email, `rao.a.${run}@citycare.in`);
+  assert.ok(detail.body.submitted_by.email_verified_at);
+  const incomplete = await verify(review);
+  assert.equal(incomplete.status, 422);
+  assert.deepEqual(incomplete.body.details.failed, ['duplicates_reviewed']);
+  const ok = await verify({ ...review, checklist: { ...review.checklist, duplicates_reviewed: true } });
   assert.equal(ok.body.verification_status, 'verified');
 });
 
@@ -128,9 +222,14 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
   const sTok = reg.body.token;
   const supplierId = reg.body.user.supplierId;
+  const businessPaths = ['/api/supplier/products', '/api/supplier/rfqs', '/api/negotiations',
+    '/api/orders', '/api/reports/summary', '/api/warranties', '/api/service-requests', '/api/summary'];
+  const readAsSupplier = path => request(app).get(path).set('Authorization', 'Bearer ' + sTok);
+  for (const path of businessPaths) assert.equal((await readAsSupplier(path)).status, 403, path);
 
   const mine = await request(app).get('/api/suppliers/me').set('Authorization', `Bearer ${sTok}`);
   assert.equal(mine.body.verification.verification_status, 'pending');
+  assert.ok(mine.body.verification.submitted_at);
   assert.equal(mine.body.brands.length, 1); // duplicate brand collapsed
   assert.equal(mine.body.documents.length, 2); // factory licence + cancelled cheque
 
@@ -139,6 +238,11 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   // cannot verify straight from pending
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/verify`).send({ checklist: {} })).status, 422);
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/reject`).send({ reason: 'Documents unclear' })).status, 409);
+
+  // unverified supplier owner email blocks start-verification with 409; once verified, start-verification succeeds
+  assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/start-verification`)).status, 409);
+  const sEmailTok = verificationTokenFor(`sales.a.${run}@medibeds.in`);
+  assert.equal((await request(app).post('/api/auth/verify-email').send({ token: sEmailTok })).status, 200);
 
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/start-verification`)).status, 200);
 
@@ -157,6 +261,7 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   // reject, supplier re-applies, then verified
   assert.equal((await admin('post', `/api/admin/suppliers/${supplierId}/reject`).send({ reason: 'GSTIN does not match name' })).status, 200);
   const rejected = await request(app).get('/api/suppliers/me').set('Authorization', `Bearer ${sTok}`);
+  for (const path of businessPaths) assert.equal((await readAsSupplier(path)).status, 403, path);
   assert.equal(rejected.body.verification.rejection_reason, 'GSTIN does not match name');
   assert.equal((await request(app).post('/api/suppliers/me/reapply').set('Authorization', `Bearer ${sTok}`)).status, 200);
   assert.equal((await request(app).post('/api/suppliers/me/reapply').set('Authorization', `Bearer ${sTok}`)).status, 409);
@@ -169,6 +274,7 @@ test('supplier registration, checklist, verify / reject / re-apply (§19)', asyn
   const final = await request(app).get('/api/suppliers/me').set('Authorization', `Bearer ${sTok}`);
   assert.equal(final.body.verification.verification_status, 'verified');
   assert.equal(final.body.supplier.account_status, 'active');
+  for (const path of businessPaths) assert.equal((await readAsSupplier(path)).status, 200, path);
 
   const [logs] = await pool.query(`SELECT action FROM audit_logs WHERE entity_type = 'supplier' AND entity_id = ? ORDER BY id`, [supplierId]);
   assert.deepEqual(logs.map((l) => l.action), [

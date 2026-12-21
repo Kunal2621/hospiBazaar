@@ -5,24 +5,47 @@
 //  - open-ended chat of offers, auto-closes after negotiation_inactivity_days without a message
 //  - quantity is fixed when the negotiation starts
 const express = require('express');
+const { supplierVerified, supplierVerificationJoin } = require('../utils/supplierVerification');
+const rateLimit = require('express-rate-limit');
+const config = require('../config');
 const { pool, withTransaction } = require('../db');
 const { z, optionalStr } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
+const { parsePagination, pageMeta } = require('../utils/pagination');
 const { audit } = require('../utils/audit');
 const settings = require('../services/settings');
 const { assertNoContact } = require('../utils/contactGuard');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const { authenticate } = require('../middleware/auth');
-const { BUYER_ROLES, idParam } = require('../middleware/guards');
+const { BUYER_ROLES, idParam, guardSupplierBusiness } = require('../middleware/guards');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authenticate, guardSupplierBusiness);
+router.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  skip: (req) => req.method === 'GET' || (config.env === 'test' && process.env.ENABLE_RATE_LIMITS !== '1'),
+  message: { error: 'Too many negotiation requests. Wait a moment and try again.' },
+}));
 
 /** Close open negotiations that have been quiet for too long. Also run by the background job. */
 async function sweepExpired(conn = pool) {
+  const [expired] = await conn.query(
+    `SELECT buyer_id, supplier_id FROM negotiations WHERE status = 'open' AND expires_at < NOW()`
+  );
+  if (!expired.length) return 0;
   const [r] = await conn.query(
     `UPDATE negotiations SET status = 'closed_no_deal', close_reason = 'expired', closed_at = NOW() WHERE status = 'open' AND expires_at < NOW()`
   );
+  if (r.affectedRows > 0 && conn === pool) {
+    for (const row of expired) {
+      realtime.negotiationChanged({ hospitalId: row.buyer_id, supplierId: row.supplier_id });
+    }
+  }
   return r.affectedRows;
 }
 
@@ -82,26 +105,32 @@ router.post('/', asyncHandler(async (req, res) => {
     );
     await notify.toSupplier(conn, p.supplier_id, { event: 'negotiation_offer', title: `Counter offer on ${p.name}`, body: `Offer ₹${d.offer_amount.toLocaleString('en-IN')} per unit for ${d.quantity}.`, entityType: 'negotiation', entityId: r.insertId });
     await audit(conn, { actorId: u.id, action: 'negotiation.started', entityType: 'negotiation', entityId: r.insertId, ip: req.ip });
-    return { id: r.insertId };
+    return { id: r.insertId, supplierId: p.supplier_id };
   });
-  res.status(201).json(out);
+  realtime.negotiationChanged({ hospitalId: u.hospitalId, supplierId: out.supplierId });
+  res.status(201).json({ id: out.id });
 }));
 
 router.get('/', asyncHandler(async (req, res) => {
   const u = req.user;
   if (u.type !== 'hospital_user' && u.type !== 'supplier_user') throw new ApiError(403, 'Not allowed');
+  const { page, limit, offset } = parsePagination(req.query);
   await sweepExpired();
   const lockHours = await settings.num('price_lock_hours', 72);
   const buyer = u.type === 'hospital_user';
+  const scopeCol = buyer ? 'n.buyer_id' : 'n.supplier_id';
+  const scopeVal = buyer ? u.hospitalId : u.supplierId;
+  const from = 'FROM negotiations n JOIN products p ON p.id = n.product_id JOIN suppliers s ON s.id = n.supplier_id JOIN hospitals h ON h.id = n.buyer_id';
+  const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} WHERE ${scopeCol} = ?`, [scopeVal]);
   const [rows] = await pool.query(
     `SELECT n.negotiation_id AS id, n.status, n.close_reason, n.quantity, n.listed_price, n.agreed_price, n.expires_at, n.last_activity_at, n.closed_at,
-            p.name AS product_name, p.slug AS product_slug, ${buyer ? 's.company_name' : 'h.hospital_name'} AS counterparty,
+            p.name AS product_name, p.slug AS product_slug, ${buyer ? 's.company_name' : 'h.hospital_name'} AS counterparty, ${supplierVerified} AS supplier_verified,
             (SELECT offer_amount FROM negotiation_messages WHERE negotiation_id = n.negotiation_id AND offer_amount IS NOT NULL ORDER BY message_id DESC LIMIT 1) AS latest_offer,
             (SELECT sender FROM negotiation_messages WHERE negotiation_id = n.negotiation_id AND offer_amount IS NOT NULL ORDER BY message_id DESC LIMIT 1) AS latest_offer_by,
             (SELECT COUNT(*) FROM order_items oi WHERE oi.negotiation_id = n.negotiation_id) AS ordered
-       FROM negotiations n JOIN products p ON p.id = n.product_id JOIN suppliers s ON s.id = n.supplier_id JOIN hospitals h ON h.id = n.buyer_id
-      WHERE ${buyer ? 'n.buyer_id' : 'n.supplier_id'} = ? ORDER BY n.last_activity_at DESC LIMIT 200`,
-    [buyer ? u.hospitalId : u.supplierId]
+       ${from} ${supplierVerificationJoin}
+      WHERE ${scopeCol} = ? ORDER BY n.last_activity_at DESC, n.negotiation_id DESC LIMIT ? OFFSET ?`,
+    [scopeVal, limit, offset]
   );
   const me = buyer ? 'buyer' : 'supplier';
   res.json({
@@ -110,6 +139,7 @@ router.get('/', asyncHandler(async (req, res) => {
       awaiting_me: r.status === 'open' && r.latest_offer_by && r.latest_offer_by !== me,
       lock_expires_at: r.status === 'agreed' ? new Date(new Date(r.closed_at).getTime() + lockHours * 3600e3) : null,
     })),
+    ...pageMeta(total, page, limit),
   });
 }));
 
@@ -117,8 +147,8 @@ router.get('/:id', asyncHandler(async (req, res) => {
   await sweepExpired();
   const { n, side } = await loadFor(pool, req);
   const [[p]] = await pool.query(
-    `SELECT p.id, p.name, p.slug, p.unit_price, p.min_order_qty, s.company_name, h.hospital_name
-       FROM products p JOIN suppliers s ON s.id = p.supplier_id JOIN hospitals h ON h.id = ? WHERE p.id = ?`, [n.buyer_id, n.product_id]);
+    `SELECT p.id, p.name, p.slug, p.unit_price, p.min_order_qty, s.company_name, h.hospital_name, ${supplierVerified} AS supplier_verified
+       FROM products p JOIN suppliers s ON s.id = p.supplier_id ${supplierVerificationJoin} JOIN hospitals h ON h.id = ? WHERE p.id = ?`, [n.buyer_id, n.product_id]);
   const [messages] = await pool.query(
     `SELECT message_id AS id, sender, offer_amount, note, is_acceptance, sent_at FROM negotiation_messages WHERE negotiation_id = ? ORDER BY message_id`, [n.negotiation_id]);
   const lockHours = await settings.num('price_lock_hours', 72);
@@ -169,7 +199,7 @@ router.post('/:id/messages', asyncHandler(async (req, res) => {
       await conn.query(`UPDATE negotiations SET status = 'agreed', agreed_price = ?, closed_at = NOW(), last_activity_at = NOW() WHERE negotiation_id = ?`, [last.offer_amount, n.negotiation_id]);
       await notifyOther({ event: 'negotiation_agreed', title: `Price agreed for ${prod.name}`, body: `₹${Number(last.offer_amount).toLocaleString('en-IN')} per unit.`, entityType: 'negotiation', entityId: n.negotiation_id });
       await audit(conn, { actorId: u.id, action: 'negotiation.agreed', entityType: 'negotiation', entityId: n.negotiation_id, newValues: { agreed_price: last.offer_amount }, ip: req.ip });
-      return { status: 'agreed', agreed_price: last.offer_amount };
+      return { status: 'agreed', agreed_price: last.offer_amount, hospitalId: n.buyer_id, supplierId: n.supplier_id };
     }
 
     if (d.offer_amount !== undefined && d.offer_amount > n.listed_price) throw new ApiError(400, 'An offer cannot be above the listed price');
@@ -180,21 +210,25 @@ router.post('/:id/messages', asyncHandler(async (req, res) => {
       event: 'negotiation_offer', title: d.offer_amount !== undefined ? `New offer on ${prod.name}` : `New message on ${prod.name}`,
       body: d.offer_amount !== undefined ? `₹${d.offer_amount.toLocaleString('en-IN')} per unit.` : d.note, entityType: 'negotiation', entityId: n.negotiation_id,
     });
-    return { status: 'open' };
+    return { status: 'open', hospitalId: n.buyer_id, supplierId: n.supplier_id };
   });
   if (out.expired) throw new ApiError(409, 'This negotiation expired after a period of silence. Start a new one.');
-  res.status(201).json(out);
+  realtime.negotiationChanged({ hospitalId: out.hospitalId, supplierId: out.supplierId });
+  const { hospitalId: _hid, supplierId: _sid, ...response } = out;
+  res.status(201).json(response);
 }));
 
 router.post('/:id/close', asyncHandler(async (req, res) => {
-  await withTransaction(async (conn) => {
+  const parties = await withTransaction(async (conn) => {
     const { n, side } = await loadFor(conn, req, { lock: true });
     if (n.status !== 'open') throw new ApiError(409, 'This negotiation is already closed');
     await conn.query(`UPDATE negotiations SET status = 'closed_no_deal', close_reason = 'walked_away', closed_at = NOW() WHERE negotiation_id = ?`, [n.negotiation_id]);
     const [[prod]] = await conn.query('SELECT name FROM products WHERE id = ?', [n.product_id]);
     const t = { event: 'negotiation_closed', title: `Negotiation ended for ${prod.name}`, entityType: 'negotiation', entityId: n.negotiation_id };
     if (side === 'buyer') await notify.toSupplier(conn, n.supplier_id, t); else await notify.toHospital(conn, n.buyer_id, t);
+    return { hospitalId: n.buyer_id, supplierId: n.supplier_id };
   });
+  realtime.negotiationChanged(parties);
   res.json({ status: 'closed_no_deal' });
 }));
 

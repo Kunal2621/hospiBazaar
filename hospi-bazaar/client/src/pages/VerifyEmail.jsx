@@ -16,24 +16,37 @@ export default function VerifyEmail() {
 
   useEffect(() => {
     if (!token || started.current) return;
+    if (token.length < 20 || token.length > 200) {
+      setError('This verification link is invalid. Request a new one.');
+      setState('failed');
+      return;
+    }
     started.current = true;
     api('/auth/verify-email', { method: 'POST', body: { token } })
       .then(() => { setState('done'); if (user) refresh(); })
       .catch((e) => { setError(e.message); setState('failed'); });
   }, [token]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (state === 'working') return <Frame title="Confirming your email"><Loading /></Frame>;
+  const wrap = (title, sub, body) => (
+    <Frame title={title} sub={sub}>
+      {body}
+    </Frame>
+  );
+
+  if (state === 'working') return wrap('Confirming your email', undefined, <Loading />);
   if (state === 'done') {
-    return (
-      <Frame title="Email confirmed" sub="Thank you. Your email address is now verified.">
-        <Link to={user ? homeFor(user) : '/login'} className="btn btn--block">{user ? 'Open your workspace' : 'Sign in'}</Link>
-      </Frame>
+    return wrap(
+      'Email confirmed',
+      'Thank you. Your email address is now verified.',
+      <Link to={user ? homeFor(user) : '/login'} className="btn btn--block">{user ? 'Open your workspace' : 'Sign in'}</Link>
     );
   }
-  return (
-    <Frame title={state === 'missing' ? 'This link is incomplete' : 'We could not confirm your email'}>
+  return wrap(
+    state === 'missing' ? 'This link is incomplete' : 'We could not confirm your email',
+    undefined,
+    <>
       <Alert>{state === 'missing' ? 'The link is missing its code. Open the link from your email again.' : error}</Alert>
       <Link to={user ? homeFor(user) : '/login'} className="text-link">{user ? 'Go to your workspace to ask for a new link' : 'Sign in to ask for a new link'}</Link>
-    </Frame>
+    </>
   );
 }

@@ -5,12 +5,13 @@
 const express = require('express');
 const ExcelJS = require('exceljs');
 const { pool } = require('../db');
-const { z } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { authenticate } = require('../middleware/auth');
+const { guardSupplierBusiness } = require('../middleware/guards');
+const { reportPeriod, inIndia, eventReport } = require('../services/reporting');
 
 const router = express.Router();
-router.use(authenticate);
+router.use(authenticate, guardSupplierBusiness);
 
 const HOSPITAL_ROLES = ['hospital_admin', 'purchase_manager'];
 const SUPPLIER_ROLES = ['owner', 'operations'];
@@ -29,22 +30,8 @@ function scopeFor(req) {
   throw new ApiError(403, 'Your role cannot see reports');
 }
 
-const dateRe = /^\d{4}-\d{2}-\d{2}$/;
-const rangeSchema = z.object({ from: z.string().regex(dateRe).optional(), to: z.string().regex(dateRe).optional() });
-
-function rangeFor(req) {
-  const q = rangeSchema.parse(req.query);
-  const now = new Date();
-  const from = q.from || ymd(new Date(now.getFullYear(), now.getMonth() - 11, 1));
-  const to = q.to || ymd(now);
-  if (Number.isNaN(Date.parse(from)) || Number.isNaN(Date.parse(to))) throw new ApiError(400, 'Invalid date');
-  if (from > to) throw new ApiError(400, 'The start date must be before the end date');
-  if (Date.parse(to) - Date.parse(from) > 3 * 366 * 864e5) throw new ApiError(400, 'Choose a period of up to 3 years');
-  return { from, to };
-}
-
-function where(scope, range) {
-  return { sql: `${scope.sql} AND o.created_at >= ? AND o.created_at < DATE_ADD(?, INTERVAL 1 DAY)`, args: [...scope.args, range.from, range.to] };
+function where(scope, window) {
+  return { sql: `${scope.sql} AND o.created_at >= ? AND o.created_at < ?`, args: [...scope.args, window.start, window.end] };
 }
 
 const num = (v) => Number(v) || 0;
@@ -53,8 +40,9 @@ const num = (v) => Number(v) || 0;
 
 router.get('/summary', asyncHandler(async (req, res) => {
   const scope = scopeFor(req);
-  const range = rangeFor(req);
-  const W = where(scope, range);
+  const window = reportPeriod(req.query, '12m');
+  const { range, period } = window;
+  const W = where(scope, window);
   const q = async (sql, extra = []) => (await pool.query(sql, [...W.args, ...extra]))[0];
 
   const [t] = await q(
@@ -70,7 +58,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
   totals.average = totals.active ? Math.round((totals.value / totals.active) * 100) / 100 : 0;
 
   const months = await q(
-    `SELECT DATE_FORMAT(o.created_at, '%Y-%m') AS month, SUM(o.status <> 'cancelled') AS orders, SUM(IF(o.status <> 'cancelled', o.total_amount, 0)) AS value
+    `SELECT DATE_FORMAT(${inIndia('o.created_at')}, '%Y-%m') AS month, SUM(o.status <> 'cancelled') AS orders, SUM(IF(o.status <> 'cancelled', o.total_amount, 0)) AS value
        FROM orders o WHERE ${W.sql} GROUP BY month ORDER BY month`);
   const byMonth = new Map(months.map((m) => [m.month, { month: m.month, orders: num(m.orders), value: num(m.value) }]));
   const series = [];
@@ -100,27 +88,39 @@ router.get('/summary', asyncHandler(async (req, res) => {
   let money = null;
   if (scope.party !== 'hospital') {
     const [p] = await q(
-      `SELECT SUM(IF(sp.status <> 'reversed', sp.gross_amount, 0)) AS gross, SUM(IF(sp.status <> 'reversed', sp.platform_fee, 0)) AS fee,
-              SUM(IF(sp.status IN ('held','eligible'), sp.net_amount, 0)) AS to_be_paid, SUM(IF(sp.status = 'released', sp.net_amount, 0)) AS paid_out
+      `SELECT SUM(IF(sp.status <> 'reversed', sp.gross_amount, 0)) AS gross,
+              SUM(IF(o.status = 'completed' AND sp.status IN ('eligible','released'), sp.platform_fee, 0)) AS fee,
+              SUM(IF(o.status <> 'cancelled' AND sp.status = 'held', sp.platform_fee, 0)) AS pending_fee,
+              SUM(IF(sp.status IN ('held','eligible'), sp.net_amount, 0)) AS to_be_paid,
+              SUM(IF(sp.status = 'released', sp.net_amount, 0)) AS paid_out
          FROM supplier_payouts sp JOIN orders o ON o.id = sp.order_id WHERE ${W.sql}`);
-    money = { gross: num(p.gross), platform_fee: num(p.fee), to_be_paid: num(p.to_be_paid), paid_out: num(p.paid_out) };
+    money = {
+      gross: num(p.gross),
+      platform_fee: num(p.fee),
+      platform_fee_pending: num(p.pending_fee),
+      to_be_paid: num(p.to_be_paid),
+      paid_out: num(p.paid_out),
+    };
   }
 
-  res.json({ party: scope.party, range, totals, months: series, statuses, parties, products, money });
+  const events = await eventReport(scope, window);
+  res.json({ party: scope.party, range, period, totals, months: series, statuses, parties, products, money, events });
 }));
 
 // ------------------------------------------------------------ Excel
 
 router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   const scope = scopeFor(req);
-  const range = rangeFor(req);
-  const W = where(scope, range);
+  const window = reportPeriod(req.query, '12m');
+  const { range, period } = window;
+  const W = where(scope, window);
   const party = scope.party;
 
   const [orders] = await pool.query(
-    `SELECT o.id, o.order_number, o.po_number, DATE_FORMAT(o.created_at, '%Y-%m-%d') AS placed_on, o.status, o.source, o.created_via,
-            h.hospital_name, s.company_name, o.subtotal, o.gst_total, o.freight_charge, o.installation_charge, o.total_amount,
-            (SELECT COALESCE(SUM(p.amount), 0) FROM payments p WHERE p.order_id = o.id AND p.status = 'captured') AS paid,
+    `SELECT o.id, o.order_number, o.po_number, DATE_FORMAT(${inIndia('o.created_at')}, '%Y-%m-%d') AS placed_on, o.status, o.source, o.created_via,
+            h.hospital_name, s.company_name, o.subtotal, o.gst_total, o.freight_charge, o.installation_charge, o.service_charge, o.total_amount,
+            (SELECT COALESCE(SUM(p.amount - (SELECT COALESCE(SUM(r.amount),0) FROM refunds r WHERE r.payment_id=p.id AND r.status='processed')), 0)
+             FROM payments p WHERE p.order_id = o.id AND p.status IN ('captured','partially_refunded')) AS paid,
             o.delivery_city, o.delivery_state, sp.platform_fee, sp.net_amount, sp.status AS payout_status
        FROM orders o
        JOIN hospitals h ON h.id = o.hospital_id
@@ -140,7 +140,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   const money = '#,##0.00';
   const header = (ws) => {
     ws.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B5D4F' } };
+    ws.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF4A4A4A' } };
     ws.getRow(1).alignment = { vertical: 'middle' };
     ws.views = [{ state: 'frozen', ySplit: 1 }];
   };
@@ -157,6 +157,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
     { header: 'Source', key: 'source', width: 10 }, { header: 'Arranged', key: 'created_via', width: 18 },
     { header: 'Subtotal', key: 'subtotal', width: 14, style: { numFmt: money } }, { header: 'GST', key: 'gst_total', width: 13, style: { numFmt: money } },
     { header: 'Freight', key: 'freight_charge', width: 12, style: { numFmt: money } }, { header: 'Installation', key: 'installation_charge', width: 13, style: { numFmt: money } },
+    { header: 'Service', key: 'service_charge', width: 12, style: { numFmt: money } },
     { header: 'Total', key: 'total_amount', width: 15, style: { numFmt: money } }, { header: 'Paid', key: 'paid', width: 15, style: { numFmt: money } },
     { header: 'Delivery city', key: 'delivery_city', width: 16 }, { header: 'Delivery state', key: 'delivery_state', width: 18 },
   );
@@ -179,7 +180,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   if (orders.length) {
     const totalRow = ws.addRow({});
     totalRow.getCell(1).value = 'Total (all rows)';
-    for (const key of ['subtotal', 'gst_total', 'freight_charge', 'installation_charge', 'total_amount', 'paid']) {
+    for (const key of ['subtotal', 'gst_total', 'freight_charge', 'installation_charge', 'service_charge', 'total_amount', 'paid']) {
       const L = colLetter(key);
       totalRow.getCell(key).value = { formula: `SUM(${L}2:${L}${last})`, result: orders.reduce((a, o) => a + num(o[key]), 0) };
     }
@@ -208,7 +209,7 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
   const live = orders.filter((o) => o.status !== 'cancelled');
   const sum = (arr, k) => arr.reduce((a, o) => a + num(o[k]), 0);
   wsum.addRow(['Hospi Bazaar report']).font = { bold: true, size: 14 };
-  wsum.addRow(['Period', `${range.from} to ${range.to}`]);
+  wsum.addRow(['Period', `${range.from} to ${range.to} (${period.timezone})`]);
   wsum.addRow(['Who', party === 'admin' ? 'All orders on the platform' : party === 'hospital' ? 'Your hospital purchases' : 'Your sales']);
   if (truncated) wsum.addRow([`Only the newest ${MAX_ROWS} orders are listed. Choose a shorter period for the rest.`]).font = { color: { argb: 'FFB42318' } };
   wsum.addRow([]);
@@ -219,15 +220,35 @@ router.get('/orders.xlsx', asyncHandler(async (req, res) => {
     ['GST in that value', { formula: `SUMIFS(Orders!${gst}2:${gst}${last},Orders!${status}2:${status}${last},"<>Cancelled")`, result: sum(live, 'gst_total') }, money],
     ['Completed orders value', { formula: `SUMIFS(Orders!${total}2:${total}${last},Orders!${status}2:${status}${last},"Completed")`, result: sum(orders.filter((o) => o.status === 'completed'), 'total_amount') }, money],
   ];
+  if (party !== 'hospital' && orders.length) {
+    const feeCol = colLetter('platform_fee');
+    const payoutCol = colLetter('payout_status');
+    const earned = orders.filter((o) => o.status === 'completed' && ['eligible', 'released'].includes(o.payout_status));
+    const pending = orders.filter((o) => o.status !== 'cancelled' && o.payout_status === 'held');
+    lines.push(
+      ['Platform fee earned (completed)', { formula: `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"Completed",Orders!${payoutCol}2:${payoutCol}${last},"Eligible")+SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"Completed",Orders!${payoutCol}2:${payoutCol}${last},"Released")`, result: sum(earned, 'platform_fee') }, money],
+      ['Platform fee pending (held)', { formula: `SUMIFS(Orders!${feeCol}2:${feeCol}${last},Orders!${status}2:${status}${last},"<>Cancelled",Orders!${payoutCol}2:${payoutCol}${last},"Held")`, result: sum(pending, 'platform_fee') }, money]
+    );
+  }
   for (const [k, v, fmt] of lines) { const r = wsum.addRow([k, v]); r.getCell(2).numFmt = fmt; r.getCell(2).alignment = { horizontal: 'right' }; }
   wsum.addRow([]);
   wsum.addRow(['Amounts are in Indian rupees. Order status and totals are as of the time of download.']).font = { italic: true, color: { argb: 'FF5C6D68' } };
 
+  const events = await eventReport(scope, window);
+  const movement = wb.addWorksheet('Period activity');
+  movement.columns = [
+    { header: 'Period (IST)', key: 'bucket', width: 23 },
+    ...events.metrics.map(({ key, label }) => ({ header: label, key, width: label.length + 4, style: { numFmt: money } })),
+  ];
+  movement.addRow({ bucket: 'Total', ...events.totals }).font = { bold: true };
+  movement.addRows(events.series);
+  header(movement);
   wb.views = [{ activeTab: 0 }];
   const buf = await wb.xlsx.writeBuffer();
   res.set({
     'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     'Content-Disposition': `attachment; filename="hospi-bazaar-orders-${range.from}-to-${range.to}.xlsx"`,
+    'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'private, no-store',
   });
   res.send(Buffer.from(buf));

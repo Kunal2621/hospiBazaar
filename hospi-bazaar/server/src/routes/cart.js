@@ -5,6 +5,9 @@
 //    After that it reverts to the current listed price.
 //  - A cart above online_order_cap cannot be paid online. It becomes a manual-order request (decision 2).
 const express = require('express');
+const { supplierVerified } = require('../utils/supplierVerification');
+const rateLimit = require('express-rate-limit');
+const config = require('../config');
 const { pool, withTransaction } = require('../db');
 const { z, str, pincode } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
@@ -12,6 +15,7 @@ const { audit } = require('../utils/audit');
 const { priceLines, round2 } = require('../services/money');
 const settings = require('../services/settings');
 const notify = require('../services/notify');
+const realtime = require('../services/realtime');
 const orders = require('../services/orders');
 const { authenticate } = require('../middleware/auth');
 const { hospitalMember, hospitalBuyer, verifiedHospital, idParam } = require('../middleware/guards');
@@ -21,18 +25,21 @@ router.use(authenticate, hospitalMember);
 
 const LIVE = `p.status = 'approved' AND s.account_status = 'active' AND sv.verification_status = 'verified'`;
 
-async function cartId(conn, req) {
+async function cartId(conn, req, { create = true } = {}) {
+  const [[existing]] = await conn.query('SELECT id FROM carts WHERE hospital_id = ? AND user_id = ?', [req.user.hospitalId, req.user.id]);
+  if (existing) return existing.id;
+  if (!create) return null;
   await conn.query('INSERT IGNORE INTO carts (hospital_id, user_id) VALUES (?, ?)', [req.user.hospitalId, req.user.id]);
   const [[c]] = await conn.query('SELECT id FROM carts WHERE hospital_id = ? AND user_id = ?', [req.user.hospitalId, req.user.id]);
   return c.id;
 }
 
-/** Lines in the cart, with expired price locks reverted to the listed price. */
+/** Lines in the cart, with expired price locks and changed listed prices synchronized. */
 async function loadLines(conn, cid, { lock = false } = {}) {
   const [rows] = await conn.query(
     `SELECT ci.id, ci.product_id, ci.quantity, ci.unit_price, ci.negotiation_id, ci.price_locked_until,
             p.name, p.slug, p.model_number, p.unit_price AS listed_price, p.gst_rate, p.min_order_qty, p.warranty_months,
-            p.supplier_id, s.company_name AS supplier_name, (${LIVE}) AS available,
+            p.stock_status, p.supplier_id, s.company_name AS supplier_name, ${supplierVerified} AS supplier_verified, (${LIVE}) AS available,
             (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
        FROM cart_items ci JOIN products p ON p.id = ci.product_id JOIN suppliers s ON s.id = p.supplier_id
        JOIN supplier_verification sv ON sv.supplier_id = s.id
@@ -40,14 +47,21 @@ async function loadLines(conn, cid, { lock = false } = {}) {
     [cid]
   );
   const reverted = [];
+  const priceChanged = [];
   for (const r of rows) {
     if (r.negotiation_id && r.price_locked_until && new Date(r.price_locked_until) < new Date()) {
+      const oldPrice = Number(r.unit_price);
       await conn.query('UPDATE cart_items SET unit_price = ?, price_locked_until = NULL WHERE id = ?', [r.listed_price, r.id]);
-      reverted.push(r.id);
+      reverted.push({ id: r.id, oldPrice, newPrice: Number(r.listed_price) });
       r.unit_price = r.listed_price; r.price_locked_until = null;
+    } else if (!r.negotiation_id && Math.abs(Number(r.unit_price) - Number(r.listed_price)) > 0.005) {
+      const oldPrice = Number(r.unit_price);
+      await conn.query('UPDATE cart_items SET unit_price = ? WHERE id = ?', [r.listed_price, r.id]);
+      priceChanged.push({ id: r.id, oldPrice, newPrice: Number(r.listed_price) });
+      r.unit_price = r.listed_price;
     }
   }
-  return { rows, reverted };
+  return { rows, reverted, priceChanged };
 }
 
 function totals(rows) {
@@ -56,12 +70,25 @@ function totals(rows) {
 }
 
 router.get('/', asyncHandler(async (req, res) => {
-  const cid = await cartId(pool, req);
-  const { rows, reverted } = await loadLines(pool, cid);
+  const cid = await cartId(pool, req, { create: false });
+  if (!cid) {
+    const cap = await settings.num('online_order_cap', 500000);
+    return res.json({
+      items: [], subtotal: 0, gst_total: 0, total: 0,
+      online_order_cap: cap, over_cap: false, cap_message: await settings.get('online_cap_message'),
+    });
+  }
+  const { rows, reverted, priceChanged } = await loadLines(pool, cid);
   const t = totals(rows);
   const cap = await settings.num('online_order_cap', 500000);
+  const revertedIds = new Set(reverted.map((x) => x.id));
+  const changedIds = new Set(priceChanged.map((x) => x.id));
   res.json({
-    items: rows.map((r, i) => ({ ...r, available: Boolean(r.available), line_subtotal: t.lines[i].line_subtotal, line_gst: t.lines[i].line_gst, price_reverted: reverted.includes(r.id) })),
+    items: rows.map((r, i) => ({
+      ...r, available: Boolean(r.available), out_of_stock: r.stock_status === 'out_of_stock',
+      line_subtotal: t.lines[i].line_subtotal, line_gst: t.lines[i].line_gst,
+      price_reverted: revertedIds.has(r.id), price_changed: changedIds.has(r.id),
+    })),
     subtotal: t.subtotal, gst_total: t.gst_total, total: t.total,
     online_order_cap: cap, over_cap: t.total > cap, cap_message: await settings.get('online_cap_message'),
   });
@@ -75,12 +102,15 @@ router.post('/items', hospitalBuyer, asyncHandler(async (req, res) => {
     if (!p) throw new ApiError(404, 'Product not found');
     if (p.stock_status === 'out_of_stock') throw new ApiError(409, 'This item is out of stock');
     const cid = await cartId(conn, req);
-    const [[line]] = await conn.query('SELECT id, quantity FROM cart_items WHERE cart_id = ? AND product_id = ? AND negotiation_id IS NULL FOR UPDATE', [cid, p.id]);
+    // Lock the user's parent cart row instead of taking a gap lock across cart_items in REPEATABLE READ.
+    await conn.query('SELECT id FROM carts WHERE id = ? FOR UPDATE', [cid]);
+    const [[line]] = await conn.query('SELECT id, quantity FROM cart_items WHERE cart_id = ? AND product_id = ? AND negotiation_id IS NULL', [cid, p.id]);
     const qty = (line?.quantity || 0) + d.quantity;
     if (qty < p.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${p.min_order_qty}`);
     if (line) await conn.query('UPDATE cart_items SET quantity = ?, unit_price = ? WHERE id = ?', [qty, p.unit_price, line.id]);
     else await conn.query('INSERT INTO cart_items (cart_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)', [cid, p.id, qty, p.unit_price]);
   });
+  realtime.cartChanged(req.user.id);
   res.status(201).json({ ok: true });
 }));
 
@@ -99,14 +129,19 @@ router.post('/items/negotiated', hospitalBuyer, asyncHandler(async (req, res) =>
     const [[p]] = await conn.query(
       `SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id JOIN supplier_verification sv ON sv.supplier_id = s.id WHERE p.id = ? AND ${LIVE}`, [n.product_id]);
     if (!p) throw new ApiError(409, 'This product is no longer available');
+    if (p.stock_status === 'out_of_stock') throw new ApiError(409, 'This item is out of stock');
     const cid = await cartId(conn, req);
     // If the listed price has dropped below the agreed price, the buyer gets the lower one.
     await conn.query(
       'INSERT INTO cart_items (cart_id, product_id, quantity, unit_price, negotiation_id, price_locked_until) VALUES (?, ?, ?, ?, ?, ?)',
       [cid, p.id, n.quantity, Math.min(n.agreed_price, p.unit_price), n.negotiation_id, lockEnds]
     );
+    return n.supplier_id;
+  }).then((supplierId) => {
+    realtime.cartChanged(req.user.id);
+    realtime.negotiationChanged({ hospitalId: req.user.hospitalId, supplierId });
+    res.status(201).json({ ok: true });
   });
-  res.status(201).json({ ok: true });
 }));
 
 router.patch('/items/:id', hospitalBuyer, asyncHandler(async (req, res) => {
@@ -117,31 +152,47 @@ router.patch('/items/:id', hospitalBuyer, asyncHandler(async (req, res) => {
   if (line.negotiation_id) throw new ApiError(409, 'The quantity is fixed for a negotiated price. Remove the item and negotiate again to change it.');
   if (quantity < line.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${line.min_order_qty}`);
   await pool.query('UPDATE cart_items SET quantity = ? WHERE id = ?', [quantity, line.id]);
+  realtime.cartChanged(req.user.id);
   res.json({ ok: true });
 }));
 
 router.delete('/items/:id', hospitalBuyer, asyncHandler(async (req, res) => {
   const cid = await cartId(pool, req);
   await pool.query('DELETE FROM cart_items WHERE id = ? AND cart_id = ?', [idParam(req), cid]);
+  realtime.cartChanged(req.user.id);
   res.json({ ok: true });
 }));
 
 const checkoutSchema = z.object({
   delivery_address: str(500), delivery_city: str(100), delivery_state: str(100), delivery_pincode: pincode,
   installation_required: z.boolean().default(false),
+  expected_total: z.coerce.number().min(0).optional(),
 });
 
-router.post('/checkout', hospitalBuyer, verifiedHospital, asyncHandler(async (req, res) => {
+const checkoutUserLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `user:${req.user.id}`,
+  skip: () => config.env === 'test' && process.env.ENABLE_RATE_LIMITS !== '1',
+  message: { error: 'Too many checkout requests. Wait a moment and try again.' },
+});
+
+router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asyncHandler(async (req, res) => {
   const d = checkoutSchema.parse(req.body);
   const cap = await settings.num('online_order_cap', 500000);
   const delivery = { address: d.delivery_address, city: d.delivery_city, state: d.delivery_state, pincode: d.delivery_pincode };
 
   const out = await withTransaction(async (conn) => {
     const cid = await cartId(conn, req);
-    const { rows } = await loadLines(conn, cid, { lock: true });
+    await conn.query('SELECT id FROM carts WHERE id = ? FOR UPDATE', [cid]);
+    // Parent cart row lock serializes this user's cart without X-locking shared supplier/product rows.
+    const { rows, reverted, priceChanged } = await loadLines(conn, cid, { lock: false });
     if (!rows.length) throw new ApiError(400, 'Your cart is empty');
     for (const r of rows) {
       if (!r.available) throw new ApiError(409, `${r.name} is no longer available. Remove it to continue.`);
+      if (r.stock_status === 'out_of_stock') throw new ApiError(409, `${r.name} is out of stock. Remove it to continue.`);
       if (r.quantity < r.min_order_qty) throw new ApiError(409, `${r.name}: the minimum order quantity is ${r.min_order_qty}`);
       if (r.negotiation_id) {
         const [[used]] = await conn.query('SELECT COUNT(*) AS n FROM order_items WHERE negotiation_id = ?', [r.negotiation_id]);
@@ -149,6 +200,12 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, asyncHandler(async (re
       }
     }
     const t = totals(rows);
+    const increased = reverted.some((x) => x.newPrice > x.oldPrice) || priceChanged.some((x) => x.newPrice > x.oldPrice);
+    const lockExpired = reverted.length > 0;
+    const totalMismatch = d.expected_total !== undefined && Math.abs(t.total - d.expected_total) > 0.01;
+    if (lockExpired || increased || totalMismatch) {
+      return { stale: true, reason: lockExpired ? 'price_lock_expired' : 'total_changed', current_total: t.total };
+    }
 
     if (t.total > cap) {
       const snapshot = {
@@ -180,9 +237,27 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, asyncHandler(async (re
       }));
     }
     await conn.query('DELETE FROM cart_items WHERE cart_id = ?', [cid]);
-    return { manual: false, orders: created };
+    return { manual: false, orders: created, supplierIds: [...bySupplier.keys()] };
   });
-  res.status(out.manual ? 202 : 201).json(out);
+  if (out.stale) {
+    throw new ApiError(
+      409,
+      out.reason === 'price_lock_expired'
+        ? 'An agreed price in your cart has expired and returned to the listed price. Review the updated cart total and submit again.'
+        : 'Your cart total changed since you last reviewed it. Review the updated total and submit again.',
+      { code: 'CART_PRICE_CHANGED', reason: out.reason, current_total: out.current_total }
+    );
+  }
+  realtime.cartChanged(req.user.id);
+  if (out.manual) {
+    realtime.manualRequestChanged({ hospitalId: req.user.hospitalId });
+  } else {
+    for (const supplierId of out.supplierIds || []) {
+      realtime.orderChanged({ hospitalId: req.user.hospitalId, supplierId });
+    }
+  }
+  const { supplierIds: _supplierIds, ...response } = out;
+  res.status(response.manual ? 202 : 201).json(response);
 }));
 
 module.exports = router;

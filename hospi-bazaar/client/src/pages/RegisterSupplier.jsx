@@ -1,3 +1,6 @@
+import '../styles/register-supplier.css';
+import { registrationErrors } from '../validation.js';
+import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api, ApiError } from '../api.js';
@@ -18,12 +21,6 @@ const STEP_FIELDS = {
   offer: ['has_own_factory', 'factory_address', 'trademark_number', 'brands', 'categories', 'states', 'service_capability_note'],
   bank: ['account_holder_name', 'account_number', 'ifsc', 'cancelled_cheque_url', 'documents'],
   account: ['full_name', 'user_email', 'user_mobile', 'password', 'terms_accepted'],
-};
-const REQUIRED = {
-  company: ['company_name', 'pan', 'gstin', 'phone', 'email', 'business_proof_number', 'registered_address', 'city', 'state', 'pincode'],
-  offer: [],
-  bank: ['account_holder_name', 'account_number', 'ifsc', 'cancelled_cheque_url'],
-  account: ['full_name', 'user_email', 'user_mobile', 'password'],
 };
 const stepOf = (field) => Object.keys(STEP_FIELDS).find((s) => STEP_FIELDS[s].includes(field));
 
@@ -52,9 +49,10 @@ const SERVER_KEY = { 'user.full_name': 'full_name', 'user.email': 'user_email', 
 export default function RegisterSupplier() {
   const { signIn } = useAuth();
   const navigate = useNavigate();
-  const { values, bind } = useFields(INITIAL);
+  const { values, bind: originalBind } = useFields(INITIAL);
   const [docUrls, setDocUrls] = useState({});
   const [categories, setCategories] = useState([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
   const [picked, setPicked] = useState([]);
   const [step, setStep] = useState('company');
   const [errors, setErrors] = useState({});
@@ -63,37 +61,73 @@ export default function RegisterSupplier() {
   const [terms, setTerms] = useState(null);
 
   useEffect(() => {
-    api('/categories').then((d) => setCategories(d.categories)).catch(() => {});
-    api('/terms/supplier').then((d) => setTerms(d.terms)).catch(() => {});
+    let active = true;
+    api('/categories')
+      .then((d) => { if (active) setCategories(Array.isArray(d.categories) ? d.categories : []); })
+      .catch(() => {})
+      .finally(() => { if (active) setCategoriesLoading(false); });
+    api('/terms/supplier')
+      .then((d) => { if (active) setTerms(d.terms); })
+      .catch(() => {});
+    return () => { active = false; };
   }, []);
 
-  const errorSteps = useMemo(() => new Set(Object.keys(errors).map(stepOf).filter(Boolean)), [errors]);
+  const errorSteps = useMemo(() => new Set(Object.keys(errors).filter(k => errors[k]).map(stepOf).filter(Boolean)), [errors]);
   const idx = STEPS.findIndex((s) => s.id === step);
   const err = (name) => errors[name];
   const dealer = isDealerType(values.supplier_type);
-  const togglePick = (id) => { setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); setErrors((e) => ({ ...e, categories: undefined })); };
+  const togglePick = (id) => { setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id])); if (errors.categories) setErrors(e => ({ ...e, categories: undefined })); };
+
+  function bind(name) {
+    const field = originalBind(name);
+    return {
+      ...field,
+      onBlur: () => {
+        const problem = registrationErrors(values, [name])[name];
+        setErrors(old => ({ ...old, [name]: problem }));
+      },
+      onChange: event => {
+        field.onChange(event);
+        const value = event.target.type === 'checkbox' ? event.target.checked : event.target.value;
+        const next = { ...values, [name]: value };
+        setErrors(old => {
+          const updated = { ...old };
+          if (old[name]) updated[name] = registrationErrors(next, [name])[name];
+          if (name === 'supplier_type' || name === 'has_own_factory') {
+            delete updated.factory_address;
+            delete updated.trademark_number;
+            delete updated.documents;
+          }
+          return updated;
+        });
+      },
+    };
+  }
 
   function checkStep(id) {
-    const missing = {};
-    for (const f of REQUIRED[id]) if (!String(values[f]).trim()) missing[f] = 'Required';
-    if (id === 'offer') {
-      if (picked.length === 0) missing.categories = 'Choose at least one category';
-      if (!dealer && values.has_own_factory && !values.factory_address.trim()) missing.factory_address = 'Required';
-    }
-    setErrors((e) => {
-      const next = { ...e };
-      for (const f of STEP_FIELDS[id]) delete next[f];
-      return { ...next, ...missing };
+    const missing = registrationErrors(values, STEP_FIELDS[id], picked);
+    setErrors(old => {
+      const updated = { ...old };
+      for (const key of STEP_FIELDS[id]) delete updated[key];
+      return { ...updated, ...missing };
     });
-    if (Object.keys(missing).length) focusFirstError();
-    return Object.keys(missing).length === 0;
+    if (!Object.keys(missing).length) return true;
+    setStep(id);
+    setFormError('Check the highlighted fields before continuing.');
+    focusFirstError();
+    return false;
   }
-  const next = () => { if (checkStep(step)) setStep(STEPS[idx + 1].id); };
+  const next = () => {
+    if (checkStep(step)) {
+      setFormError('');
+      setStep(STEPS[idx + 1].id);
+    }
+  };
 
   async function submit(e) {
     e.preventDefault();
-    if (!checkStep('account')) return;
-    if (!values.terms_accepted) { setErrors((x) => ({ ...x, terms_accepted: 'Accept the Terms & Conditions to continue' })); focusFirstError(); return; }
+    if (step !== 'account') return next();
+    for (const { id } of STEPS) if (!checkStep(id)) return;
     setBusy(true); setFormError('');
     const v = values;
     const ownFactory = !dealer && v.has_own_factory;
@@ -122,7 +156,8 @@ export default function RegisterSupplier() {
         const mapped = {};
         for (const [k, msg] of Object.entries(ex.fields || {})) {
           const key = SERVER_KEY[k] || k.replace(/^supplier\./, '').replace(/^bank\./, '');
-          mapped[key.startsWith('documents') ? 'documents' : key] = msg;
+          const group = key.split('.')[0];
+          mapped[group === 'service_locations' ? 'states' : group] = msg;
         }
         setErrors(mapped);
         setFormError(Object.keys(mapped).length ? 'Some details need fixing. The steps marked with ! show where.' : ex.message);
@@ -137,135 +172,210 @@ export default function RegisterSupplier() {
   const t = (label, name, extra = {}) => <TextField label={label} error={err(name)} {...bind(name)} {...extra} />;
 
   return (
-    <form onSubmit={submit} noValidate>
-      <Wizard
-        title="Apply as a supplier"
-        intro="Our team reviews every application. You can list products and quote on RFQs once you are verified."
-        steps={STEPS} current={step} onGo={setStep} errorSteps={errorSteps}
-      >
-        <div style={{ display: 'grid', gap: '1rem' }}>
-          <Alert>{formError}</Alert>
+    <div className="reg-sup">
+      <div className="reg-sup__card">
+        <div className="reg-sup__meta">
+          <span className="reg-sup__pill" aria-live="polite">Step {idx + 1} of {STEPS.length}</span>
+          <div className="reg-sup__progress" aria-hidden="true">
+            {STEPS.map((s, i) => (
+              <span
+                key={s.id}
+                className={
+                  'reg-sup__bar' +
+                  (errorSteps.has(s.id) ? ' reg-sup__bar--error' : i === idx ? ' reg-sup__bar--active' : i < idx ? ' reg-sup__bar--done' : '')
+                }
+              />
+            ))}
+          </div>
+        </div>
 
-          {step === 'company' && (
-            <StepPanel title="Company" description="Enter these exactly as they appear on your GST and PAN records." onNext={next}>
-              <div className="form-grid">
-                {t('Company name', 'company_name', { autoComplete: 'organization' })}
-                <SelectField label="Supplier type" error={err('supplier_type')} {...bind('supplier_type')}>
-                  <option value="manufacturer">Manufacturer</option>
-                  <option value="brand_oem">Brand owner or OEM</option>
-                  <option value="authorised_dealer">Authorised dealer</option>
-                  <option value="distributor">Distributor</option>
-                </SelectField>
-                {t('PAN', 'pan', { maxLength: 10, placeholder: 'AAACM1234B' })}
-                {t('GSTIN', 'gstin', { maxLength: 15, placeholder: '27AAACM1234B1Z5' })}
-                {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}
-                {t('Company email', 'email', { type: 'email' })}
-                {t('Website', 'website', { optional: true, placeholder: 'https://' })}
-                <SelectField label="Business proof" error={err('business_proof_type')} {...bind('business_proof_type')}>
-                  <option value="udyam">Udyam (MSME) registration</option>
-                  <option value="incorporation_certificate">Certificate of Incorporation</option>
-                  <option value="shop_establishment">Shop and Establishment</option>
-                  <option value="trade_license">Trade licence</option>
-                </SelectField>
-                {t('Business proof number', 'business_proof_number')}
-              </div>
-              <div className="form-grid form-grid--full">{t('Registered address', 'registered_address', { autoComplete: 'street-address' })}</div>
-              <div className="form-grid">
-                {t('City', 'city')}
-                {t('State', 'state')}
-                {t('Pincode', 'pincode', { maxLength: 6, inputMode: 'numeric' })}
-              </div>
-            </StepPanel>
-          )}
-
-          {step === 'offer' && (
-            <StepPanel title="What you supply" description="Choose the categories you sell. Hospitals asking for these categories will see your quotations." onBack={() => setStep('company')} onNext={next}>
-              {!dealer && (
-                <div className="reg__section">
-                  <h3 className="reg__section-title">Manufacturing</h3>
-                  <CheckField {...bind('has_own_factory')} checked={values.has_own_factory}>We manufacture in our own factory</CheckField>
-                  {values.has_own_factory ? (
-                    <div className="form-grid">
-                      {t('Factory address', 'factory_address')}
-                      {t('Trademark number', 'trademark_number', { optional: true, hint: 'Proof that the brand is yours' })}
-                    </div>
-                  ) : (
-                    <p className="muted small">You will be asked for a sample purchase invoice from your manufacturer in the next step.</p>
-                  )}
+        <ValidatedForm onSubmit={submit} noValidate className="reg-sup__form">
+          <Wizard
+            title="Apply as a supplier"
+            intro="Our team reviews every application. You can list products and quote on RFQs once you are verified."
+            steps={STEPS}
+            current={step}
+            onGo={id => { if (STEPS.findIndex(s => s.id === id) < idx || checkStep(step)) setStep(id); }}
+            errorSteps={errorSteps}
+          >
+            <div className="reg-sup__body">
+              {formError && (
+                <div className="reg-sup__alert">
+                  <Alert>{formError}</Alert>
                 </div>
               )}
 
-              <div className="reg__section">
-                <h3 className="reg__section-title">Categories</h3>
-                {err('categories') && <span className="field__error">{err('categories')}</span>}
-                {categories.map((g) => (
-                  <div key={g.id} className="reg__group">
-                    <span className="reg__group-name">{g.name}</span>
-                    <div className="choice-chips">
-                      {g.children.map((c) => (
-                        <label key={c.id} className="choice">
-                          <input type="checkbox" checked={picked.includes(c.id)} onChange={() => togglePick(c.id)} />
-                          {c.name}
-                        </label>
-                      ))}
+              {step === 'company' && (
+                <StepPanel title="Company" description="Enter these exactly as they appear on your GST and PAN records." onNext={next}>
+                  <div className="reg-sup__panel">
+                    <div className="form-grid reg-sup__grid">
+                      {t('Company name', 'company_name', { autoComplete: 'organization' })}
+                      <SelectField label="Supplier type" error={err('supplier_type')} {...bind('supplier_type')}>
+                        <option value="manufacturer">Manufacturer</option>
+                        <option value="brand_oem">Brand owner or OEM</option>
+                        <option value="authorised_dealer">Authorised dealer</option>
+                        <option value="distributor">Distributor</option>
+                      </SelectField>
+                      <div className="reg-sup__upper">
+                        {t('PAN', 'pan', { placeholder: 'AAACM1234B' })}
+                      </div>
+                      <div className="reg-sup__upper">
+                        {t('GSTIN', 'gstin', { placeholder: '27AAACM1234B1Z5' })}
+                      </div>
+                      {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}
+                      {t('Company email', 'email', { type: 'email' })}
+                      {t('Website', 'website', { optional: true, placeholder: 'https://' })}
+                      <div className="reg-sup__pair">
+                        <SelectField label="Business proof" error={err('business_proof_type')} {...bind('business_proof_type')}>
+                          <option value="udyam">Udyam (MSME) registration</option>
+                          <option value="incorporation_certificate">Certificate of Incorporation</option>
+                          <option value="shop_establishment">Shop and Establishment</option>
+                          <option value="trade_license">Trade licence</option>
+                        </SelectField>
+                        {t('Business proof number', 'business_proof_number')}
+                      </div>
+                    </div>
+
+                    <div className="reg-sup__subpanel">
+                      <div className="form-grid form-grid--full reg-sup__full">
+                        {t('Registered address', 'registered_address', { autoComplete: 'street-address' })}
+                      </div>
+                      <div className="form-grid reg-sup__grid reg-sup__grid--three">
+                        {t('City', 'city')}
+                        {t('State', 'state')}
+                        {t('Pincode', 'pincode', { inputMode: 'numeric' })}
+                      </div>
                     </div>
                   </div>
-                ))}
-              </div>
+                </StepPanel>
+              )}
 
-              <div className="reg__section">
-                <h3 className="reg__section-title">Brands and service</h3>
-                <div className="form-grid">
-                  {t('Brands you sell', 'brands', { optional: true, hint: 'Separate with commas' })}
-                  {t('States where you provide service', 'states', { optional: true, hint: 'Separate with commas' })}
-                </div>
-                <div className="form-grid form-grid--full">
-                  <AreaField label="Service capability" optional hint="Service centres, technician availability, response times" error={err('service_capability_note')} {...bind('service_capability_note')} />
-                </div>
-              </div>
-            </StepPanel>
-          )}
+              {step === 'offer' && (
+                <StepPanel title="What you supply" description="Choose the categories you sell. Hospitals asking for these categories will see your quotations." onBack={() => setStep('company')} onNext={next}>
+                  <div className="reg-sup__panel">
+                    {!dealer && (
+                      <div className="reg__section reg-sup__subpanel">
+                        <h3 className="reg__section-title reg-sup__section-title">Manufacturing</h3>
+                        <CheckField {...bind('has_own_factory')} checked={values.has_own_factory}>We manufacture in our own factory</CheckField>
+                        {values.has_own_factory ? (
+                          <div className="form-grid reg-sup__grid">
+                            {t('Factory address', 'factory_address')}
+                            {t('Trademark number', 'trademark_number', { optional: true, hint: 'Proof that the brand is yours' })}
+                          </div>
+                        ) : (
+                          <p className="muted small reg-sup__hint">You will be asked for a sample purchase invoice from your manufacturer in the next step.</p>
+                        )}
+                      </div>
+                    )}
 
-          {step === 'bank' && (
-            <StepPanel title="Bank and documents" description="Your bank account is used for payouts and refunds. It is shown to our verification team only." onBack={() => setStep('offer')} onNext={next}>
-              <div className="form-grid">
-                {t('Account holder name', 'account_holder_name')}
-                {t('Account number', 'account_number', { inputMode: 'numeric' })}
-                {t('IFSC', 'ifsc', { maxLength: 11, placeholder: 'HDFC0001234' })}
-                 <FileField label="Cancelled cheque" registration value={values.cancelled_cheque_url} error={err('cancelled_cheque_url')}
-                  hint="PDF, JPG or PNG, up to 10 MB. Only our verification team can open it."
-                  onChange={(url) => bind('cancelled_cheque_url').onChange({ target: { value: url } })} />
-              </div>
-              <div className="reg__section">
-                <h3 className="reg__section-title">Supporting documents</h3>
-                {err('documents') && <span className="field__error">{err('documents')}</span>}
-                <div className="form-grid">
-                  {DOC_FIELDS.filter((d) => !d.show || d.show(values)).map((d) => (
-                  <FileField key={d.type} label={`${d.label}${d.optional ? ' (optional)' : ''}`} registration value={docUrls[d.type] || ''}
-                      onChange={(url) => setDocUrls((u) => ({ ...u, [d.type]: url }))} />
-                  ))}
-                </div>
-              </div>
-            </StepPanel>
-          )}
+                    <div className="reg__section reg-sup__section">
+                      <h3 className="reg__section-title reg-sup__section-title">Categories</h3>
+                      {err('categories') && <span id="category-error" className="field__error reg-sup__error">{err('categories')}</span>}
+                      {categoriesLoading ? (
+                        <p className="muted small reg-sup__state" role="status">Loading categories…</p>
+                      ) : categories.length === 0 ? (
+                        <p className="muted small reg-sup__state">No categories are available right now.</p>
+                      ) : (
+                        <div className="reg-sup__groups">
+                          {categories.map((g) => (
+                            <div key={g.id} className="reg__group reg-sup__group">
+                              <span className="reg__group-name reg-sup__group-name">{g.name}</span>
+                              <div className="choice-chips reg-sup__chips">
+                                {g.children.map((c) => (
+                                  <label key={c.id} className={`choice reg-sup__chip${picked.includes(c.id) ? ' reg-sup__chip--selected' : ''}`}>
+                                    <input
+                                      type="checkbox"
+                                      aria-invalid={!!err('categories')}
+                                      aria-describedby={err('categories') ? 'category-error' : undefined}
+                                      checked={picked.includes(c.id)}
+                                      onChange={() => togglePick(c.id)}
+                                    />
+                                    <span>{c.name}</span>
+                                  </label>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
 
-          {step === 'account' && (
-            <StepPanel title="Your account" description="You will be the account owner for this supplier." onBack={() => setStep('bank')} last busy={busy} nextLabel="Submit application">
-              <div className="form-grid">
-                {t('Your full name', 'full_name', { autoComplete: 'name' })}
-                {t('Your email', 'user_email', { type: 'email', autoComplete: 'email' })}
-                {t('Your mobile', 'user_mobile', { maxLength: 10, inputMode: 'numeric', autoComplete: 'tel-national' })}
-                {t('Password', 'password', { type: 'password', autoComplete: 'new-password', hint: 'At least 8 characters with a letter and a number' })}
-              </div>
-              <CheckField error={err('terms_accepted')} {...bind('terms_accepted')} checked={values.terms_accepted}>
-                I accept the {terms ? <a href={terms.document_url} target="_blank" rel="noreferrer">Terms &amp; Conditions (version {terms.version})</a> : 'Terms & Conditions'}
-              </CheckField>
-            </StepPanel>
-          )}
+                    <div className="reg__section reg-sup__section">
+                      <h3 className="reg__section-title reg-sup__section-title">Brands and service</h3>
+                      <div className="form-grid reg-sup__grid">
+                        {t('Brands you sell', 'brands', { optional: true, hint: 'Separate with commas' })}
+                        {t('States where you provide service', 'states', { optional: true, hint: 'Separate with commas' })}
+                      </div>
+                      <div className="form-grid form-grid--full reg-sup__full">
+                        <AreaField label="Service capability" optional hint="Service centres, technician availability, response times" error={err('service_capability_note')} {...bind('service_capability_note')} />
+                      </div>
+                    </div>
+                  </div>
+                </StepPanel>
+              )}
 
-          <p className="muted small">Already registered? <Link to="/login">Sign in</Link></p>
-        </div>
-      </Wizard>
-    </form>
+              {step === 'bank' && (
+                <StepPanel title="Bank and documents" description="Your bank account is used for payouts and refunds. It is shown to our verification team only." onBack={() => setStep('offer')} onNext={next}>
+                  <div className="reg-sup__panel">
+                    <div className="form-grid reg-sup__grid">
+                      {t('Account holder name', 'account_holder_name')}
+                      {t('Account number', 'account_number', { inputMode: 'numeric' })}
+                      <div className="reg-sup__upper">
+                        {t('IFSC', 'ifsc', { placeholder: 'HDFC0001234' })}
+                      </div>
+                      <FileField
+                        label="Cancelled cheque"
+                        registration
+                        value={values.cancelled_cheque_url}
+                        error={err('cancelled_cheque_url')}
+                        hint="PDF, JPG or PNG, up to 10 MB. Only our verification team can open it."
+                        onChange={(url) => bind('cancelled_cheque_url').onChange({ target: { value: url } })}
+                      />
+                    </div>
+
+                    <div className="reg__section reg-sup__subpanel">
+                      <h3 className="reg__section-title reg-sup__section-title">Supporting documents</h3>
+                      {err('documents') && <span className="field__error reg-sup__error">{err('documents')}</span>}
+                      <div className="form-grid reg-sup__grid">
+                        {DOC_FIELDS.filter((d) => !d.show || d.show(values)).map((d) => (
+                          <FileField
+                            key={d.type}
+                            label={`${d.label}${d.optional ? ' (optional)' : ''}`}
+                            registration
+                            value={docUrls[d.type] || ''}
+                            onChange={(url) => { setDocUrls(u => ({ ...u, [d.type]: url })); setErrors(old => ({ ...old, documents: undefined })); }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </StepPanel>
+              )}
+
+              {step === 'account' && (
+                <StepPanel title="Your account" description="You will be the account owner for this supplier." onBack={() => setStep('bank')} last busy={busy} nextLabel="Submit application">
+                  <div className="reg-sup__panel">
+                    <div className="form-grid reg-sup__grid">
+                      {t('Your full name', 'full_name', { autoComplete: 'name' })}
+                      {t('Your email', 'user_email', { type: 'email', autoComplete: 'email' })}
+                      {t('Your mobile', 'user_mobile', { inputMode: 'numeric', autoComplete: 'tel-national' })}
+                      {t('Password', 'password', { type: 'password', autoComplete: 'new-password', hint: 'At least 8 characters with a letter and a number' })}
+                    </div>
+
+                    <div className="reg-sup__consent">
+                      <CheckField error={err('terms_accepted')} {...bind('terms_accepted')} checked={values.terms_accepted}>
+                        I accept the {terms ? <a href={terms.document_url} target="_blank" rel="noreferrer">Terms &amp; Conditions (version {terms.version})</a> : 'Terms & Conditions'}
+                      </CheckField>
+                    </div>
+                  </div>
+                </StepPanel>
+              )}
+
+              <p className="muted small reg-sup__footer">Already registered? <Link to="/login">Sign in</Link></p>
+            </div>
+          </Wizard>
+        </ValidatedForm>
+      </div>
+    </div>
   );
 }

@@ -140,6 +140,7 @@ test('RFQ to completed order, payout, warranty and service request', async () =>
   const cmp = await api('get', `/api/rfqs/${rfqId}`, T.h);
   assert.equal(cmp.body.quotations.length, 2);
   const q1 = cmp.body.quotations.find((q) => q.supplier_id === T.s1Id);
+  assert.equal(q1.supplier_verified, 1);
 
   const accepted = await api('post', `/api/rfqs/${rfqId}/accept`, T.h).send({ quotation_id: q1.id });
   assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
@@ -148,6 +149,7 @@ test('RFQ to completed order, payout, warranty and service request', async () =>
 
   // Maharashtra supplier to Madhya Pradesh buyer is inter-state: IGST only.
   const o = await api('get', `/api/orders/${orderId}`, T.h);
+  assert.equal(o.body.supplier.supplier_verified, 1);
   assert.equal(o.body.order.gst_type, 'inter_state');
   assert.equal(o.body.order.igst_total, 12000);
   assert.equal(o.body.order.cgst_total, 0);
@@ -181,11 +183,14 @@ test('RFQ to completed order, payout, warranty and service request', async () =>
   // warranty and service
   const w = await api('get', '/api/warranties', T.h);
   assert.equal(w.body.warranties.length, 1);
+  assert.equal(w.body.warranties[0].supplier_verified, 1);
   const wid = w.body.warranties[0].id;
   assert.equal((await api('patch', `/api/warranties/${wid}`, T.h).send({ serial_number: 'SN-001', installation_date: '2026-11-01' })).status, 200);
   const sr = await api('post', '/api/service-requests', T.h).send({ warranty_id: wid, issue_summary: 'Motor makes noise', priority: 'high' });
   assert.equal(sr.status, 201, JSON.stringify(sr.body));
   assert.match(sr.body.ticket_number, /^HB-SR-\d{6}$/);
+  const ticket = await api('get', `/api/service-requests/${sr.body.id}`, T.h);
+  assert.equal(ticket.body.request.supplier_verified, 1);
   assert.equal((await api('post', `/api/service-requests/${sr.body.id}/updates`, T.s1).send({ message: 'Engineer booked for Monday', status: 'in_progress' })).status, 201);
   assert.equal((await api('post', `/api/service-requests/${sr.body.id}/updates`, T.h).send({ message: 'Thanks', status: 'resolved' })).status, 403);
   assert.equal((await api('post', `/api/service-requests/${sr.body.id}/close`, T.h)).status, 200);
@@ -211,12 +216,14 @@ test('negotiation, price lock and cart checkout', async () => {
   assert.equal(counter.status, 201, JSON.stringify(counter.body));
   assert.equal((await api('post', `/api/negotiations/${nid}/messages`, T.h).send({ accept: true })).status, 201);
   const view = await api('get', `/api/negotiations/${nid}`, T.h);
+  assert.equal(view.body.negotiation.product.supplier_verified, 1);
   assert.equal(view.body.negotiation.status, 'agreed');
   assert.equal(view.body.negotiation.agreed_price, 95000);
 
   assert.equal((await api('post', '/api/cart/items/negotiated', T.h).send({ negotiation_id: nid })).status, 201);
   assert.equal((await api('post', '/api/cart/items/negotiated', T.h).send({ negotiation_id: nid })).status, 409, 'agreed price used once');
   let cart = await api('get', '/api/cart', T.h);
+  assert.equal(cart.body.items[0].supplier_verified, 1);
   assert.equal(cart.body.items[0].unit_price, 95000);
   assert.equal(cart.body.subtotal, 285000);
   const line = cart.body.items[0].id;
@@ -255,12 +262,17 @@ test('order above the online cap becomes a manual order with offline payments', 
   assert.equal(made.status, 201, JSON.stringify(made.body));
   const id = made.body.orders[0].id;
   const o = await api('get', `/api/orders/${id}`, T.h);
-  assert.equal(o.body.order.status, 'payment_pending');
+  assert.equal(o.body.order.status, 'pending_supplier_confirmation');
   assert.equal(o.body.order.created_via, 'manual_admin');
   assert.equal(o.body.order.total_amount, 562000, '5 x 100,000 + 12% GST + 2,000 freight');
   assert.ok(!o.body.actions.includes('pay'), 'manual orders are not paid online');
   assert.equal((await api('post', `/api/orders/${id}/pay`, T.h)).status, 409);
   assert.equal((await api('post', '/api/admin/orders', T.admin).send({ manual_request_id: reqId })).status, 409, 'request converts once');
+
+  // Cannot record offline payments before supplier confirms (§17)
+  assert.equal((await api('post', `/api/admin/orders/${id}/payments`, T.admin).send({ amount: 300000, reference: 'EARLY-1' })).status, 409);
+  assert.equal((await api('post', `/api/orders/${id}/confirm`, T.s1).send({})).status, 200);
+  assert.equal((await api('get', `/api/orders/${id}`, T.h)).body.order.status, 'payment_pending');
 
   // staged offline payments
   const p1 = await api('post', `/api/admin/orders/${id}/payments`, T.admin).send({ amount: 300000, reference: 'NEFT-1' });

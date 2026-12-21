@@ -1,33 +1,53 @@
 /* Tokens, reset and typography. Everything else builds on these. */
 
 :root {
-  --paper: #f3f6f5;
+  --brand-orange: #FF7A00;
+  --brand-charcoal: #4A4A4A;
+  --primary: var(--brand-orange);
+  --primary-dark: #e06900;
+  --primary-tint: #fff3e6;
+  --on-primary: #111;
+  --accent-text: #b85000;
+  --surface-subtle: #f7f8fa;
+  --ink-strong: #1f1f1f;
+  --ink-muted: #6b6b6b;
+  --border: #e5e7eb;
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --status-green-fg: #166534;
+  --status-green-bg: #dcfce7;
+  --status-amber-fg: #92400e;
+  --status-amber-bg: #fef3c7;
+
+  --paper: #f7f7f7;
   --surface: #ffffff;
-  --ink: #12231f;
-  --ink-2: #44564f;
-  --ink-3: #5c6d68;
-  --line: #dce3e0;
-  --line-strong: #c0cbc6;
+  --ink: #292929;
+  --ink-2: var(--brand-charcoal);
+  --ink-3: #616161;
+  --line: #dedede;
+  --line-strong: #c6c6c6;
 
-  --scrub: #0b5d4f;
-  --scrub-dark: #084a3f;
-  --scrub-tint: #e2f0eb;
+  --scrub: var(--brand-charcoal);
+  --scrub-dark: #303030;
+  --scrub-tint: #fff0e4;
 
-  --marigold: #e5a024;
-  --marigold-tint: #fcf1d8;
-  --marigold-ink: #6e4700;
+  --marigold: var(--brand-orange);
+  --marigold-tint: #fff1e4;
+  --marigold-ink: #773800;
+
+  --focus-ring: var(--brand-charcoal);
 
   --danger: #b42318;
   --danger-tint: #fdecea;
 
-  --font-display: 'Schibsted Grotesk Variable', 'IBM Plex Sans', system-ui, sans-serif;
-  --font-body: 'IBM Plex Sans', 'IBM Plex Sans Devanagari', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-body: 'Poppins', sans-serif;
+  --font-display: var(--font-body);
 
   --r-sm: 4px;
   --r-md: 8px;
   --r-lg: 14px;
 
-  --shadow-lift: 0 22px 44px -22px rgba(18, 35, 31, 0.4), 0 2px 6px rgba(18, 35, 31, 0.08);
+  --shadow-lift: 0 22px 44px -22px rgba(48, 48, 48, 0.4), 0 2px 6px rgba(48, 48, 48, 0.08);
 
   --gutter: clamp(1rem, 4vw, 2rem);
   --header-h: 64px;
@@ -72,9 +92,37 @@ button, input, select, textarea { font: inherit; color: inherit; }
 table { border-collapse: collapse; width: 100%; }
 
 :focus-visible {
-  outline: 3px solid var(--marigold);
+  outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
   border-radius: var(--r-sm);
+}
+
+.audience__col--hospital :focus-visible,
+.band :focus-visible,
+.auth__aside :focus-visible {
+  outline-color: #ffa958;
+}
+
+.skip-link {
+  position: fixed;
+  top: 0.75rem;
+  left: 0.75rem;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  border-radius: var(--r-md);
+  background: var(--ink);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+  transition: transform 0.12s ease-out;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  transform: translateY(0);
+  color: #fff;
+  outline: 3px solid #ffa958;
+  outline-offset: 2px;
 }
 
 .sr-only {

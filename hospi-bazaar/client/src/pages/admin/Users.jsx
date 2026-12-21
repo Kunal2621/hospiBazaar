@@ -1,10 +1,14 @@
+import '../../styles/admin-users.css';
+import { ReadError } from '../../components/errors/ReadError.jsx';
+import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useEffect, useState } from 'react';
 import { Ban, Clock, KeyRound, Mail, MailWarning, Phone, Plus, RotateCcw, Search } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { useAuth } from '../../auth.jsx';
-import { dateTimeText, label, useLoad } from '../../lib.js';
+import { dateTimeText, label, useLoad, usePageClamp } from '../../lib.js';
+import { withPageParams } from '../../query.js';
 import { Alert, Dialog, Loading, SelectField, TextField, useFields, useToast } from '../../components/ui.jsx';
-import { Empty, PageHead, ReasonDialog } from '../../components/common.jsx';
+import { Empty, Pagination, ReasonDialog } from '../../components/common.jsx';
 
 const TABS = [
   { key: 'everyone', text: 'Everyone', filter: {}, tone: '' },
@@ -22,17 +26,21 @@ export default function Users() {
   const { user: me } = useAuth();
   const toast = useToast();
   const [tab, setTab] = useState('everyone');
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [suspend, setSuspend] = useState(null);
   const [adding, setAdding] = useState(false);
 
   // Search as you type, after a short pause.
-  useEffect(() => { const t = setTimeout(() => setQ(search.trim()), 300); return () => clearTimeout(t); }, [search]);
+  useEffect(() => { const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300); return () => clearTimeout(t); }, [search]);
 
   const filter = TABS.find((t) => t.key === tab).filter;
-  const query = new URLSearchParams({ ...filter, ...(q && { q }) }).toString();
-  const { data, error, reload } = useLoad(`/admin/users${query ? `?${query}` : ''}`);
+  const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
+    withPageParams('/admin/users', { page, limit: 20, ...filter, ...(q && { q }) }),
+    { keepPrevious: true }
+  );
+  usePageClamp(data, page, setPage, isPlaceholderData);
 
   async function act(path, done) {
     try { const out = await api(path, { method: 'POST' }); toast(typeof done === 'function' ? done(out) : done); reload(); }
@@ -45,83 +53,181 @@ export default function Users() {
   }
 
   return (
-    <>
-      <PageHead title="Users" sub="Everyone who can sign in. Suspending a person signs them out at once.">
-        <button className="btn btn--small" onClick={() => setAdding(true)}><Plus size={16} aria-hidden /> Add admin</button>
-      </PageHead>
-
-      <div className="utabs" role="group" aria-label="Show">
-        {TABS.map((t) => (
-          <button key={t.key} className={`utab${t.tone ? ` utab--${t.tone}` : ''}`} aria-pressed={tab === t.key} onClick={() => setTab(t.key)}>
-            <span className="utab__n">{data ? data.counts[t.key] : '–'}</span>
-            <span className="utab__t">{t.text}</span>
-          </button>
-        ))}
-      </div>
-
-      <div className="usearch">
-        <Search size={18} aria-hidden />
-        <input className="input" type="search" aria-label="Search users" placeholder="Search by name, email, mobile or company" value={search} onChange={(e) => setSearch(e.target.value)} />
-      </div>
-
-      <Alert>{error}</Alert>
-      {!data && !error && <Loading />}
-      {data && data.users.length === 0 && <Empty title="No users match">Try another tab or a different search.</Empty>}
-      {data && data.users.length > 0 && (
-        <div className="ugrid">
-          {data.users.map((u) => {
-            const self = u.id === me.id;
-            const suspended = u.status === 'suspended';
-            const role = u.admin_role || u.org_role;
-            return (
-              <article key={u.id} className={`ucard${suspended ? ' is-suspended' : ''}`}>
-                <div className="ucard__top">
-                  <span className={`uavatar uavatar--${TONE[u.user_type]}`} aria-hidden>{initials(u.full_name)}</span>
-                  <div className="ucard__who">
-                    <span className="ucard__name">{u.full_name}{self && <span className="muted"> (you)</span>}</span>
-                    {u.organisation && <span className="ucard__org">{u.organisation}</span>}
-                  </div>
-                </div>
-                <div className="ucard__tags">
-                  <span className="badge">{TYPE_TEXT[u.user_type]}</span>
-                  {role && <span className="badge badge--ok">{label(role)}</span>}
-                  {suspended && <span className="badge badge--bad">Suspended</span>}
-                </div>
-                <div className="ucard__facts">
-                  <span><Mail size={15} aria-hidden /> {u.email}</span>
-                  {!u.email_verified && <span className="is-warn"><MailWarning size={15} aria-hidden /> Email not confirmed</span>}
-                  <span><Phone size={15} aria-hidden /> {u.mobile}</span>
-                  <span><Clock size={15} aria-hidden /> {u.last_login_at ? `Last signed in ${dateTimeText(u.last_login_at)}` : 'Has not signed in yet'}</span>
-                </div>
-                {!self && (
-                  <div className="ucard__foot">
-                    {u.user_type === 'admin' && (
-                      <select className="input" aria-label={`Role for ${u.full_name}`} value={u.admin_role} onChange={(e) => setRole(u, e.target.value)}>
-                        {ADMIN_ROLES.map((r) => <option key={r} value={r}>{label(r)}</option>)}
-                      </select>
-                    )}
-                    {suspended ? (
-                      <button className="btn btn--quiet btn--small" onClick={() => act(`/admin/users/${u.id}/activate`, 'Account is active again')}><RotateCcw size={15} aria-hidden /> Reactivate</button>
-                    ) : (
-                      <>
-                        <button className="btn btn--quiet btn--small" onClick={() => act(`/admin/users/${u.id}/send-reset`, (o) => (o.emailed ? 'Reset link emailed' : 'Link created, but email is not set up (see server console)'))}><KeyRound size={15} aria-hidden /> Reset link</button>
-                        <button className="btn btn--quiet btn--small is-end" onClick={() => setSuspend(u)}><Ban size={15} aria-hidden /> Suspend</button>
-                      </>
-                    )}
-                  </div>
-                )}
-              </article>
-            );
-          })}
+    <div className="au-page">
+      <div className="au-toolbar">
+        <div className="au-tabs" role="group" aria-label="Show">
+          {TABS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              className={`au-tab${t.tone ? ` au-tab--${t.tone}` : ''}`}
+              aria-pressed={tab === t.key}
+              onClick={() => { setTab(t.key); setPage(1); }}
+            >
+              <span className="au-tab__n">{data ? data.counts[t.key] : '–'}</span>
+              <span className="au-tab__t">{t.text}</span>
+            </button>
+          ))}
         </div>
-      )}
-      {data && data.users.length >= 200 && <p className="muted small" style={{ marginTop: '1rem' }}>Showing the newest 200. Use search to narrow down.</p>}
 
-      <ReasonDialog open={Boolean(suspend)} onClose={() => setSuspend(null)} danger
+        <div className="au-search">
+          <Search size={18} aria-hidden className="au-search__icon" />
+          <input
+            className="input au-search__input"
+            type="search"
+            aria-label="Search users"
+            aria-describedby={search.trim().length > 100 ? 'search-hint' : undefined}
+            placeholder="Search by name, email, mobile or company"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search.trim().length > 100 && (
+            <span id="search-hint" role="status" className="field__hint au-search__hint">Only the first 100 characters are searched.</span>
+          )}
+        </div>
+        <button type="button" className="btn btn--small" onClick={() => setAdding(true)}>
+          <Plus size={16} aria-hidden /> Add admin
+        </button>
+      </div>
+
+      <ReadError compact failure={failure} reload={reload} />
+
+      {(data || !error) && (
+        <section className="au-card" aria-label="Platform users">
+          <div className="au-card__head">
+            <h2 className="au-card__title">Platform Users &amp; Roles (Admin Only)</h2>
+            {data && (
+              <span className="au-card__meta">{data.total} {data.total === 1 ? 'user' : 'users'}</span>
+            )}
+          </div>
+
+          {!data && !error && (
+            <div className="au-state"><Loading /></div>
+          )}
+
+          {data && data.users.length === 0 && (
+            <div className="au-state"><Empty title="No users match">Try another tab or a different search.</Empty></div>
+          )}
+
+          {data && data.users.length > 0 && (
+            <div className="au-table-wrap">
+              <table className="au-table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="au-col-user">User</th>
+                    <th scope="col" className="au-col-org">Organization</th>
+                    <th scope="col" className="au-col-role">Role</th>
+                    <th scope="col" className="au-col-status">Status</th>
+                    <th scope="col" className="au-col-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.users.map((u) => {
+                    const self = u.id === me.id;
+                    const suspended = u.status === 'suspended';
+                    const role = u.admin_role || u.org_role;
+                    return (
+                      <tr key={u.id} className={`au-row${suspended ? ' is-suspended' : ''}`}>
+                        <td className="au-col-user">
+                          <div className="au-user">
+                            <span className={`au-avatar au-avatar--${TONE[u.user_type]}`} aria-hidden>{initials(u.full_name)}</span>
+                            <div className="au-user__body">
+                              <div className="au-user__name">
+                                {u.full_name}{self && <span className="muted"> (you)</span>}
+                              </div>
+                              <div className="au-facts">
+                                <span className="au-fact"><Mail size={13} aria-hidden /> {u.email}</span>
+                                {!u.email_verified && <span className="au-fact au-fact--warn"><MailWarning size={13} aria-hidden /> Email not confirmed</span>}
+                                <span className="au-fact"><Phone size={13} aria-hidden /> {u.mobile}</span>
+                                <span className="au-fact"><Clock size={13} aria-hidden /> {u.last_login_at ? `Last signed in ${dateTimeText(u.last_login_at)}` : 'Has not signed in yet'}</span>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="au-col-org">
+                          {u.organisation ? <span className="au-org">{u.organisation}</span> : <span className="muted">—</span>}
+                        </td>
+                        <td className="au-col-role">
+                          <div className="au-role-cell">
+                            <div className="au-tags">
+                              <span className="badge">{TYPE_TEXT[u.user_type]}</span>
+                              {role && <span className="badge badge--ok">{label(role)}</span>}
+                            </div>
+                            {!self && u.user_type === 'admin' && (
+                              <select
+                                className="input au-role-select"
+                                aria-label={`Role for ${u.full_name}`}
+                                value={u.admin_role}
+                                onChange={(e) => setRole(u, e.target.value)}
+                              >
+                                {ADMIN_ROLES.map((r) => <option key={r} value={r}>{label(r)}</option>)}
+                              </select>
+                            )}
+                          </div>
+                        </td>
+                        <td className="au-col-status">
+                          <span className={`au-status${suspended ? ' au-status--bad' : ' au-status--ok'}`}>
+                            {suspended ? 'Suspended' : 'Active'}
+                          </span>
+                        </td>
+                        <td className="au-col-actions">
+                          {!self && (
+                            <div className="au-actions">
+                              {suspended ? (
+                                <button
+                                  type="button"
+                                  className="btn btn--quiet btn--small"
+                                  onClick={() => act(`/admin/users/${u.id}/activate`, 'Account is active again')}
+                                >
+                                  <RotateCcw size={15} aria-hidden /> Reactivate
+                                </button>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="btn btn--quiet btn--small"
+                                    onClick={() => act(`/admin/users/${u.id}/send-reset`, (o) => (o.emailed ? 'Reset link emailed' : 'Link created, but email is not set up (see server console)'))}
+                                  >
+                                    <KeyRound size={15} aria-hidden /> Reset link
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn--quiet btn--small au-btn-danger"
+                                    onClick={() => setSuspend(u)}
+                                  >
+                                    <Ban size={15} aria-hidden /> Suspend
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {data && data.users.length > 0 && (
+            <Pagination
+              page={data.page}
+              pages={data.pages}
+              total={data.total}
+              limit={data.limit}
+              busy={isPlaceholderData || isFetching}
+              onPage={setPage}
+            />
+          )}
+        </section>
+      )}
+
+      <ReasonDialog rule="suspend" open={Boolean(suspend)} onClose={() => setSuspend(null)} danger
         title={`Suspend ${suspend?.full_name || ''}?`} prompt="Reason (the person is emailed this)" confirmText="Suspend account"
         onSubmit={async (reason) => { await api(`/admin/users/${suspend.id}/suspend`, { method: 'POST', body: { reason } }); toast('Account suspended'); reload(); }} />
       <AddAdmin open={adding} onClose={() => setAdding(false)} onDone={(out) => { setAdding(false); toast(out.emailed ? 'Invitation emailed' : 'Admin created, but email is not set up (see server console)'); reload(); }} />
-    </>
+    </div>
   );
 }
 
@@ -143,20 +249,20 @@ function AddAdmin({ open, onClose, onDone }) {
   }
   return (
     <Dialog open={open} onClose={onClose} title="Add an admin">
-      <form onSubmit={submit} className="dialog__body" style={{ padding: 0 }} noValidate>
+      <ValidatedForm serverErrors={errors} onSubmit={submit} className="dialog__body" style={{ padding: 0 }} noValidate>
         <p className="muted small">They get an email with a link to choose their own password.</p>
         <Alert>{error}</Alert>
-        <TextField label="Full name" error={errors.full_name} {...bind('full_name')} />
-        <TextField label="Email" type="email" error={errors.email} {...bind('email')} />
-        <TextField label="Mobile" inputMode="numeric" error={errors.mobile} {...bind('mobile')} />
-        <SelectField label="Role" error={errors.admin_role} {...bind('admin_role')}>
+        <TextField rule="full_name" field="full_name" label="Full name" error={errors.full_name} {...bind('full_name')} />
+        <TextField rule="email" field="email" label="Email" type="email" error={errors.email} {...bind('email')} />
+        <TextField rule="mobile" field="mobile" label="Mobile" inputMode="numeric" error={errors.mobile} {...bind('mobile')} />
+        <SelectField rule="admin_role" field="admin_role" label="Role" error={errors.admin_role} {...bind('admin_role')}>
           {ADMIN_ROLES.map((r) => <option key={r} value={r}>{label(r)}</option>)}
         </SelectField>
         <div className="dialog__actions">
           <button type="button" className="btn btn--quiet" onClick={onClose}>Back</button>
           <button className="btn" disabled={busy}>{busy ? 'Adding…' : 'Add admin'}</button>
         </div>
-      </form>
+      </ValidatedForm>
     </Dialog>
   );
 }

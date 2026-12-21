@@ -2,21 +2,22 @@
 const crypto = require('crypto');
 
 const express = require('express');
-const bcrypt = require('bcryptjs');
+const passwordSvc = require('../services/password');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr, email, phone, pincode, pan, gstin, ifsc, url, fileRef, password: passwordRule, userSchema } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
 const config = require('../config');
 const { sendMail } = require('../services/mailer');
+const realtime = require('../services/realtime');
 const { sendResetLink, hashToken } = require('../services/passwordReset');
 const notify = require('../services/notify');
 const { attachPrivate } = require('../services/fileAccess');
-const { signToken, loadContext, authenticate } = require('../middleware/auth');
+const { signToken, loadContext, loadContextWithMeta, authenticate } = require('../middleware/auth');
 
 const router = express.Router();
 
-const termsTrue = z.literal(true, { errorMap: () => ({ message: 'You must accept the Terms & Conditions' }) });
+const termsTrue = z.boolean().refine((v) => v === true, { message: 'You must accept the Terms & Conditions' });
 
 async function latestTerms(conn, audience) {
   const [[row]] = await conn.query(
@@ -56,7 +57,7 @@ router.post('/register/hospital', asyncHandler(async (req, res) => {
   const body = hospitalSchema.parse(req.body);
   const h = body.hospital;
   const u = body.user;
-  const passwordHash = await bcrypt.hash(u.password, 12);
+  const passwordHash = await passwordSvc.hashPassword(u.password);
 
   const userId = await withTransaction(async (conn) => {
     const [ur] = await conn.query(
@@ -90,7 +91,9 @@ router.post('/register/hospital', asyncHandler(async (req, res) => {
   });
    await sendVerification(userId, u.email, u.full_name);
   const user = await loadContext(userId);
-  res.status(201).json({ token: signToken(userId), user });
+  if (user?.hospitalId) realtime.hospitalVerificationChanged(user.hospitalId, { notifyAdmins: true });
+  realtime.adminUsersChanged();
+  res.status(201).json({ token: signToken(userId, null), user });
 }));
 
 // ------------------------------------------------------------ Supplier registration (§19, §20)
@@ -152,7 +155,7 @@ router.post('/register/supplier', asyncHandler(async (req, res) => {
   const body = supplierSchema.parse(req.body);
   const s = body.supplier;
   const u = body.user;
-  const passwordHash = await bcrypt.hash(u.password, 12);
+  const passwordHash = await passwordSvc.hashPassword(u.password);
 
   const userId = await withTransaction(async (conn) => {
     const [cats] = await conn.query(`SELECT id FROM categories WHERE id IN (?) AND is_active = 1`, [body.categories]);
@@ -174,7 +177,7 @@ router.post('/register/supplier', asyncHandler(async (req, res) => {
     const supplierId = sr.insertId;
 
     await conn.query(`INSERT INTO supplier_users (supplier_id, user_id, role) VALUES (?, ?, 'owner')`, [supplierId, ur.insertId]);
-    await conn.query(`INSERT INTO supplier_verification (supplier_id, verification_status) VALUES (?, 'pending')`, [supplierId]);
+    await conn.query(`INSERT INTO supplier_verification (supplier_id, verification_status, submitted_at) VALUES (?, 'pending', NOW())`, [supplierId]);
 
     for (const categoryId of new Set(body.categories)) {
       await conn.query(`INSERT INTO supplier_categories (supplier_id, category_id) VALUES (?, ?)`, [supplierId, categoryId]);
@@ -224,7 +227,10 @@ router.post('/register/supplier', asyncHandler(async (req, res) => {
     await sendVerification(userId, u.email, u.full_name);
 
   const user = await loadContext(userId);
-  res.status(201).json({ token: signToken(userId), user });
+  if (user?.supplierId) realtime.supplierVerificationChanged(user.supplierId, { notifyAdmins: true });
+  else if (user?.hospitalId) realtime.hospitalVerificationChanged(user.hospitalId, { notifyAdmins: true });
+  realtime.adminUsersChanged();
+  res.status(201).json({ token: signToken(userId, null), user });
 }));
 
 // ------------------------------------------------------------ Email verification
@@ -253,7 +259,7 @@ async function sendVerification(userId, em, name) {
 router.post('/verify-email', asyncHandler(async (req, res) => {
   const { token } = z.object({ token: z.string().min(20).max(200) }).parse(req.body);
   const bad = () => new ApiError(400, 'This verification link is invalid or has expired. Sign in and ask for a new one.');
-  await withTransaction(async (conn) => {
+  const verifiedUserId = await withTransaction(async (conn) => {
     const [[r]] = await conn.query(
       `SELECT ev.id, ev.user_id, ev.used_at, (ev.expires_at > NOW()) AS live, u.email_verified_at
          FROM email_verifications ev JOIN users u ON u.id = ev.user_id WHERE ev.token_hash = ? FOR UPDATE`, [hashToken(token)]);
@@ -264,7 +270,9 @@ router.post('/verify-email', asyncHandler(async (req, res) => {
     await conn.query(`UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()) WHERE id = ?`, [r.user_id]);
     await conn.query(`UPDATE email_verifications SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL`, [r.user_id]);
     await audit(conn, { actorId: r.user_id, action: 'auth.email_verified', entityType: 'user', entityId: r.user_id, ip: req.ip });
+    return r.user_id;
   });
+  if (verifiedUserId) realtime.notifyAuthChanged(verifiedUserId, 'updated');
   res.json({ ok: true });
 }));
 
@@ -283,19 +291,78 @@ router.post('/resend-verification', authenticate, asyncHandler(async (req, res) 
 
 const loginSchema = z.object({ email, password: z.string().min(1).max(100) });
 
+const sameTs = (a, b) => (a == null && b == null) || (a != null && b != null && Number(a) === Number(b));
+
+async function stampLoginIfUnchanged(row) {
+  const [upd] = await pool.query(
+    `UPDATE users
+        SET last_login_at = NOW()
+      WHERE id = ?
+        AND status = 'active'
+        AND password_hash = ?
+        AND UNIX_TIMESTAMP(password_changed_at) <=> ?`,
+    [row.id, row.password_hash, row.password_changed_at]
+  );
+  if (upd.affectedRows === 1) return true;
+  const [[cur]] = await pool.query(`SELECT status FROM users WHERE id = ?`, [row.id]);
+  if (!cur || cur.status === 'invited') throw new ApiError(403, 'Open the invitation link in your email to choose a password first');
+  if (cur.status !== 'active') throw new ApiError(403, 'This account is not active');
+  throw new ApiError(401, 'Incorrect email or password');
+}
+
 router.post('/login', asyncHandler(async (req, res) => {
   const { email: em, password } = loginSchema.parse(req.body);
-  const [[row]] = await pool.query(`SELECT id, password_hash, status FROM users WHERE email = ?`, [em]);
+  const [[row]] = await pool.query(
+    `SELECT id, password_hash, status, UNIX_TIMESTAMP(password_changed_at) AS password_changed_at FROM users WHERE email = ?`,
+    [em]
+  );
   // Same message for unknown email and wrong password (no account enumeration).
-  const ok = row && (await bcrypt.compare(password, row.password_hash));
+  const ok = row && (await passwordSvc.verifyPassword(password, row.password_hash));
   if (!ok) throw new ApiError(401, 'Incorrect email or password');
-    if (row.status === 'invited') throw new ApiError(403, 'Open the invitation link in your email to choose a password first');
+  if (row.status === 'invited') throw new ApiError(403, 'Open the invitation link in your email to choose a password first');
   if (row.status !== 'active') throw new ApiError(403, 'This account is not active');
 
-  const user = await loadContext(row.id);
-  if (user.status !== 'active') throw new ApiError(403, 'This account is not active');
-  await pool.query(`UPDATE users SET last_login_at = NOW() WHERE id = ?`, [row.id]);
-  res.json({ token: signToken(row.id), user });
+  let user = await loadContext(row.id);
+  if (!user || user.status !== 'active') throw new ApiError(403, 'This account is not active');
+
+  if (passwordSvc.needsRehash(row.password_hash)) {
+    // Compute the upgraded hash outside any DB lock, then compare-and-swap against the exact verified state.
+    // Never touch password_changed_at during a transparent upgrade so active sessions stay valid.
+    const upgraded = await passwordSvc.hashPassword(password);
+    const [upd] = await pool.query(
+      `UPDATE users
+          SET password_hash = ?, last_login_at = NOW()
+        WHERE id = ?
+          AND status = 'active'
+          AND password_hash = ?
+          AND UNIX_TIMESTAMP(password_changed_at) <=> ?`,
+      [upgraded, row.id, row.password_hash, row.password_changed_at]
+    );
+    if (upd.affectedRows !== 1) {
+      const [[cur]] = await pool.query(
+        `SELECT id, password_hash, status, UNIX_TIMESTAMP(password_changed_at) AS password_changed_at FROM users WHERE id = ?`,
+        [row.id]
+      );
+      if (!cur || cur.status === 'invited') throw new ApiError(403, 'Open the invitation link in your email to choose a password first');
+      if (cur.status !== 'active') throw new ApiError(403, 'This account is not active');
+      if (!sameTs(cur.password_changed_at, row.password_changed_at)) {
+        throw new ApiError(401, 'Incorrect email or password');
+      }
+      if (cur.password_hash === row.password_hash || passwordSvc.needsRehash(cur.password_hash)) {
+        throw new ApiError(401, 'Incorrect email or password');
+      }
+      // Distinguish a legitimate concurrent login upgrade (same password) from a same-second password change.
+      if (!(await passwordSvc.verifyPassword(password, cur.password_hash))) {
+        throw new ApiError(401, 'Incorrect email or password');
+      }
+      await stampLoginIfUnchanged(cur);
+    }
+    user = await loadContext(row.id);
+    if (!user || user.status !== 'active') throw new ApiError(403, 'This account is not active');
+  } else {
+    await stampLoginIfUnchanged(row);
+  }
+  res.json({ token: signToken(row.id, row.password_changed_at), user });
 }));
 
 // ------------------------------------------------------------ Password reset
@@ -313,8 +380,8 @@ router.post('/forgot-password', asyncHandler(async (req, res) => {
 
 router.post('/reset-password', asyncHandler(async (req, res) => {
   const d = z.object({ token: z.string().min(20).max(200), password: passwordRule }).parse(req.body);
-  const hash = await bcrypt.hash(d.password, 12);
-  await withTransaction(async (conn) => {
+  const hash = await passwordSvc.hashPassword(d.password);
+  const resetUserId = await withTransaction(async (conn) => {
     const [[r]] = await conn.query(
       `SELECT id, user_id FROM password_resets WHERE token_hash = ? AND used_at IS NULL AND expires_at > NOW() FOR UPDATE`, [hashToken(d.token)]);
     if (!r) throw new ApiError(400, 'This reset link is invalid or has expired. Ask for a new one.');
@@ -324,7 +391,14 @@ router.post('/reset-password', asyncHandler(async (req, res) => {
     await conn.query(`UPDATE hospital_users SET status = 'active' WHERE user_id = ? AND status = 'invited'`, [r.user_id]);
     await conn.query(`UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL`, [r.user_id]);
     await audit(conn, { actorId: r.user_id, action: 'auth.password_reset', entityType: 'user', entityId: r.user_id, ip: req.ip });
+    return r.user_id;
   });
+  realtime.notifyAuthChanged(resetUserId, 'revoked');
+  try {
+    const [[hu]] = await pool.query('SELECT hospital_id FROM hospital_users WHERE user_id = ? LIMIT 1', [resetUserId]);
+    if (hu?.hospital_id) realtime.teamChanged(hu.hospital_id);
+    realtime.adminUsersChanged();
+  } catch (_) { /* best-effort live hint after commit */ }
   res.json({ ok: true });
 }));
 
@@ -342,6 +416,7 @@ router.patch('/profile', authenticate, asyncHandler(async (req, res) => {
     await conn.query(`UPDATE hospital_users SET full_name = ?, mobile = ? WHERE user_id = ?`, [d.full_name, d.mobile, req.user.id]);
     await audit(conn, { actorId: req.user.id, action: 'auth.profile_updated', entityType: 'user', entityId: req.user.id, oldValues: { full_name: req.user.fullName, mobile: req.user.mobile }, newValues: d, ip: req.ip });
   });
+  realtime.notifyAuthChanged(req.user.id, 'updated');
   res.json({ user: await loadContext(req.user.id) });
 }));
 
@@ -351,11 +426,11 @@ const changePasswordSchema = z.object({ current_password: z.string().min(1, 'Ent
 router.post('/change-password', authenticate, asyncHandler(async (req, res) => {
   const d = changePasswordSchema.parse(req.body);
   const [[row]] = await pool.query(`SELECT password_hash FROM users WHERE id = ?`, [req.user.id]);
-  if (!(await bcrypt.compare(d.current_password, row.password_hash))) {
+  if (!(await passwordSvc.verifyPassword(d.current_password, row.password_hash))) {
     throw new ApiError(400, 'Your current password is not correct');
   }
   if (d.current_password === d.new_password) throw new ApiError(400, 'Choose a password you have not used just now');
-  const hash = await bcrypt.hash(d.new_password, 12);
+  const hash = await passwordSvc.hashPassword(d.new_password);
   await withTransaction(async (conn) => {
     await conn.query(`UPDATE users SET password_hash = ?, password_changed_at = NOW() WHERE id = ?`, [hash, req.user.id]);
     await conn.query(`UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL`, [req.user.id]);
@@ -364,7 +439,9 @@ router.post('/change-password', authenticate, asyncHandler(async (req, res) => {
   try {
     await sendMail({ to: req.user.email, subject: 'Your Hospi Bazaar password was changed', text: `Hello ${req.user.fullName},\n\nYour password was just changed and other devices were signed out.\n\nIf this was not you, use "Forgot password" on the sign-in page right away and contact support.` });
   } catch (e) { console.error('Password change email failed:', e.message); }
-  res.json({ token: signToken(req.user.id), user: await loadContext(req.user.id) });
+  realtime.notifyAuthChanged(req.user.id, 'revoked');
+  const updatedMeta = await loadContextWithMeta(req.user.id);
+  res.json({ token: signToken(req.user.id, updatedMeta ? updatedMeta.passwordChangedAt : null), user: updatedMeta ? updatedMeta.ctx : null });
 }));
 
 module.exports = router;

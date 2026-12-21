@@ -1,26 +1,20 @@
+import { ValidatedForm } from '../components/ValidatedForm.jsx';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, ApiError } from '../api.js';
-import { Brand } from '../components/layouts.jsx';
+import '../styles/auth-card.css';
 import { Alert, TextField, useToast } from '../components/ui.jsx';
 
 export function Frame({ title, sub, children }) {
   return (
-    <div className="auth">
-      <aside className="auth__aside">
-        <Brand />
-        <div className="auth__pitch">
-          <h2>Get back into your account</h2>
-          <p>We will email you a link that lets you choose a new password.</p>
-        </div>
-        <p className="small" style={{ color: '#b9d3ca' }}>Hospital furniture and medical equipment.</p>
-      </aside>
-      <main className="auth__main">
-        <div className="auth__form">
-          <div style={{ display: 'grid', gap: '0.4rem' }}><h1 style={{ fontSize: '1.9rem' }}>{title}</h1>{sub && <p className="muted">{sub}</p>}</div>
-          {children}
-        </div>
-      </main>
+    <div className="auth-card-page">
+      <section className="auth-card" aria-labelledby="auth-heading">
+        <header>
+          <h1 id="auth-heading">{title}</h1>
+          {sub && <p className="muted small">{sub}</p>}
+        </header>
+        {children}
+      </section>
     </div>
   );
 }
@@ -49,12 +43,12 @@ export function ForgotPassword() {
   }
   return (
     <Frame title="Forgot your password?" sub="Enter the email you registered with.">
-      <form className="stack" onSubmit={submit} noValidate>
+      <ValidatedForm className="stack" onSubmit={submit} noValidate>
         <Alert>{error}</Alert>
-        <TextField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+        <TextField rule="email" field="email" label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
         <button className="btn btn--block" disabled={busy || !email.trim()}>{busy ? 'Sending…' : 'Send reset link'}</button>
         <Link to="/login" className="text-link small">Back to sign in</Link>
-      </form>
+      </ValidatedForm>
     </Frame>
   );
 }
@@ -70,8 +64,8 @@ export function ResetPassword() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  if (!token) {
-    return <Frame title="This link is incomplete"><Alert>The reset link is missing its token. Open the link from your email again, or ask for a new one.</Alert><Link to="/forgot-password" className="text-link">Send a new link</Link></Frame>;
+  if (token.length < 20 || token.length > 200) {
+    return <Frame title="This link is incomplete"><Alert>This reset link is incomplete or invalid. Open the link from your email again, or ask for a new one.</Alert><Link to="/forgot-password" className="text-link">Send a new link</Link></Frame>;
   }
 
   async function submit(e) {
@@ -89,12 +83,12 @@ export function ResetPassword() {
 
   return (
     <Frame title="Choose a new password" sub="At least 8 characters, with a letter and a number.">
-      <form className="stack" onSubmit={submit} noValidate>
+      <ValidatedForm className="stack" onSubmit={submit} noValidate>
         <Alert>{error}{error && error.includes('expired') ? <> <Link to="/forgot-password" className="text-link">Send a new link</Link></> : null}</Alert>
-        <TextField label="New password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} error={errs.pw} autoFocus />
-        <TextField label="Type it again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} error={errs.again} />
+        <TextField rule="new_password" field="password" label="New password" type="password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} error={errs.pw} autoFocus />
+        <TextField rule="confirm" field="confirm" label="Type it again" type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} error={errs.again} />
         <button className="btn btn--block" disabled={busy || !pw}>{busy ? 'Saving…' : 'Save new password'}</button>
-      </form>
+      </ValidatedForm>
     </Frame>
   );
 }

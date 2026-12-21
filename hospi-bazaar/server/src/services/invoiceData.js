@@ -15,9 +15,15 @@ async function invoiceForOrder(db, o) {
   const [[s]] = await db.query('SELECT company_name AS name, gstin, registered_address AS address, city, state, pincode, phone FROM suppliers WHERE id = ?', [o.supplier_id]);
   const [items] = await db.query(
     `SELECT oi.*, p.hsn_code FROM order_items oi LEFT JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? ORDER BY oi.id`, [o.id]);
-  const [pays] = await db.query(`SELECT amount, method, captured_at, razorpay_payment_id FROM payments WHERE order_id = ? AND status = 'captured' ORDER BY id`, [o.id]);
+  const [pays] = await db.query(
+    `SELECT p.amount, p.method, p.captured_at, p.razorpay_payment_id, p.status,
+            (SELECT COALESCE(SUM(r.amount), 0) FROM refunds r WHERE r.payment_id = p.id AND r.status = 'processed') AS refunded_amount
+       FROM payments p WHERE p.order_id = ? AND p.status IN ('captured','partially_refunded','refunded') ORDER BY p.id`, [o.id]);
   const payment = pays.length
-    ? pays.map((p) => `${inr(p.amount)} received by ${String(p.method || 'bank transfer').replace(/_/g, ' ')}${p.captured_at ? ` on ${when(p.captured_at)}` : ''}${p.razorpay_payment_id ? ` (reference ${p.razorpay_payment_id})` : ''}`).join('; ')
+    ? pays.map((p) => {
+        const refNote = Number(p.refunded_amount) > 0 ? ` [${inr(p.refunded_amount)} refunded]` : '';
+        return `${inr(p.amount)} received by ${String(p.method || 'bank transfer').replace(/_/g, ' ')}${p.captured_at ? ` on ${when(p.captured_at)}` : ''}${p.razorpay_payment_id ? ` (reference ${p.razorpay_payment_id})` : ''}${refNote}`;
+      }).join('; ')
     : 'Payment received.';
   const number = o.supplier_invoice_number || o.order_number.replace('HB-ORD', 'HB-INV');
   const pdf = await buildInvoice({
