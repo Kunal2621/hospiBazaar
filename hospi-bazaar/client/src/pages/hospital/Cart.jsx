@@ -38,9 +38,14 @@ export default function Cart() {
   const supplierId = selected && supplierNames.has(selected) ? selected
     : supplierNames.has(String(thread?.supplier_id)) ? String(thread.supplier_id) : supplierNames.keys().next().value;
   const items = data.items.filter((item) => String(item.supplier_id) === supplierId);
+  const itemQuantities = new Map();
+  for (const item of items) {
+    const productId = String(item.product_id);
+    itemQuantities.set(productId, (itemQuantities.get(productId) || 0) + Number(item.quantity));
+  }
   const matchesQuote = Boolean(quote?.accepted_at) && String(thread.supplier_id) === supplierId
-    && thread.items.length === items.length && items.every((item) => thread.items.some((quoted) =>
-      String(quoted.product_id) === String(item.product_id) && Number(quoted.quantity) === Number(item.quantity)));
+    && thread.items.length === itemQuantities.size
+    && thread.items.every((item) => itemQuantities.get(String(item.product_id)) === Number(item.quantity));
   const freight = matchesQuote ? Number(quote.amount_paise) / 100 : 0;
   const subtotal = items.reduce((sum, item) => sum + Number(item.line_subtotal), 0);
   const gst = items.reduce((sum, item) => sum + Number(item.line_gst), 0);

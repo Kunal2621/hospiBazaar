@@ -201,7 +201,8 @@ function hospitalPageTitle(pathname) {
   switch (section) {
     case 'favorites': return 'Favorites';
     case 'cart': return 'Cart & Checkout';
-    case 'transport': return 'Transport';
+    case 'compare': return 'Compare Products';
+    case 'transport': return record === 'new' ? 'Discuss Transport' : record ? 'Transport Conversation' : 'Transport Conversations';
     case 'rfqs': return record === 'new' ? 'New RFQ' : record ? 'RFQ Detail' : 'Hospital RFQs';
     case 'negotiations': return record ? 'Negotiation Detail' : 'Negotiations';
     case 'orders': return record ? 'Order Detail' : 'Hospital Orders';
@@ -231,6 +232,7 @@ function supplierPageTitle(pathname) {
   return {
     verification: 'Supplier Verification', products: record === 'new' ? 'Add Product' : record ? 'Edit Product' : 'Products',
     rfqs: record ? 'RFQ Detail' : 'Incoming RFQs', negotiations: record ? 'Negotiation Detail' : 'Negotiations',
+    transport: record ? 'Transport Conversation' : 'Transport Conversations',
     orders: record ? 'Order Detail' : 'Orders & Dispatch', warranty: 'Warranty Claims',
     service: record ? 'Service Detail' : 'Service Tickets', reports: 'Reports (IST)',
   }[section] || 'Supplier Overview';
@@ -245,6 +247,7 @@ const NAV = {
       { to: '/hospital/cart', label: 'Cart & Checkout', icon: ShoppingCart, hospitalRoles: HOSPITAL_BUYERS },
       { to: '/hospital/rfqs', label: 'RFQs', icon: FileText },
       { to: '/hospital/negotiations', label: 'Negotiations', icon: MessagesSquare, hospitalRoles: HOSPITAL_BUYERS },
+      { to: '/hospital/transport', label: 'Transport', icon: MessagesSquare, hospitalRoles: HOSPITAL_BUYERS },
       { to: '/hospital/orders', label: 'Orders', icon: ReceiptText },
       { to: '/hospital/warranty', label: 'Warranty', icon: ShieldCheck },
       { to: '/hospital/service', label: 'Service requests', icon: Wrench },

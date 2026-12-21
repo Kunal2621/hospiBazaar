@@ -38,7 +38,7 @@ export default function CompareProducts() {
 
   return (
     <div className="stack">
-      <h1>Compare products</h1>
+      <h1 className="sr-only">Compare products</h1>
       <div><Link to="/marketplace">Back to Marketplace</Link></div>
       {!valid && <p>Open a product in the Marketplace and select Compare.</p>}
       {valid && ids.split(',').length < 3 && (

@@ -26,13 +26,13 @@ router.use(authenticate, hospitalMember);
 
 const LIVE = `p.status = 'approved' AND s.account_status = 'active' AND sv.verification_status = 'verified'`;
 
-async function cartId(conn, req, { create = true } = {}) {
-  const [[existing]] = await conn.query('SELECT id FROM carts WHERE hospital_id = ? AND user_id = ?', [req.user.hospitalId, req.user.id]);
-  if (existing) return existing.id;
-  if (!create) return null;
-  await conn.query('INSERT IGNORE INTO carts (hospital_id, user_id) VALUES (?, ?)', [req.user.hospitalId, req.user.id]);
-  const [[c]] = await conn.query('SELECT id FROM carts WHERE hospital_id = ? AND user_id = ?', [req.user.hospitalId, req.user.id]);
-  return c.id;
+async function lockCart(conn, req, { create = true } = {}) {
+  const key = [req.user.hospitalId, req.user.id];
+  if (create) {
+    await conn.query('INSERT INTO carts (hospital_id, user_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE id = id', key);
+  }
+  const [[cart]] = await conn.query('SELECT id FROM carts WHERE hospital_id = ? AND user_id = ? FOR UPDATE', key);
+  return cart?.id;
 }
 
 /** Lines in the cart, with expired price locks and changed listed prices synchronized. */
@@ -71,15 +71,18 @@ function totals(rows) {
 }
 
 router.get('/', asyncHandler(async (req, res) => {
-  const cid = await cartId(pool, req, { create: false });
-  if (!cid) {
+  const cart = await withTransaction(async (conn) => {
+    const id = await lockCart(conn, req, { create: false });
+    return id ? loadLines(conn, id) : null;
+  });
+  if (!cart) {
     const cap = await settings.num('online_order_cap', 500000);
     return res.json({
       items: [], subtotal: 0, gst_total: 0, total: 0,
       online_order_cap: cap, over_cap: false, cap_message: await settings.get('online_cap_message'),
     });
   }
-  const { rows, reverted, priceChanged } = await loadLines(pool, cid);
+  const { rows, reverted, priceChanged } = cart;
   const t = totals(rows);
   const cap = await settings.num('online_order_cap', 500000);
   const revertedIds = new Set(reverted.map((x) => x.id));
@@ -98,16 +101,15 @@ router.get('/', asyncHandler(async (req, res) => {
 router.post('/items', hospitalBuyer, asyncHandler(async (req, res) => {
   const d = z.object({ product_id: z.coerce.number().int().positive(), quantity: z.coerce.number().int().min(1).max(100000) }).parse(req.body);
   await withTransaction(async (conn) => {
+    const cid = await lockCart(conn, req);
     const [[p]] = await conn.query(
       `SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id JOIN supplier_verification sv ON sv.supplier_id = s.id WHERE p.id = ? AND ${LIVE}`, [d.product_id]);
     if (!p) throw new ApiError(404, 'Product not found');
     if (p.stock_status === 'out_of_stock') throw new ApiError(409, 'This item is out of stock');
-    const cid = await cartId(conn, req);
-    // Lock the user's parent cart row instead of taking a gap lock across cart_items in REPEATABLE READ.
-    await conn.query('SELECT id FROM carts WHERE id = ? FOR UPDATE', [cid]);
     const [[line]] = await conn.query('SELECT id, quantity FROM cart_items WHERE cart_id = ? AND product_id = ? AND negotiation_id IS NULL', [cid, p.id]);
     const qty = (line?.quantity || 0) + d.quantity;
     if (qty < p.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${p.min_order_qty}`);
+    if (qty > 100000) throw new ApiError(400, 'The maximum quantity on a cart line is 100,000');
     if (line) await conn.query('UPDATE cart_items SET quantity = ?, unit_price = ? WHERE id = ?', [qty, p.unit_price, line.id]);
     else await conn.query('INSERT INTO cart_items (cart_id, product_id, quantity, unit_price) VALUES (?, ?, ?, ?)', [cid, p.id, qty, p.unit_price]);
   });
@@ -120,6 +122,7 @@ router.post('/items/negotiated', hospitalBuyer, asyncHandler(async (req, res) =>
   const { negotiation_id } = z.object({ negotiation_id: z.coerce.number().int().positive() }).parse(req.body);
   const lockHours = await settings.num('price_lock_hours', 72);
   await withTransaction(async (conn) => {
+    const cid = await lockCart(conn, req);
     const [[n]] = await conn.query('SELECT * FROM negotiations WHERE negotiation_id = ? AND buyer_id = ? FOR UPDATE', [negotiation_id, req.user.hospitalId]);
     if (!n) throw new ApiError(404, 'Negotiation not found');
     if (n.status !== 'agreed') throw new ApiError(409, 'This negotiation has no agreed price');
@@ -131,7 +134,6 @@ router.post('/items/negotiated', hospitalBuyer, asyncHandler(async (req, res) =>
       `SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id JOIN supplier_verification sv ON sv.supplier_id = s.id WHERE p.id = ? AND ${LIVE}`, [n.product_id]);
     if (!p) throw new ApiError(409, 'This product is no longer available');
     if (p.stock_status === 'out_of_stock') throw new ApiError(409, 'This item is out of stock');
-    const cid = await cartId(conn, req);
     // If the listed price has dropped below the agreed price, the buyer gets the lower one.
     await conn.query(
       'INSERT INTO cart_items (cart_id, product_id, quantity, unit_price, negotiation_id, price_locked_until) VALUES (?, ?, ?, ?, ?, ?)',
@@ -147,19 +149,25 @@ router.post('/items/negotiated', hospitalBuyer, asyncHandler(async (req, res) =>
 
 router.patch('/items/:id', hospitalBuyer, asyncHandler(async (req, res) => {
   const { quantity } = z.object({ quantity: z.coerce.number().int().min(1).max(100000) }).parse(req.body);
-  const cid = await cartId(pool, req);
-  const [[line]] = await pool.query('SELECT ci.id, ci.negotiation_id, p.min_order_qty FROM cart_items ci JOIN products p ON p.id = ci.product_id WHERE ci.id = ? AND ci.cart_id = ?', [idParam(req), cid]);
-  if (!line) throw new ApiError(404, 'Item not found');
-  if (line.negotiation_id) throw new ApiError(409, 'The quantity is fixed for a negotiated price. Remove the item and negotiate again to change it.');
-  if (quantity < line.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${line.min_order_qty}`);
-  await pool.query('UPDATE cart_items SET quantity = ? WHERE id = ?', [quantity, line.id]);
+  await withTransaction(async (conn) => {
+    const cid = await lockCart(conn, req, { create: false });
+    if (!cid) throw new ApiError(404, 'Item not found');
+    const [[line]] = await conn.query('SELECT ci.id, ci.negotiation_id, p.min_order_qty FROM cart_items ci JOIN products p ON p.id = ci.product_id WHERE ci.id = ? AND ci.cart_id = ?', [idParam(req), cid]);
+    if (!line) throw new ApiError(404, 'Item not found');
+    if (line.negotiation_id) throw new ApiError(409, 'The quantity is fixed for a negotiated price. Remove the item and negotiate again to change it.');
+    if (quantity < line.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${line.min_order_qty}`);
+    await conn.query('UPDATE cart_items SET quantity = ? WHERE id = ?', [quantity, line.id]);
+  });
   realtime.cartChanged(req.user.id);
   res.json({ ok: true });
 }));
 
 router.delete('/items/:id', hospitalBuyer, asyncHandler(async (req, res) => {
-  const cid = await cartId(pool, req);
-  await pool.query('DELETE FROM cart_items WHERE id = ? AND cart_id = ?', [idParam(req), cid]);
+  const id = idParam(req);
+  await withTransaction(async (conn) => {
+    const cid = await lockCart(conn, req, { create: false });
+    if (cid) await conn.query('DELETE FROM cart_items WHERE id = ? AND cart_id = ?', [id, cid]);
+  });
   realtime.cartChanged(req.user.id);
   res.json({ ok: true });
 }));
@@ -189,8 +197,8 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
   const delivery = { address: d.delivery_address, city: d.delivery_city, state: d.delivery_state, pincode: d.delivery_pincode };
 
   const out = await withTransaction(async (conn) => {
-    const cid = await cartId(conn, req);
-    await conn.query('SELECT id FROM carts WHERE id = ? FOR UPDATE', [cid]);
+    const cid = await lockCart(conn, req, { create: false });
+    if (!cid) throw new ApiError(400, 'There are no items for this checkout');
     // Parent cart row lock serializes this user's cart without X-locking shared supplier/product rows.
     const { rows, reverted, priceChanged } = await loadLines(conn, cid, { supplierId: d.supplier_id });
     if (!rows.length) throw new ApiError(400, 'There are no items for this checkout');
