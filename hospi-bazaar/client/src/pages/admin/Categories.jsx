@@ -4,8 +4,10 @@ import { Pencil, Plus } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { Alert, Dialog, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, PageHead } from '../../components/common.jsx';
+import { Empty, Pagination } from '../../components/common.jsx';
 import { useLoad } from '../../lib.js';
+
+const CATEGORY_PAGE_SIZE = 10;
 
 export default function Categories() {
   const { data, error, failure, reload } = useLoad('/admin/categories');
@@ -14,12 +16,13 @@ export default function Categories() {
   const [form, setForm] = useState({ name: '', slug: '', parent_id: '', sort_order: '0', is_active: true });
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
+  const [page, setPage] = useState(1);
 
   const cats = data?.categories || [];
   const roots = cats.filter((c) => !c.parent_id);
-  const activeCount = cats.filter((c) => Boolean(c.is_active)).length;
-  const inactiveCount = cats.length - activeCount;
-  const rootList = roots.slice(0, 6);
+  const pages = Math.ceil(cats.length / CATEGORY_PAGE_SIZE);
+  const currentPage = Math.min(page, Math.max(1, pages));
+  const first = (currentPage - 1) * CATEGORY_PAGE_SIZE;
 
   function openCreate() {
     setForm({ name: '', slug: '', parent_id: '', sort_order: '0', is_active: true });
@@ -70,122 +73,55 @@ export default function Categories() {
 
   return (
     <div className="adm-cats">
-      <PageHead
-        sub="Manage catalogue groups and subcategories. Categories with products cannot be deleted; deactivate them to hide from new listings."
-      >
-        <button type="button" className="btn btn--small" onClick={openCreate}>
-          <Plus size={16} aria-hidden /> Add category
-        </button>
-      </PageHead>
-
-      <ReadError compact failure={failure} reload={reload} />
-      {!data && !error && <Loading />}
-      {data && cats.length === 0 && <Empty title="No categories yet">Create a category group to get started.</Empty>}
-      {data && cats.length > 0 && (
-        <div className="adm-cats__layout">
-          <section className="panel adm-cats__main" aria-label="Categories table">
-            <div className="adm-cats__card-head">
-              <h2 className="adm-cats__card-title">Catalogue Categories</h2>
-              <span className="adm-cats__card-meta">
-                {cats.length} {cats.length === 1 ? 'category' : 'categories'}
-              </span>
-            </div>
-            <div className="table-wrap">
-              <table className="table adm-cats__table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Slug</th>
-                    <th className="is-num">Sort</th>
-                    <th className="is-num">Products</th>
-                    <th className="is-num">Suppliers</th>
-                    <th>Status</th>
-                    <th />
-                  </tr>
-                </thead>
-                <tbody>
-                  {cats.map((c) => (
-                    <tr key={c.id}>
-                      <td className={c.parent_id ? 'adm-cats__name-child' : undefined}>
-                        {c.parent_id ? <span className="muted">↳ </span> : null}
-                        <strong>{c.name}</strong>
-                        {c.parent_name && <div className="muted small">Group: {c.parent_name}</div>}
-                      </td>
-                      <td className="small"><code>{c.slug}</code></td>
-                      <td className="is-num">{c.sort_order}</td>
-                      <td className="is-num">{c.product_count}</td>
-                      <td className="is-num">{c.supplier_count}</td>
-                      <td>
-                        <span className={`badge adm-cats__badge ${c.is_active ? 'badge--ok' : 'badge--bad'}`}>
-                          {c.is_active ? 'Active' : 'Inactive'}
-                        </span>
-                      </td>
-                      <td className="is-num">
-                        <button type="button" className="btn btn--quiet btn--small" onClick={() => openEdit(c)}>
-                          <Pencil size={14} aria-hidden /> Edit
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <aside className="panel adm-cats__side" aria-label="Category summary and actions">
-            <h3 className="adm-cats__side-title">Add category</h3>
-            <p className="muted small adm-cats__side-copy">
-              Create a top-level catalogue group or assign a subcategory under an existing group.
-            </p>
-            <div className="adm-cats__stats">
-              <div className="adm-cats__stat">
-                <span className="adm-cats__stat-label">Total</span>
-                <strong className="adm-cats__stat-value">{cats.length}</strong>
-              </div>
-              <div className="adm-cats__stat">
-                <span className="adm-cats__stat-label">Groups</span>
-                <strong className="adm-cats__stat-value">{roots.length}</strong>
-              </div>
-              <div className="adm-cats__stat">
-                <span className="adm-cats__stat-label">Active</span>
-                <strong className="adm-cats__stat-value">{activeCount}</strong>
-              </div>
-              <div className="adm-cats__stat">
-                <span className="adm-cats__stat-label">Inactive</span>
-                <strong className="adm-cats__stat-value">{inactiveCount}</strong>
-              </div>
-            </div>
-            <button type="button" className="btn adm-cats__cta" onClick={openCreate}>
-              <Plus size={16} aria-hidden /> Add category
-            </button>
-            {roots.length > 0 && (
-              <div className="adm-cats__groups">
-                <div className="adm-cats__groups-title">Top-level groups</div>
-                <ul className="adm-cats__groups-list">
-                  {rootList.map((r) => (
-                    <li key={r.id} className="adm-cats__groups-item">
-                      <div className="adm-cats__groups-info">
-                        <span className="adm-cats__groups-name">{r.name}</span>
-                        <span className="muted small">
-                          {r.product_count ?? 0} {(r.product_count ?? 0) === 1 ? 'product' : 'products'}
-                        </span>
-                      </div>
-                      <button type="button" className="btn btn--quiet btn--small" onClick={() => openEdit(r)}>
-                        <Pencil size={13} aria-hidden /> Edit
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {roots.length > rootList.length && (
-                  <p className="muted small adm-cats__groups-more">
-                    +{roots.length - rootList.length} more in table
-                  </p>
-                )}
-              </div>
-            )}
-          </aside>
+      <section className="panel adm-cats__main" aria-labelledby="admin-categories-heading">
+        <div className="adm-cats__card-head">
+          <h2 className="adm-cats__card-title" id="admin-categories-heading">Equipment Categories</h2>
+          <button type="button" className="btn btn--small" onClick={openCreate}>
+            <Plus size={16} aria-hidden /> Add Category
+          </button>
         </div>
-      )}
+        <ReadError compact failure={failure} reload={reload} />
+        {!data && !error && <Loading />}
+        {data && cats.length === 0 && <Empty title="No categories yet">Create a category group to get started.</Empty>}
+        {cats.length > 0 && <>
+          <div className="table-wrap">
+            <table className="table adm-cats__table">
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th className="is-num">Listings</th>
+                  <th>Status</th>
+                  <th className="is-num">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cats.slice(first, first + CATEGORY_PAGE_SIZE).map((c) => (
+                  <tr key={c.id}>
+                    <td className={c.parent_id ? 'adm-cats__name-child' : undefined}>
+                      {c.parent_id ? <span className="muted">↳ </span> : null}
+                      <strong>{c.name}</strong>
+                      {c.parent_name && <div className="muted small">Group: {c.parent_name}</div>}
+                    </td>
+                    <td className="is-num">{c.product_count ?? '—'}</td>
+                    <td>
+                      <span className={`badge adm-cats__badge ${c.is_active ? 'badge--ok' : 'badge--bad'}`}>
+                        {c.is_active ? 'Active' : 'Inactive'}
+                      </span>
+                    </td>
+                    <td className="is-num">
+                      <button type="button" className="btn btn--quiet btn--small" onClick={() => openEdit(c)}>
+                        <Pencil size={14} aria-hidden /> Edit
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination page={currentPage} pages={pages} total={cats.length} limit={CATEGORY_PAGE_SIZE}
+            onPage={setPage} label="Category pages" itemLabel={['category', 'categories']} />
+        </>}
+      </section>
 
       <Dialog
         open={dialog.kind !== 'none'}

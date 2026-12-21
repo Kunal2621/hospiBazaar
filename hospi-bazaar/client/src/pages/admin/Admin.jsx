@@ -139,7 +139,6 @@ export function ProductApproval() {
 
   return (
     <>
-      <PageHead sub="Check the listing and photos, then approve or send it back with a reason." />
       <div className="pa-shell">
         <section className="pa-card" aria-label="Product Approval Queue">
           <div className="pa-card__head">
@@ -240,7 +239,7 @@ export function ProductApproval() {
                           </button>
                         </td>
                         <td>{p.company_name}</td>
-                        <td className="pa-price">{inr(p.unit_price)}</td>
+                        <td className="pa-price">{p.unit_price == null ? '—' : inr(p.unit_price)}</td>
                         <td><StateBadge status={p.status || status} /></td>
                         <td className="pa-col-action">
                           <button

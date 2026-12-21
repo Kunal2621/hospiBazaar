@@ -6,11 +6,6 @@
   width: 100%;
 }
 
-.aq__title {
-  font-size: 1.75rem;
-  color: var(--ink-strong, #0f172a);
-}
-
 .aq__queue-card,
 .aq__card {
   background: var(--surface, #ffffff);
@@ -140,16 +135,6 @@
 .aq__badge--warn {
   background: var(--status-amber-bg, #fef3c7);
   color: var(--status-amber-fg, #92400e);
-}
-
-.aq__empty-review {
-  background: var(--surface, #ffffff);
-  border: 1px dashed var(--border-strong, #cbd5e1);
-  border-radius: var(--radius-card, 0.75rem);
-  padding: 2rem 1rem;
-  text-align: center;
-  color: var(--ink-muted, #64748b);
-  font-size: 0.875rem;
 }
 
 .aq__review {
@@ -414,3 +399,7 @@
   justify-content: flex-end;
   gap: 0.5rem;
 }
+
+
+.aq__selected { display: grid; gap: 1rem; min-width: 0; }
+.aq__selected > button { justify-self: start; }
