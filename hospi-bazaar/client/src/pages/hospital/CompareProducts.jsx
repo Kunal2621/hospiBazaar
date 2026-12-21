@@ -1,0 +1,102 @@
+import { useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { Pagination } from '../../components/common.jsx';
+import { ReadError } from '../../components/errors/ReadError.jsx';
+import { Loading } from '../../components/ui.jsx';
+import { inr, label, parseSpecs, useLoad } from '../../lib.js';
+
+const FIELDS = [
+  ['Supplier', (p) => p.company_name],
+  ['Location', (p) => [p.supplier_city, p.supplier_state].filter(Boolean).join(', ')],
+  ['Model', (p) => p.model_number],
+  ['Unit price before GST', (p) => inr(p.unit_price)],
+  ['GST', (p) => p.gst_rate == null ? '' : `${p.gst_rate}%`],
+  ['Minimum quantity', (p) => p.min_order_qty],
+  ['Availability', (p) => label(p.stock_status)],
+  ['Warranty', (p) => p.warranty_months ? `${p.warranty_months} months` : ''],
+];
+
+export default function CompareProducts() {
+  const [params, setParams] = useSearchParams();
+  const ids = params.get('ids') || '';
+  const [search, setSearch] = useState('');
+  const [draft, setDraft] = useState('');
+  const [page, setPage] = useState(1);
+  const valid = /^[1-9]\d*(,[1-9]\d*){0,2}$/.test(ids);
+  const query = new URLSearchParams({ ids, page, q: search });
+  const result = useLoad(valid ? `/products/compare?${query}` : null);
+  const data = result.data;
+
+  function select(next) {
+    setPage(1);
+    setSearch('');
+    setDraft('');
+    setParams({ ids: next.join(',') });
+  }
+
+  return (
+    <div className="stack">
+      <h1>Compare products</h1>
+      <div><Link to="/marketplace">Back to Marketplace</Link></div>
+      {!valid && <p>Open a product in the Marketplace and select Compare.</p>}
+      {valid && ids.split(',').length < 3 && (
+        <form className="stack" onSubmit={(event) => { event.preventDefault(); setPage(1); setSearch(draft.trim()); }}>
+          <label>Search this subcategory
+            <input type="search" value={draft} maxLength={100} onChange={(event) => setDraft(event.target.value)} />
+          </label>
+          <div><button type="submit" className="btn btn--outline">Search</button></div>
+        </form>
+      )}
+      <ReadError {...result} />
+      {valid && !data && !result.failure && <Loading />}
+      {data && <>
+        <section className="card stack">
+          <h2>{data.products[0].category_name}</h2>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr>
+                <th scope="col">Product details</th>
+                {data.products.map((p) => (
+                  <th scope="col" key={p.id} style={{ minWidth: '10rem' }}>
+                    <Link to={`/products/${p.slug}`}>{p.name}</Link>
+                    {data.products.length > 1 && (
+                      <div><button
+                        type="button" className="btn btn--quiet" aria-label={`Remove ${p.name}`}
+                        onClick={() => select(data.products.filter((other) => other.id !== p.id).map((other) => other.id))}
+                      >Remove</button></div>
+                    )}
+                  </th>
+                ))}
+              </tr></thead>
+              <tbody>
+                {FIELDS.map(([name, get]) => <tr key={name}>
+                  <th scope="row">{name}</th>
+                  {data.products.map((p) => <td key={p.id}>{get(p) || 'Unavailable'}</td>)}
+                </tr>)}
+                {[...new Set(data.products.flatMap((p) => Object.keys(parseSpecs(p.specifications))))].map((key) => (
+                  <tr key={key}>
+                    <th scope="row">{label(key)}</th>
+                    {data.products.map((p) => <td key={p.id}>{parseSpecs(p.specifications)[key] || 'Unavailable'}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted small">Prices shown exclude transport. Ask the supplier for a quote for your quantity and delivery address.</p>
+        </section>
+        {data.products.length < 3 && <section className="card stack">
+          <h2>Add a product</h2>
+          {data.candidates.length === 0 && <p>No other matching products.</p>}
+          {data.candidates.map((p) => (
+            <div key={p.id}>
+              <button type="button" className="btn btn--outline" onClick={() => select([...data.products.map((item) => item.id), p.id])}>
+                Add {p.name} · {p.company_name}
+              </button>
+            </div>
+          ))}
+          <Pagination {...data} onPage={setPage} label="Product pages" />
+        </section>}
+      </>}
+    </div>
+  );
+}

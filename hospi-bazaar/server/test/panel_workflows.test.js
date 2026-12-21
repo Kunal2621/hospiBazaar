@@ -118,6 +118,14 @@ test('HB-05: normalizeSpecs handles objects, JSON strings, empty, and malformed 
   assert.equal(pubGet.status, 200);
   assert.deepEqual(pubGet.body.product.specifications, { Motors: '5', Capacity: '250 kg' });
 
+  const compare = await api('get', `/api/products/compare?ids=${pid}`, h1.token);
+  assert.equal(compare.status, 200);
+  assert.deepEqual(compare.body.products.map((product) => Number(product.id)), [Number(pid)]);
+  assert.deepEqual(compare.body.products[0].specifications, { Motors: '5', Capacity: '250 kg' });
+  assert.equal((await api('get', `/api/products/compare?ids=${pid},${pid}`, h1.token)).status, 400);
+  assert.equal((await api('get', `/api/products/compare?ids=${pid},2,3,4`, h1.token)).status, 400);
+  assert.equal((await api('get', `/api/products/compare?ids=${pid}`, s1.token)).status, 403);
+
   // Simulate non-object valid JSON (array) and NULL in DB
   await pool.query(`UPDATE products SET specifications = '["bad","array"]' WHERE id = ?`, [pid]);
   const arrPub = await api('get', `/api/products/${supGet.body.product.slug}`);
