@@ -13,7 +13,7 @@ import Registration from './pages/Registration.jsx';
 import Marketplace from './pages/Marketplace.jsx';
 import ProductPage from './pages/ProductPage.jsx';
 import HospitalDashboard from './pages/HospitalDashboard.jsx';
-import SupplierDashboard from './pages/SupplierDashboard.jsx';
+import SupplierDashboard, { SupplierVerification } from './pages/SupplierDashboard.jsx';
 import AdminQueue from './pages/AdminDashboard.jsx';
 import Cart from './pages/hospital/Cart.jsx';
 import Favorites from './pages/hospital/Favorites.jsx';
@@ -93,6 +93,7 @@ function routeTree(pathname) {
 
       <Route element={<RequireType type="supplier_user" />}>
         <Route path="/supplier" element={<SupplierDashboard />} />
+        <Route path="/supplier/verification" element={<SupplierVerification />} />
         <Route path="/supplier/products" element={<ProductList />} />
         <Route path="/supplier/products/new" element={<ProductForm key={pathname} />} />
         <Route path="/supplier/products/:id" element={<ProductForm key={pathname} />} />
