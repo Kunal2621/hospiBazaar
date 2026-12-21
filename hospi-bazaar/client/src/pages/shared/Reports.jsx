@@ -13,19 +13,19 @@ export default function Reports() {
   const filter = useReportFilter('12m');
   const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/reports/summary?${filter.query}`);
   const t = data?.totals;
-  const intro = data?.party === 'hospital' ? 'What your hospital has bought.' : data?.party === 'supplier' ? 'What you have sold.' : 'Orders across the whole platform.';
+  const panelReport = hospital || supplier;
 
   return (
     <div className="hb-reports">
-      {hospital ? <h1 className="sr-only">Procurement Reports (IST)</h1> : <div className="hb-rpt-head">
-        <PageHead title={supplier ? 'Supplier Reports (IST)' : 'Reports'} sub={intro}>
+      {panelReport ? <h1 className="sr-only">{supplier ? 'Reports (IST)' : 'Procurement Reports (IST)'}</h1> : <div className="hb-rpt-head">
+        <PageHead title="Reports" sub="Orders across the whole platform.">
           <ReportDownload filter={filter} data={data} />
         </PageHead>
       </div>}
 
       <section className="hb-rpt-filter-card" aria-label="Report filters">
         <ReportFilters filter={filter} displayedRange={data?.range} older={['fy', '12m']} />
-        {hospital && <ReportDownload filter={filter} data={data} />}
+        {panelReport && <ReportDownload filter={filter} data={data} />}
       </section>
 
       <div className="hb-rpt-feedback">
