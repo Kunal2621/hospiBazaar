@@ -8,7 +8,7 @@ import { ReadError } from '../../components/errors/ReadError.jsx';
 import { inr, label, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, Facts, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
+import { Empty, Facts, Pagination, StateBadge } from '../../components/common.jsx';
 import { utcPresets } from './Analytics.jsx';
 
 const SORTS = [
@@ -64,15 +64,8 @@ export default function SupplierPerformance() {
 
   return (
     <div className="sp-page">
-      <PageHead
-        sub="Factual fulfilment, RFQ responsiveness, dispute and service metrics in the selected UTC period."
-      >
-        <button type="button" className="btn btn--small" disabled={busyExport || !data || Boolean(invalid)} onClick={exportXlsx}>
-          <Download size={16} aria-hidden /> {busyExport ? 'Preparing…' : 'Export Excel'}
-        </button>
-      </PageHead>
-
-      <section className="panel sp-filters" aria-label="Performance filters">
+      <details className="panel sp-filters">
+        <summary>Performance filters and export</summary>
         <div className="toolbar sp-toolbar">
           <div className="segmented" role="group" aria-label="Period">
             {list.map((p) => (
@@ -99,7 +92,10 @@ export default function SupplierPerformance() {
             {SORTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
           </SelectField>
         </div>
-      </section>
+        <button type="button" className="btn btn--small" disabled={busyExport || !data || Boolean(invalid)} onClick={exportXlsx}>
+          <Download size={16} aria-hidden /> {busyExport ? 'Preparing…' : 'Export Excel'}
+        </button>
+      </details>
 
       <ReadError compact failure={failure} reload={reload} />
       {!invalid && !data && !error && <Loading />}

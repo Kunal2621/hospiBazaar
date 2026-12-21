@@ -15,7 +15,7 @@ export function PageHead({ title, sub, children, heading: Heading = 'h1' }) {
   return (
     <header className="page-head">
       {(title || children) && <div className="page-head__row">
-        {title && <Heading style={{ fontSize: '1.9rem' }}>{title}</Heading>}
+        {title && <Heading style={Heading === 'h1' ? { fontSize: '1.9rem' } : undefined}>{title}</Heading>}
         {children}
       </div>}
       {sub && <p className="page-head__sub">{sub}</p>}

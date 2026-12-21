@@ -122,3 +122,12 @@
   .shell--admin-panel .bell > button { position: relative; }
   .shell--admin-panel .bell__panel { right: .75rem; }
 }
+
+
+.shell--admin-panel :is(.sp-filters, .audit-logs__filters) > summary {
+  cursor: pointer;
+  font-size: .8125rem;
+  font-weight: 600;
+}
+.shell--admin-panel :is(.sp-filters, .audit-logs__filters)[open] > summary { margin-bottom: .75rem; }
+.shell--admin-panel .od-header h2 { margin: 0; font-size: 1.125rem; }

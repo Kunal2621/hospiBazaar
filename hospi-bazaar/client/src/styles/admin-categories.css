@@ -1,6 +1,7 @@
 .adm-cats {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: 1rem;
   max-width: 1156px;
 }
@@ -55,4 +56,17 @@
 
 .adm-cats__badge {
   border-radius: 999px;
+}
+
+
+.adm-cats__create {
+  margin: 0;
+  min-width: 0;
+}
+.adm-cats__create h2 { font-size: 1rem; }
+.adm-cats__create .dialog__actions .btn { width: 100%; }
+.adm-cats form details > div { margin-top: .5rem; }
+.adm-cats form summary { cursor: pointer; }
+@media (min-width: 1024px) {
+  .adm-cats { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 }

@@ -54,7 +54,8 @@ export default function AuditLogs() {
 
   return (
     <div className="audit-logs">
-      <section className="audit-logs__card audit-logs__filters" aria-label="Audit log filters">
+      <details className="audit-logs__card audit-logs__filters" open={Boolean(q || action || entityType || batchId || from || to) || undefined}>
+        <summary>Audit log filters</summary>
         <div className="toolbar audit-logs__toolbar">
           <div className="usearch audit-logs__search">
             <Search size={18} aria-hidden />
@@ -103,7 +104,7 @@ export default function AuditLogs() {
             <button type="button" className="btn btn--quiet btn--small" onClick={clearFilters}>Clear filters</button>
           )}
         </div>
-      </section>
+      </details>
 
       <ReadError compact failure={failure} reload={reload} />
       {!invalid && !data && !error && <Loading />}
