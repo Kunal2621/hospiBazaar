@@ -1,6 +1,6 @@
 import '../styles/admin-dashboard.css';
 import { ReadError } from '../components/errors/ReadError.jsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { Check, ExternalLink, FileText, Search } from 'lucide-react';
 import { api, ApiError } from '../api.js';
@@ -36,6 +36,23 @@ function Queue({ kind }) {
   const [q, setQ] = useState('');
   const [selected, setSelected] = useState(null);
   const [checked, setChecked] = useState([]);
+  const queueView = useRef(null);
+  const reviewView = useRef(null);
+
+  function openReview(id) {
+    setSelected(id);
+    requestAnimationFrame(() => reviewView.current?.focus());
+  }
+
+  function closeReview() {
+    setSelected(null);
+    requestAnimationFrame(() => queueView.current?.focus());
+  }
+
+  function finishReview() {
+    closeReview();
+    load();
+  }
 
   useEffect(() => {
     const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300);
@@ -73,13 +90,7 @@ function Queue({ kind }) {
 
   return (
     <section className="aq">
-      <header className="page-head aq__head">
-        <p className="page-head__sub">
-          {isSupplier ? 'Review applications, check documents and decide. Verification itself stays per supplier to protect checklist review.' : 'Hospitals are verified before their first order.'}
-        </p>
-      </header>
-
-      <div className="aq__queue-card">
+      {selected === null && <div className="aq__queue-card" ref={queueView} tabIndex={-1}>
         <div className="aq__toolbar">
           <div className="toolbar">
             <div className="segmented" role="group" aria-label="Filter by status">
@@ -148,7 +159,7 @@ function Queue({ kind }) {
                       type="button"
                       className="aq__item"
                       aria-current={selected === r.id ? 'true' : undefined}
-                      onClick={() => setSelected(r.id)}
+                      onClick={() => openReview(r.id)}
                     >
                       <span className="aq__item-top">
                         <span className="aq__name">{isSupplier ? r.company_name : r.hospital_name}</span>
@@ -170,15 +181,14 @@ function Queue({ kind }) {
             </>
           )}
         </div>
-      </div>
+      </div>}
 
-      {selected ? (
-        isSupplier
-          ? <SupplierReview key={selected} id={selected} onDone={() => { setSelected(null); load(); }} />
-          : <HospitalReview key={selected} id={selected} onDone={() => { setSelected(null); load(); }} />
-      ) : (
-        <div className="aq__empty-review">Select {isSupplier ? 'a supplier' : 'a hospital'} to review.</div>
-      )}
+      {selected !== null && <div className="aq__selected" ref={reviewView} tabIndex={-1}>
+        <button type="button" className="btn btn--quiet btn--small" onClick={closeReview}>Back to queue</button>
+        {isSupplier
+          ? <SupplierReview key={selected} id={selected} onDone={finishReview} />
+          : <HospitalReview key={selected} id={selected} onDone={finishReview} />}
+      </div>}
     </section>
   );
 }
@@ -233,7 +243,7 @@ function SupplierReview({ id, onDone }) {
         <section className="aq__card">
           <div className="aq__card-head">
             <div className="aq__card-heading">
-              <h2 className="aq__card-title">{s.company_name}</h2>
+              <h2 className="aq__card-title">{s.company_name}{s.city && ` (${[s.city, s.state].filter(Boolean).join(', ')})`}</h2>
               <p className="aq__card-sub">
                 {canDecide(user) ? 'Private Compliance Evidence (Verifier Only)' : 'Compliance Records & Application Details'}
               </p>
@@ -379,7 +389,7 @@ function HospitalReview({ id, onDone }) {
         <section className="aq__card">
           <div className="aq__card-head">
             <div className="aq__card-heading">
-              <h2 className="aq__card-title">{h.hospital_name}</h2>
+              <h2 className="aq__card-title">{h.hospital_name}{h.city && ` (${[h.city, h.state].filter(Boolean).join(', ')})`}</h2>
               <p className="aq__card-sub">
                 {canDecide(user) ? 'Private Compliance Evidence (Verifier Only)' : 'Hospital Registration Details'}
               </p>
