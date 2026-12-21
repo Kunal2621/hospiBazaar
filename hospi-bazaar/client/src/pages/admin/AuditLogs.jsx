@@ -196,16 +196,14 @@ export default function AuditLogs() {
             </table>
           </div>
 
-          <div className="audit-logs__footer">
-            <Pagination
-              page={data.page}
-              pages={data.pages}
-              total={data.total}
-              limit={data.limit}
-              busy={isPlaceholderData || isFetching}
-              onPage={setPage}
-            />
-          </div>
+          <Pagination
+            page={data.page}
+            pages={data.pages}
+            total={data.total}
+            limit={data.limit}
+            busy={isPlaceholderData || isFetching}
+            onPage={setPage}
+          />
         </section>
       )}
     </div>

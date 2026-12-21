@@ -56,7 +56,50 @@ a.stat:hover { border-color: var(--scrub); color: inherit; }
 .pcard__body { padding: 0.9rem 1rem 1.1rem; display: grid; gap: 0.3rem; align-content: start; }
 .pcard__name { font-family: var(--font-display); font-weight: 650; line-height: 1.25; }
 .pcard__price { font-weight: 700; font-size: 1.1rem; }
-.pager { display: flex; gap: 0.75rem; align-items: center; justify-content: center; padding-top: 1.5rem; }
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .625rem 1rem;
+  border-top: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--ink-muted);
+  font-size: .75rem;
+}
+.pager__controls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .25rem;
+  margin-inline-start: auto;
+}
+.pager__controls button {
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  padding: .125rem .5rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  cursor: pointer;
+}
+.pager__controls button[aria-current="page"] {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-weight: 600;
+}
+.pager__controls button:hover:not(:disabled):not([aria-disabled="true"]):not([aria-current="page"]) {
+  border-color: var(--primary);
+}
+.pager__controls button:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+  opacity: .5;
+}
+
 
 .pdp { padding-block: 2rem 1rem; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 2.5rem; align-items: start; }
 .pdp__gallery { display: grid; gap: 0.6rem; }

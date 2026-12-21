@@ -177,12 +177,6 @@
   text-decoration: underline;
 }
 
-.srfq-pagination-bar {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #e2e8f0);
-  background: var(--surface-subtle-alt, rgba(248, 250, 252, 0.4));
-}
-
 .srfq-detail-card__head {
   display: flex;
   align-items: flex-start;

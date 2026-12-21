@@ -142,11 +142,6 @@
   color: var(--status-amber-fg, #92400e);
 }
 
-.aq__pagination {
-  border-top: 1px solid var(--border, #e2e8f0);
-  padding-top: 0.5rem;
-}
-
 .aq__empty-review {
   background: var(--surface, #ffffff);
   border: 1px dashed var(--border-strong, #cbd5e1);

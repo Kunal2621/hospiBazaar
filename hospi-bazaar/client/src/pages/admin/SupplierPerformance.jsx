@@ -174,9 +174,7 @@ export default function SupplierPerformance() {
                 </tbody>
               </table>
             </div>
-            <div className="sp-card__footer">
-              <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-            </div>
+            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
           </section>
           <p className="muted small sp-note">
             {data.definitions?.neutrality_note} Dates use inclusive UTC calendar days ({range.from} to {range.to}).

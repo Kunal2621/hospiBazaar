@@ -318,14 +318,6 @@
   color: var(--status-red-fg, #991b1b);
 }
 
-.au-card__foot {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #e2e8f0);
-  background: var(--surface-subtle, #f8fafc);
-  font-size: 0.75rem;
-  color: var(--ink-muted, #64748b);
-}
-
 @media (max-width: 720px) {
   .au-card__head {
     flex-wrap: wrap;

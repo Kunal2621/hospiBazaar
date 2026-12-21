@@ -97,16 +97,14 @@ export function NegotiationsList({ base, party }) {
               </tbody>
             </table>
           </div>
-          <div className="neg-pagination-bar">
-            <Pagination
-              page={data.page}
-              pages={data.pages}
-              total={data.total}
-              limit={data.limit}
-              busy={isPlaceholderData || isFetching}
-              onPage={setPage}
-            />
-          </div>
+          <Pagination
+            page={data.page}
+            pages={data.pages}
+            total={data.total}
+            limit={data.limit}
+            busy={isPlaceholderData || isFetching}
+            onPage={setPage}
+          />
         </section>
       )}
     </div>

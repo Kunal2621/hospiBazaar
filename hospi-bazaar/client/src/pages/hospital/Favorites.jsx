@@ -142,12 +142,8 @@ export default function Favorites() {
               </tbody>
             </table>
           </div>
-        </section>
-      )}
-      {data?.total > 0 && (
-        <div className="hf-pagination">
           <Pagination {...data} busy={isFetching} onPage={setPage} />
-        </div>
+        </section>
       )}
       <Dialog open={Boolean(product)} onClose={() => { if (!adding) setProduct(null); }} title="Add to Cart">
         <form className="stack" onSubmit={addToCart}>

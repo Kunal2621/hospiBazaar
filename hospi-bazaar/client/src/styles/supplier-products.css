@@ -230,12 +230,6 @@
   text-decoration: underline;
 }
 
-.sup-prod-pagination {
-  padding: 0.75rem 1rem;
-  border-top: 1px solid var(--border, #e2e8f0);
-  background: var(--surface-subtle, #f8fafc);
-}
-
 /* Form screens (Add & Edit) */
 .sup-prod-back-row {
   display: flex;

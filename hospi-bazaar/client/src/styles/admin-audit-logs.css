@@ -176,14 +176,6 @@
   font-weight: 500;
 }
 
-.audit-logs__footer {
-  padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border, #dde4e1);
-  background: var(--surface-subtle, #f7f9f8);
-  font-size: 0.75rem;
-  color: var(--ink-muted, #5f6c72);
-}
-
 @media (max-width: 720px) {
   .audit-logs__card-head {
     flex-wrap: wrap;

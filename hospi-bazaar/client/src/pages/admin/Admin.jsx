@@ -284,16 +284,14 @@ export function ProductApproval() {
                   </tbody>
                 </table>
               </div>
-              <div className="pa-card__footer">
-                <Pagination
-                  page={data.page}
-                  pages={data.pages}
-                  total={data.total}
-                  limit={data.limit}
-                  busy={isPlaceholderData || isFetching}
-                  onPage={(p) => { setPage(p); setSel(null); }}
-                />
-              </div>
+              <Pagination
+                page={data.page}
+                pages={data.pages}
+                total={data.total}
+                limit={data.limit}
+                busy={isPlaceholderData || isFetching}
+                onPage={(p) => { setPage(p); setSel(null); }}
+              />
             </>
           )}
         </section>
@@ -640,9 +638,7 @@ export function Payouts() {
                 </tbody>
               </table>
             </div>
-            <div className="payouts-queue__pagination">
-              <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-            </div>
+            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
           </>
         )}
       </section>
@@ -782,9 +778,7 @@ export function Disputes() {
                 </tbody>
               </table>
             </div>
-            <div className="disputes-card__foot">
-              <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-            </div>
+            <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
           </section>
         )}
       </div>

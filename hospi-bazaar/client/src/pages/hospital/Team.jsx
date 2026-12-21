@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { Pagination } from '../../components/common.jsx';
 import '../../styles/hospital-team.css';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
@@ -55,9 +56,6 @@ export default function Team() {
   const safePage = Math.min(page, totalPages);
   const startIndex = (safePage - 1) * PAGE_SIZE;
   const visibleMembers = members.slice(startIndex, startIndex + PAGE_SIZE);
-  const rangeStart = members.length === 0 ? 0 : startIndex + 1;
-  const rangeEnd = Math.min(startIndex + PAGE_SIZE, members.length);
-  const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
 
   return (
     <div className="hospital-team">
@@ -188,42 +186,8 @@ export default function Team() {
                     </table>
                   </div>
 
-                  <div className="hospital-team__pagination">
-                    <span className="hospital-team__pagination-info">
-                      Showing {rangeStart}–{rangeEnd} of {members.length} {members.length === 1 ? 'member' : 'members'}
-                    </span>
-                    {totalPages > 1 && (
-                      <div className="hospital-team__pagination-controls" role="navigation" aria-label="Team pagination">
-                        <button
-                          type="button"
-                          className="hospital-team__page-btn"
-                          disabled={safePage <= 1}
-                          onClick={() => setPage((p) => Math.max(1, p - 1))}
-                        >
-                          Prev
-                        </button>
-                        {pageNumbers.map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            className={`hospital-team__page-btn${n === safePage ? ' is-active' : ''}`}
-                            aria-current={n === safePage ? 'page' : undefined}
-                            onClick={() => setPage(n)}
-                          >
-                            {n}
-                          </button>
-                        ))}
-                        <button
-                          type="button"
-                          className="hospital-team__page-btn"
-                          disabled={safePage >= totalPages}
-                          onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                        >
-                          Next
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                  <Pagination page={safePage} pages={totalPages} total={members.length} limit={PAGE_SIZE}
+                    onPage={setPage} label="Team pagination" itemLabel={['member', 'members']} />
                 </>
               )}
             </div>
