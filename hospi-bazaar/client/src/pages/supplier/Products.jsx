@@ -8,7 +8,7 @@ import { api, ApiError } from '../../api.js';
 import { inr, label, parseSpecs, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Alert, AreaField, CheckField, Loading, SelectField, TextField, focusFirstError, useToast } from '../../components/ui.jsx';
-import { Empty, FileField, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
+import { Empty, FileField, Pagination, StateBadge } from '../../components/common.jsx';
 
 export function ProductList() {
   const [page, setPage] = useState(1);
@@ -162,11 +162,10 @@ export function ProductForm() {
 
   return (
     <div className="sup-prod-page">
-      <PageHead title={editing ? 'Edit Product' : 'Add New Medical Equipment'} sub="Prices are per unit, before GST.">
-        {status && <StateBadge status={status} />}
-      </PageHead>
+      <h1 className="sr-only">{editing ? 'Edit Product' : 'Add Product'}</h1>
       <div className="sup-prod-back-row">
         <Link to="/supplier/products" className="small sup-prod-back-link">Return to Products</Link>
+        {status && <StateBadge status={status} />}
       </div>
       <div className="sup-prod-form-stack">
         {editing && status === 'approved' && (
@@ -180,9 +179,9 @@ export function ProductForm() {
         )}
         <div className="sup-prod-form-card">
           <div className="sup-prod-form-head">
-            <h2 className="sup-prod-form-title">
-              {editing ? (f.name ? `Edit Product — ${f.name}` : 'Edit product') : 'Add New Medical Equipment'}
-            </h2>
+            {editing && detail.data?.product?.name && (
+              <h2 className="sup-prod-form-title">{detail.data.product.name}</h2>
+            )}
             <Link to="/supplier/products" className="sup-prod-cancel-btn">Cancel</Link>
           </div>
           <ValidatedForm serverErrors={errs} className="sup-prod-form" onSubmit={save} noValidate>

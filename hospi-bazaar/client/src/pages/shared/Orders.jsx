@@ -44,13 +44,13 @@ export function OrdersList({ base, party }) {
 
   return (
     <>
-      <PageHead title={party === 'supplier' ? 'Orders & Dispatch' : 'Orders'} sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : party === 'admin' ? 'All orders on the platform.' : 'Orders from hospitals.'}>
+      {party === 'supplier' ? <h1 className="sr-only">Orders &amp; Dispatch</h1> : <PageHead title="Orders" sub={party === 'hospital' ? 'Everything you have ordered, and where it is now.' : 'All orders on the platform.'}>
         {(supplierId || hospitalId) && (
           <button type="button" className="btn btn--quiet btn--small" onClick={() => { setParams({}); setPage(1); }}>
             Clear {supplierId ? 'supplier' : 'hospital'} filter
           </button>
         )}
-      </PageHead>
+      </PageHead>}
       <ReadError compact failure={failure} reload={reload} />
       <div className="ol-card">
         <div className="toolbar ol-toolbar">

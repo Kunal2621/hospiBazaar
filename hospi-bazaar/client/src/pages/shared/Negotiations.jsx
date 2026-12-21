@@ -19,10 +19,10 @@ export function NegotiationsList({ base, party }) {
   usePageClamp(data, page, setPage, isPlaceholderData);
   return (
     <div className="neg-page">
-      <PageHead
+      {party === 'supplier' ? <h1 className="sr-only">Negotiations</h1> : <PageHead
         title="Negotiations"
-        sub={party === 'hospital' ? 'Price offers you have made on products.' : 'Price offers from hospitals on your products.'}
-      />
+        sub="Price offers you have made on products."
+      />}
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.negotiations.length === 0 && (
