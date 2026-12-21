@@ -639,3 +639,28 @@
 @media (max-width: 900px) {
   .shell--supplier-panel .shell__content { padding: 1rem; }
 }
+
+#supplier-overview-search .input { min-height: 2.5rem; max-width: 15rem; }
+.supplier-activity-search--mobile { display: none; }
+.supplier-overview .overview-table :is(th, td):last-child { text-align: right; }
+.supplier-overview .overview-table :is(tbody a, tbody th) { font-weight: 600; }
+.supplier-overview .overview-panel a:not(.btn) { text-decoration: none; }
+.supplier-overview .overview-panel a:hover { text-decoration: underline; }
+.shell--supplier-panel .hospital-order-status { margin-right: .5rem; }
+@media (max-width: 900px) {
+  .supplier-activity-search--mobile { display: block; }
+}
+@media (min-width: 1024px) {
+  .shell--supplier-panel .hospital-negotiation-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 1rem;
+  }
+  .shell--supplier-panel .hb-rpt-charts > .stack {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .shell--supplier-panel .hb-rpt-charts > .stack > :is(p, .stats) { grid-column: 1 / -1; }
+  .shell--supplier-panel .hb-rpt-charts .rgrid { display: contents; }
+}

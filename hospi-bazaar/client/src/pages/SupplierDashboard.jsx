@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import '../styles/supplier-dashboard.css';
 import { ReadError } from '../components/errors/ReadError.jsx';
 import { useState } from 'react';
@@ -207,11 +208,11 @@ function SupplierOverview() {
   const rows = [
     ...(rfqs.data?.rfqs || []).map(r => ({
       ref: r.rfq_number, hospital: r.hospital_name, title: r.title, value: r.total_amount, status: r.quotation_status || r.status,
-      to: '/supplier/rfqs/' + r.id, action: r.quote_open && !r.quotation_id ? 'Respond' : 'View RFQ', created: r.created_at,
+      to: '/supplier/rfqs/' + r.id, action: r.quote_open && r.my_status !== 'declined' && !r.quotation_id ? 'Respond' : 'View RFQ', created: r.created_at,
     })),
     ...(orders.data?.orders || []).map(o => ({
       ref: o.order_number, hospital: o.hospital_name, title: o.first_item, value: o.total_amount, status: o.status,
-      to: '/supplier/orders/' + o.id, action: 'View Order', created: o.created_at,
+      to: '/supplier/orders/' + o.id, action: o.status === 'paid' ? 'Dispatch' : o.status === 'pending_supplier_confirmation' ? 'Review Order' : 'View Order', created: o.created_at,
     })),
     ...(service.data?.requests || []).map(t => ({
       ref: t.ticket_number, hospital: t.hospital_name, title: t.item_name || t.issue_summary, status: t.status,
@@ -222,10 +223,18 @@ function SupplierOverview() {
   const matches = rows.filter(row => [row.ref, row.hospital, row.title].some(value => String(value || '').toLowerCase().includes(term)));
   const pages = Math.max(1, Math.ceil(matches.length / 3));
   const current = Math.min(page, pages);
+  const searchSlot = document.getElementById('supplier-overview-search');
+  const searchField = (
+    <label><span className="sr-only">Search recent activity</span>
+      <input className="input" type="search" placeholder="Search recent activity" value={search}
+        onChange={event => { setSearch(event.target.value); setPage(1); }} />
+    </label>
+  );
 
   return (
     <div className="hospital-overview supplier-overview">
       <h1 className="sr-only">Supplier Overview</h1>
+      {searchSlot && createPortal(searchField, searchSlot)}
       <ReadError compact {...summary} />
       <section className="overview-metrics" aria-label="Supplier activity summary">
         {metrics.map(([title, value, caption, to]) => <Link key={to} to={to}>
@@ -237,9 +246,7 @@ function SupplierOverview() {
           <h2>Priority Hospital Activity</h2>
           <nav aria-label="View activity"><Link to="/supplier/rfqs">All RFQs</Link><Link to="/supplier/orders">All Orders</Link></nav>
         </header>
-        <div className="supplier-activity-search">
-          <label>Search recent activity<input className="input" type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(1); }} /></label>
-        </div>
+        <div className="supplier-activity-search supplier-activity-search--mobile">{searchField}</div>
         {streams.map((query, index) => <ReadError key={index} compact {...query} />)}
         {streams.some(query => query.isFetching && !query.data) && <Loading />}
         {matches.length > 0 && <>

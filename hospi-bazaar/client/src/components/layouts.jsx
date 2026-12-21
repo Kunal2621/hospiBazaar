@@ -261,9 +261,9 @@ const NAV = {
       { to: '/supplier/rfqs', label: 'Incoming RFQs', icon: FileText },
       { to: '/supplier/negotiations', label: 'Negotiations', icon: MessagesSquare },
       { to: '/supplier/orders', label: 'Orders & Dispatch', icon: ReceiptText },
-      { to: '/supplier/reports', label: 'Reports (IST)', icon: BarChart3, supplierRoles: SUPPLIER_REPORT_ROLES },
       { to: '/supplier/warranty', label: 'Warranty Claims', icon: ShieldCheck },
       { to: '/supplier/service', label: 'Service Tickets', icon: Wrench },
+      { to: '/supplier/reports', label: 'Reports (IST)', icon: BarChart3, supplierRoles: SUPPLIER_REPORT_ROLES },
       { to: '/account', label: 'Security & Account', icon: UserCog },
     ],
   },
@@ -469,6 +469,7 @@ function AppShell() {
         <div className="topline">
           {panelTitle && <div className="overview-toolbar-title"><strong>{panelTitle}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
           <NotificationBell homePath={homeFor(user)} />
+          {supplierPanel && pathname.replace(/\/$/, '') === '/supplier' && <div id="supplier-overview-search" />}
           {supplierCanAdd && pathname.replace(/\/$/, '') === '/supplier' && <Link className="btn btn--small" to="/supplier/products/new">Add Product</Link>}
           {hospitalAction && <Link className="btn btn--small" to={hospitalAction[0]}>{hospitalAction[1]}</Link>}
           {hospitalOverview && <div id="hospital-cart-action" />}
