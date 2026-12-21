@@ -82,7 +82,7 @@ export default function HospitalDashboard() {
         </aside>
       </div>
       <section className="overview-panel">
-        <header><div><h2>Private Hospital Licence &amp; Establishment Evidence</h2>
+        <header><div><h2>Private Hospital Licence and Establishment Documents</h2>
           <p>{h.hospital_name} · {h.city}, {h.state}</p></div><StatusBadge status={h.verification_status} /></header>
         <div className="overview-evidence">
           <p>{STATUS_COPY[h.verification_status]}</p>
