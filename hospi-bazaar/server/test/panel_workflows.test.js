@@ -20,6 +20,7 @@ const api = (method, url, token) => {
 let adminToken;
 let catId;
 let h1;
+let h2;
 let s1;
 let s2;
 
@@ -78,12 +79,186 @@ before(async () => {
 
   const d4 = run.slice(-4);
   h1 = await regHosp('a', `23PWHAA${d4}F1Z5`);
+  h2 = await regHosp('b', `23PWHBB${d4}F1Z6`);
   s1 = await regSup('one', `27PWSAA${d4}B1Z5`);
   s2 = await regSup('two', `27PWSBB${d4}B1Z6`);
 });
 
 after(async () => {
   await pool.end();
+});
+
+async function approvedProduct(supplier, tag) {
+  const created = await api('post', '/api/supplier/products', supplier.token).send({
+    category_id: catId, brand: 'PanelMed', name: `QA ${tag} ${run}`, model_number: `QA-${tag}`,
+    unit_price: 80000, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = created.body.id;
+  assert.equal((await api('post', `/api/supplier/products/${id}/submit`, supplier.token)).status, 200);
+  assert.equal((await api('post', `/api/admin/products/${id}/approve`, adminToken)).status, 200);
+  return id;
+}
+
+test('HB-QA-001: parallel negotiation starts produce one thread, offer and notification', async () => {
+  const productId = await approvedProduct(s1, 'negotiation');
+  const start = (id = productId, hospital = h1) => api('post', '/api/negotiations', hospital.token)
+    .send({ product_id: id, quantity: 1, offer_amount: 75000 });
+  const responses = await Promise.all(Array.from({ length: 4 }, () => start()));
+  assert.deepEqual(responses.map((r) => r.status).sort(), [201, 409, 409, 409]);
+  const id = responses.find((r) => r.status === 201).body.id;
+  for (const conflict of responses.filter((r) => r.status === 409)) {
+    assert.equal(conflict.body.details.negotiation_id, id);
+  }
+  const [threads] = await pool.query('SELECT negotiation_id FROM negotiations WHERE buyer_id = ? AND product_id = ?', [h1.hospitalId, productId]);
+  assert.deepEqual(threads, [{ negotiation_id: id }]);
+  const [[counts]] = await pool.query(
+    `SELECT (SELECT COUNT(*) FROM negotiation_messages WHERE negotiation_id = ?) AS offers,
+            (SELECT COUNT(*) FROM notifications WHERE entity_type = 'negotiation' AND entity_id = ?
+               AND event_type = 'negotiation_offer') AS notifications`,
+    [id, id]
+  );
+  assert.deepEqual(counts, { offers: 1, notifications: 1 });
+  const otherProduct = await approvedProduct(s1, 'negotiation-other');
+  assert.equal((await start(otherProduct)).status, 201);
+  assert.equal((await start(productId, h2)).status, 201);
+  assert.equal((await api('post', `/api/negotiations/${id}/close`, h1.token)).status, 200);
+  const afterClose = await start();
+  assert.equal(afterClose.status, 201);
+  await pool.query('UPDATE negotiations SET expires_at = NOW() - INTERVAL 1 MINUTE WHERE negotiation_id = ?', [afterClose.body.id]);
+  assert.equal((await start()).status, 201);
+  const [[expired]] = await pool.query('SELECT close_reason FROM negotiations WHERE negotiation_id = ?', [afterClose.body.id]);
+  assert.equal(expired.close_reason, 'expired');
+});
+
+test('HB-QA-002: invitations and both kinds of reactivation share the 25-seat limit', async () => {
+  const hash = await bcrypt.hash('Pass1234', 4);
+  const add = async (i, status, joined) => {
+    const email = `qa.member.${i}.${run}@hb.test`;
+    const [row] = await pool.query(
+      `INSERT INTO users (full_name,email,mobile,password_hash,user_type,status,email_verified_at)
+        VALUES ('QA Seat',?,'9000000011',?,'hospital_user',?,IF(?,NOW(),NULL))`,
+      [email, hash, status, joined]
+    );
+    await pool.query(
+      `INSERT INTO hospital_users (hospital_id,user_id,full_name,email,mobile,role,status)
+        VALUES (?,?,'QA Seat',?,'9000000011','doctor',?)`,
+      [h1.hospitalId, row.insertId, email, status]
+    );
+    return row.insertId;
+  };
+  for (let index = 0; index < 23; index++) await add(index, 'invited', false);
+  const returning = await add('return', 'suspended', true);
+  const pending = await add('pending', 'suspended', false);
+  const invite = (i) => api('post', '/api/team/invite', h1.token)
+    .send({ full_name: 'QA Invite', email: `qa.invite.${i}.${run}@hb.test`, mobile: '9000000011', role: 'doctor' });
+  const reactivate = (id) => api('post', `/api/team/${id}/reactivate`, h1.token);
+  const cases = [
+    [() => invite(1), () => invite(2)],
+    [() => reactivate(returning), () => reactivate(pending), returning, pending],
+    [() => invite(3), () => reactivate(returning), null, returning],
+  ];
+  for (const [first, second, firstId, secondId] of cases) {
+    const [a, b] = await Promise.all([first(), second()]);
+    const results = [a, b];
+    const conflict = results.find((r) => r.status === 409);
+    assert.match(conflict?.body?.error || '', /25/);
+    const winner = results.find((r) => [200, 201].includes(r.status));
+    assert.ok(winner, JSON.stringify(results.map((r) => r.body)));
+    const [[{ count }]] = await pool.query(
+      "SELECT COUNT(*) AS count FROM hospital_users WHERE hospital_id = ? AND status <> 'suspended'", [h1.hospitalId]
+    );
+    assert.equal(count, 25);
+    assert.equal((await invite(4)).status, 409);
+    const id = winner.body.id ?? (winner === a ? firstId : secondId);
+    assert.equal((await api('post', `/api/team/${id}/deactivate`, h1.token)).status, 200);
+  }
+  for (const [id, status] of [[returning, 'active'], [pending, 'invited']]) {
+    assert.equal((await reactivate(id)).status, 200);
+    const [[member]] = await pool.query(
+      'SELECT u.status AS account_status, hu.status FROM hospital_users hu JOIN users u ON u.id = hu.user_id WHERE hu.user_id = ?', [id]
+    );
+    assert.deepEqual(member, { account_status: status, status });
+    assert.equal((await api('post', `/api/team/${id}/deactivate`, h1.token)).status, 200);
+  }
+});
+
+test('HB-QA-003/004/006: RFQ references, quote revisions and both award paths preserve ownership and atomicity', async () => {
+  await pool.query("UPDATE hospitals SET verification_status = 'verified' WHERE id = ?", [h1.hospitalId]);
+  const ownId = await approvedProduct(s1, 'own');
+  const referenceId = await approvedProduct(s2, 'reference');
+  const absentId = Number.MAX_SAFE_INTEGER;
+  const title = `QA Catalogue ${run}`;
+  const draft = {
+    title, delivery_address: '10 Road', delivery_city: 'Bhopal', delivery_state: 'Madhya Pradesh', delivery_pincode: '462001',
+    items: [{ category_id: catId, item_name: 'Table', quantity: 1, product_id: referenceId }, { category_id: catId, item_name: 'Stand', quantity: 1 }],
+  };
+  const create = (body = draft) => api('post', '/api/rfqs', h1.token).send(body);
+  const invalidRfq = await create({ ...draft, items: [draft.items[0], { ...draft.items[1], product_id: absentId }] });
+  assert.equal(invalidRfq.status, 400);
+  const [[{ count }]] = await pool.query('SELECT COUNT(*) AS count FROM rfqs WHERE hospital_id = ? AND title = ?', [h1.hospitalId, title]);
+  assert.equal(count, 0);
+
+  const created = await create();
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const rfqId = created.body.id;
+  const detail = await api('get', `/api/supplier/rfqs/${rfqId}`, s1.token);
+  assert.equal(detail.body.items[0].product_id, referenceId);
+  const [first, second] = detail.body.items.map((item) => ({ rfq_item_id: item.id, unit_price: 1200, gst_rate: 0 }));
+  const quote = (items) => api('post', `/api/supplier/rfqs/${rfqId}/quote`, s1.token).send({
+    delivery_days: 5, valid_until: new Date(Date.now() + 5 * 864e5).toISOString().slice(0, 10), items,
+  });
+  for (const badId of [absentId, referenceId]) {
+    assert.equal((await quote([{ ...first, product_id: ownId }, { ...second, product_id: badId }])).status, 400);
+  }
+  const [[initial]] = await pool.query(
+    'SELECT r.status, rr.status AS recipient, (SELECT COUNT(*) FROM quotations q WHERE q.rfq_id = r.id) AS quotes FROM rfqs r JOIN rfq_recipients rr ON rr.rfq_id = r.id WHERE r.id = ? AND rr.supplier_id = ?',
+    [rfqId, s1.supplierId]
+  );
+  assert.deepEqual(initial, { status: 'open', recipient: 'viewed', quotes: 0 });
+
+  const submitted = await quote([{ ...first, product_id: ownId }, second]);
+  assert.equal(submitted.status, 201);
+  const quoteId = submitted.body.id;
+  const snapshot = async () => ({
+    quote: (await pool.query('SELECT * FROM quotations WHERE id = ?', [quoteId]))[0],
+    items: (await pool.query('SELECT * FROM quotation_items WHERE quotation_id = ? ORDER BY id', [quoteId]))[0],
+    notices: (await pool.query("SELECT id FROM notifications WHERE event_type = 'quotation_received' AND entity_id = ? ORDER BY id", [rfqId]))[0],
+  });
+  const before = await snapshot();
+  for (const badId of [absentId, referenceId]) {
+    assert.equal((await quote([{ ...first, unit_price: 2200 }, { ...second, product_id: badId }])).status, 400);
+    assert.deepEqual(await snapshot(), before);
+  }
+  assert.equal((await quote([second, { ...first, unit_price: 2200 }])).status, 201);
+  const revised = await snapshot();
+  assert.equal(revised.items.find((item) => item.rfq_item_id === first.rfq_item_id).product_id, ownId);
+  const accept = () => api('post', `/api/rfqs/${rfqId}/accept`, h1.token).send({ quotation_id: quoteId });
+  const validItems = (productId, price) => [{ ...first, product_id: productId, unit_price: price }, second];
+  const simulateLegacyLink = () => pool.query(
+    'UPDATE quotation_items SET product_id = ? WHERE quotation_id = ? AND rfq_item_id = ?', [referenceId, quoteId, first.rfq_item_id]
+  );
+  await simulateLegacyLink();
+  assert.equal((await accept()).status, 409);
+  assert.equal((await quote(validItems(ownId, 550000))).status, 201);
+  const manual = await accept();
+  assert.equal(manual.status, 202);
+  await simulateLegacyLink();
+  const convert = () => api('post', '/api/admin/orders', adminToken).send({ manual_request_id: manual.body.manual_request_id });
+  assert.equal((await convert()).status, 409);
+  const [[pendingOrder]] = await pool.query(
+    'SELECT status, (SELECT COUNT(*) FROM orders WHERE quotation_id = ?) AS orders FROM manual_order_requests WHERE id = ?',
+    [quoteId, manual.body.manual_request_id]
+  );
+  assert.deepEqual(pendingOrder, { status: 'new', orders: 0 });
+  assert.equal((await quote(validItems(ownId, 550000))).status, 201);
+  const order = await convert();
+  assert.equal(order.status, 201, JSON.stringify(order.body));
+  const [[line]] = await pool.query(
+    'SELECT oi.product_id, o.supplier_id FROM order_items oi JOIN orders o ON o.id = oi.order_id WHERE o.id = ? AND oi.product_id IS NOT NULL',
+    [order.body.orders[0].id]
+  );
+  assert.deepEqual(line, { product_id: ownId, supplier_id: s1.supplierId });
 });
 
 test('HB-05: normalizeSpecs handles objects, JSON strings, empty, and malformed values across all product detail endpoints', async () => {

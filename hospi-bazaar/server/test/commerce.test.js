@@ -10,6 +10,7 @@ process.env.NODE_ENV = 'test';
 const app = require('../src/app');
 const { pool } = require('../src/db');
 const jobs = require('../src/jobs');
+const config = require('../src/config');
 
 const run = Date.now().toString().slice(-8);
 const T = {};      // tokens and ids
@@ -19,6 +20,17 @@ const api = (method, url, token) => {
   const r = request(app)[method](url);
   return token ? r.set('Authorization', `Bearer ${token}`) : r;
 };
+
+async function setDatabaseClock(isoTime) {
+  const connections = [];
+  try {
+    for (let i = 0; i < config.db.poolLimit; i++) connections.push(await pool.getConnection());
+    const seconds = isoTime ? Date.parse(isoTime) / 1000 : 0;
+    await Promise.all(connections.map((conn) => conn.query('SET timestamp = ?', [seconds])));
+  } finally {
+    for (const conn of connections) conn.release();
+  }
+}
 
 async function registerHospital() {
   const email = `buyer.${run}@wellcare.in`;
@@ -185,6 +197,7 @@ test('RFQ to completed order, payout, warranty and service request', async () =>
   assert.equal(w.body.warranties.length, 1);
   assert.equal(w.body.warranties[0].supplier_verified, 1);
   const wid = w.body.warranties[0].id;
+  T.warrantyId = wid;
   assert.equal((await api('patch', `/api/warranties/${wid}`, T.h).send({ serial_number: 'SN-001', installation_date: '2026-11-01' })).status, 200);
   const sr = await api('post', '/api/service-requests', T.h).send({ warranty_id: wid, issue_summary: 'Motor makes noise', priority: 'high' });
   assert.equal(sr.status, 201, JSON.stringify(sr.body));
@@ -205,6 +218,36 @@ test('RFQ to completed order, payout, warranty and service request', async () =>
   const sum = await api('get', '/api/summary', T.s1);
   assert.equal(sum.status, 200);
   assert.equal((await api('get', '/api/summary', T.h)).body.warranties_expiring >= 0, true);
+});
+
+test('HB-QA-005: service requests and the warranty list agree across midnight in India', async () => {
+  const id = T.warrantyId;
+  assert.ok(id, 'the completed-order fixture has a warranty');
+  const [[original]] = await pool.query("SELECT DATE_FORMAT(expires_on, '%Y-%m-%d') AS expiry FROM warranties WHERE id = ?", [id]);
+  const check = async (expiry, expected) => {
+    await pool.query('UPDATE warranties SET expires_on = ? WHERE id = ?', [expiry, id]);
+    const list = await api('get', '/api/warranties', T.h);
+    assert.equal(list.status, 200);
+    assert.equal(list.body.warranties.find((row) => row.id === id).expired, expected);
+    const ticket = await api('post', '/api/service-requests', T.h).send({ warranty_id: id, issue_summary: 'Warranty expiry check' });
+    assert.equal(ticket.status, 201, JSON.stringify(ticket.body));
+    assert.equal(ticket.body.expired, expected);
+    const [[saved]] = await pool.query('SELECT warranty_id FROM service_requests WHERE id = ?', [ticket.body.id]);
+    assert.equal(saved.warranty_id, id);
+  };
+
+  try {
+    await setDatabaseClock('2026-12-22T18:29:59Z');
+    await check('2026-12-21', true);
+    await check('2026-12-23', false);
+    await check(null, false);
+    await check('2026-12-22', false);
+    await setDatabaseClock('2026-12-22T18:30:00Z');
+    await check('2026-12-22', true);
+  } finally {
+    await setDatabaseClock();
+    await pool.query('UPDATE warranties SET expires_on = ? WHERE id = ?', [original.expiry, id]);
+  }
 });
 
 test('negotiation, price lock and cart checkout', async () => {

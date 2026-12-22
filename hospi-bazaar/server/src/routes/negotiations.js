@@ -74,6 +74,18 @@ const startSchema = z.object({
   note: optionalStr(1000),
 });
 
+async function openNegotiation(conn, buyerId, productId) {
+  const [[open]] = await conn.query(
+    'SELECT negotiation_id, expires_at < NOW() AS expired FROM negotiations WHERE buyer_id = ? AND product_id = ? AND open_marker = 1',
+    [buyerId, productId]
+  );
+  return open;
+}
+
+function openConflict(open) {
+  return new ApiError(409, 'You already have an open negotiation for this item', open && { negotiation_id: open.negotiation_id });
+}
+
 router.post('/', asyncHandler(async (req, res) => {
   const u = req.user;
   if (u.type !== 'hospital_user' || !BUYER_ROLES.includes(u.hospitalRole)) throw new ApiError(403, 'Your role cannot start a negotiation');
@@ -90,8 +102,15 @@ router.post('/', asyncHandler(async (req, res) => {
     if (d.quantity < p.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${p.min_order_qty}`);
     if (d.offer_amount >= p.unit_price) throw new ApiError(400, 'Your offer must be below the listed price. You can add the item to your cart at the listed price instead.');
 
-    const [[open]] = await conn.query(`SELECT negotiation_id FROM negotiations WHERE product_id = ? AND buyer_id = ? AND status = 'open'`, [p.id, u.hospitalId]);
-    if (open) throw new ApiError(409, 'You already have an open negotiation for this item', { negotiation_id: open.negotiation_id });
+    const open = await openNegotiation(conn, u.hospitalId, p.id);
+    if (open) {
+      if (!open.expired) throw openConflict(open);
+      await conn.query(
+        `UPDATE negotiations SET status = 'closed_no_deal', close_reason = 'expired', closed_at = NOW()
+          WHERE negotiation_id = ? AND status = 'open' AND expires_at < NOW()`,
+        [open.negotiation_id]
+      );
+    }
 
     const days = await settings.num('negotiation_inactivity_days', 7);
     const [r] = await conn.query(
@@ -106,6 +125,9 @@ router.post('/', asyncHandler(async (req, res) => {
     await notify.toSupplier(conn, p.supplier_id, { event: 'negotiation_offer', title: `Counter offer on ${p.name}`, body: `Offer ₹${d.offer_amount.toLocaleString('en-IN')} per unit for ${d.quantity}.`, entityType: 'negotiation', entityId: r.insertId });
     await audit(conn, { actorId: u.id, action: 'negotiation.started', entityType: 'negotiation', entityId: r.insertId, ip: req.ip });
     return { id: r.insertId, supplierId: p.supplier_id };
+  }).catch(async (err) => {
+    if (err.code !== 'ER_DUP_ENTRY' || !err.sqlMessage?.includes('uq_negotiations_open_pair')) throw err;
+    throw openConflict(await openNegotiation(pool, u.hospitalId, d.product_id));
   });
   realtime.negotiationChanged({ hospitalId: u.hospitalId, supplierId: out.supplierId });
   res.status(201).json({ id: out.id });
