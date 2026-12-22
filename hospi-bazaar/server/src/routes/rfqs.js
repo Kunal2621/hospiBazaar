@@ -20,6 +20,21 @@ const optInt = (max) => z.preprocess((v) => (v === '' || v == null ? undefined :
 const optNum = (max) => z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().min(0).max(max).optional());
 const pad = (id) => String(id).padStart(6, '0');
 
+async function checkLinkedProducts(conn, items, { supplierId, status = 400 } = {}) {
+  const ids = [...new Set(items.map((item) => item.product_id).filter((id) => id != null))];
+  if (!ids.length) return;
+  const [products] = await conn.query('SELECT id, supplier_id FROM products WHERE id IN (?) FOR SHARE', [ids]);
+  const byId = new Map(products.map((product) => [product.id, product]));
+  for (const id of ids) {
+    const product = byId.get(id);
+    if (!product || (supplierId != null && product.supplier_id !== supplierId)) {
+      throw new ApiError(status, supplierId == null
+        ? `Product ${id} does not exist`
+        : `Product ${id} is unavailable for this supplier's quotation. Use a product from their catalogue or quote by description.`);
+    }
+  }
+}
+
 const rfqSchema = z.object({
   title: str(250),
   delivery_address: str(500),
@@ -46,6 +61,7 @@ async function awardQuotation(conn, rfq, quotation, { placedBy, createdVia = 'on
     `SELECT qi.*, ri.item_name FROM quotation_items qi JOIN rfq_items ri ON ri.id = qi.rfq_item_id WHERE qi.quotation_id = ?`,
     [quotation.id]
   );
+  await checkLinkedProducts(conn, items, { supplierId: quotation.supplier_id, status: 409 });
   const order = await orders.createOrder(conn, {
     hospitalId: rfq.hospital_id, supplierId: quotation.supplier_id, placedBy, source: 'rfq', createdVia,
     rfqId: rfq.id, quotationId: quotation.id, manualRequestId, status,
@@ -83,6 +99,7 @@ hospital.post('/', hospitalBuyer, asyncHandler(async (req, res) => {
     const catIds = [...new Set(d.items.map((i) => i.category_id))];
     const [cats] = await conn.query('SELECT id FROM categories WHERE id IN (?) AND is_active = 1 AND parent_id IS NOT NULL', [catIds]);
     if (cats.length !== catIds.length) throw new ApiError(400, 'One or more categories are invalid');
+    await checkLinkedProducts(conn, d.items);
 
     const [r] = await conn.query(
       `INSERT INTO rfqs (hospital_id, created_by, title, delivery_address, delivery_city, delivery_state, delivery_pincode,
@@ -198,6 +215,8 @@ hospital.post('/:id/accept', hospitalBuyer, verifiedHospital, asyncHandler(async
     if (ymdOf(q.valid_until) < utcTodayYmd()) throw new ApiError(409, 'This quotation has expired. Ask the supplier to send a new one.');
 
     if (q.total_amount > cap) {
+      const [items] = await conn.query('SELECT product_id FROM quotation_items WHERE quotation_id = ?', [q.id]);
+      await checkLinkedProducts(conn, items, { supplierId: q.supplier_id, status: 409 });
       const [[dup]] = await conn.query(`SELECT id FROM manual_order_requests WHERE rfq_id = ? AND status IN ('new','contacted')`, [rfq.id]);
       if (dup) throw new ApiError(409, 'Our team is already working on this request');
       const [r] = await conn.query(
@@ -239,7 +258,7 @@ const quoteSchema = z.object({
   notes: optionalStr(4000),
   items: z.array(z.object({
     rfq_item_id: z.coerce.number().int().positive(),
-    product_id: z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().positive().optional()),
+    product_id: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().int().positive().nullish()),
     brand_model: optionalStr(250),
     unit_price: z.coerce.number().positive('Enter a price above zero').max(1e9),
     gst_rate: z.coerce.number().min(0).max(40),
@@ -309,11 +328,22 @@ supplier.post('/:id/quote', asyncHandler(async (req, res) => {
     if (priced.size !== d.items.length || d.items.some((i) => !byId.has(i.rfq_item_id)) || priced.size !== rfqItems.length) {
       throw new ApiError(400, 'Give a price for every item in the RFQ');
     }
-    const { lines, subtotal, gst_total } = priceLines(d.items.map((i) => ({ ...i, quantity: byId.get(i.rfq_item_id) })));
-    const total = round2(subtotal + gst_total + d.freight_charge + d.installation_charge + d.service_charge);
-
     const [[existing]] = await conn.query('SELECT id, status FROM quotations WHERE rfq_id = ? AND supplier_id = ? FOR UPDATE', [rfqId, req.user.supplierId]);
     if (existing && ['accepted', 'rejected'].includes(existing.status)) throw new ApiError(409, 'This quotation has already been decided');
+
+    const previousLinks = new Map();
+    if (existing) {
+      const [previousItems] = await conn.query('SELECT rfq_item_id, product_id FROM quotation_items WHERE quotation_id = ?', [existing.id]);
+      for (const item of previousItems) previousLinks.set(item.rfq_item_id, item.product_id);
+    }
+    const items = d.items.map((item) => ({
+      ...item,
+      product_id: item.product_id === undefined ? previousLinks.get(item.rfq_item_id) : item.product_id,
+      quantity: byId.get(item.rfq_item_id),
+    }));
+    await checkLinkedProducts(conn, items, { supplierId: req.user.supplierId });
+    const { lines, subtotal, gst_total } = priceLines(items);
+    const total = round2(subtotal + gst_total + d.freight_charge + d.installation_charge + d.service_charge);
 
     const vals = [d.freight_charge, d.installation_charge, d.service_charge, d.warranty_months ?? null, d.service_terms ?? null, d.delivery_days,
       d.payment_terms ?? null, d.valid_until, d.notes ?? null, subtotal, gst_total, total];

@@ -22,6 +22,18 @@ const MAX_MEMBERS = 25;
 const INVITE_MINUTES = 3 * 24 * 60;
 const roleText = (r) => r.replace(/_/g, ' ');
 
+async function lockTeam(conn, hospitalId) {
+  await conn.query('SELECT id FROM hospitals WHERE id = ? FOR UPDATE', [hospitalId]);
+}
+
+async function requireTeamSeat(conn, hospitalId) {
+  const [[{ count }]] = await conn.query(
+    "SELECT COUNT(*) AS count FROM hospital_users WHERE hospital_id = ? AND status <> 'suspended'",
+    [hospitalId]
+  );
+  if (count >= MAX_MEMBERS) throw new ApiError(409, `A team can have up to ${MAX_MEMBERS} people`);
+}
+
 async function member(conn, req, lock = true) {
   const userId = idParam(req, 'userId');
   const [[m]] = await conn.query(
@@ -67,8 +79,8 @@ router.post('/invite', asyncHandler(async (req, res) => {
   const d = inviteSchema.parse(req.body);
   const hash = await hashPassword(crypto.randomBytes(24).toString('hex')); // unknown to everyone; they choose their own
   const who = await withTransaction(async (conn) => {
-    const [[c]] = await conn.query(`SELECT COUNT(*) AS n FROM hospital_users WHERE hospital_id = ? AND status <> 'suspended' FOR UPDATE`, [req.user.hospitalId]);
-    if (c.n >= MAX_MEMBERS) throw new ApiError(409, `A team can have up to ${MAX_MEMBERS} people`);
+    await lockTeam(conn, req.user.hospitalId);
+    await requireTeamSeat(conn, req.user.hospitalId);
     const [[dup]] = await conn.query('SELECT id FROM users WHERE email = ?', [d.email]);
     if (dup) throw new ApiError(409, 'Someone with this email already has an account');
     const [r] = await conn.query(
@@ -133,8 +145,10 @@ router.post('/:userId/deactivate', asyncHandler(async (req, res) => {
 // POST /api/team/:userId/reactivate
 router.post('/:userId/reactivate', asyncHandler(async (req, res) => {
   const m = await withTransaction(async (conn) => {
+    await lockTeam(conn, req.user.hospitalId);
     const m2 = await member(conn, req);
     if (m2.member_status !== 'suspended') throw new ApiError(409, 'This person is not removed');
+    await requireTeamSeat(conn, req.user.hospitalId);
     // Someone who never joined goes back to "invited" and gets a new link; everyone else is active again.
     const never = !m2.email_verified_at;
     await conn.query(`UPDATE hospital_users SET status = ? WHERE hospital_id = ? AND user_id = ?`, [never ? 'invited' : 'active', req.user.hospitalId, m2.user_id]);

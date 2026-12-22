@@ -2,6 +2,7 @@
 
 // Warranty, service requests, notifications and the dashboard summaries.
 const express = require('express');
+const warrantyExpiredSql = (dateColumn) => `(${dateColumn} IS NOT NULL AND ${dateColumn} < DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE))`;
 const { supplierVerified, supplierVerificationJoin } = require('../utils/supplierVerification');
 const { pool, withTransaction } = require('../db');
 const { z, str, optionalStr } = require('../utils/validation');
@@ -70,7 +71,7 @@ router.get('/warranties', asyncHandler(async (req, res) => {
   const [rows] = await pool.query(
     `SELECT w.id, w.model_number, w.serial_number, w.purchase_date, w.installation_date, w.warranty_months, w.expires_on,
             oi.item_name, o.id AS order_id, o.order_number, h.hospital_name, s.company_name, ${supplierVerified} AS supplier_verified,
-            (w.expires_on IS NOT NULL AND w.expires_on < CURDATE()) AS expired,
+            ${warrantyExpiredSql('w.expires_on')} AS expired,
             (SELECT COUNT(*) FROM service_requests sr WHERE sr.warranty_id = w.id AND sr.status NOT IN ('resolved','closed')) AS open_tickets
        ${from} ${supplierVerificationJoin}
       ${where} ORDER BY w.expires_on IS NULL, w.expires_on, w.id DESC LIMIT ? OFFSET ?`,
@@ -174,7 +175,11 @@ router.post('/service-requests', asyncHandler(async (req, res) => {
       await audit(conn, { actorId: req.user.id, action: 'service_request.external_created', entityType: 'service_request', entityId: r.insertId, ip: req.ip });
       return { id: r.insertId, ticket_number: ticket, hospitalId: req.user.hospitalId, routed_to: 'admin' };
     }
-    const [[w]] = await conn.query('SELECT * FROM warranties WHERE id = ? AND hospital_id = ?', [d.warranty_id, req.user.hospitalId]);
+    const [[w]] = await conn.query(
+      `SELECT id, hospital_id, supplier_id, ${warrantyExpiredSql('expires_on')} AS expired
+         FROM warranties WHERE id = ? AND hospital_id = ?`,
+      [d.warranty_id, req.user.hospitalId]
+    );
     if (!w) throw new ApiError(404, 'Warranty not found');
     const [r] = await conn.query(
       `INSERT INTO service_requests (hospital_id, supplier_id, warranty_id, raised_by, issue_summary, description, priority) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -183,7 +188,7 @@ router.post('/service-requests', asyncHandler(async (req, res) => {
     await conn.query('UPDATE service_requests SET ticket_number = ? WHERE id = ?', [ticket, r.insertId]);
     await notify.toSupplier(conn, w.supplier_id, { event: 'service_request', title: `Service request ${ticket}`, body: d.issue_summary, entityType: 'service_request', entityId: r.insertId });
     await audit(conn, { actorId: req.user.id, action: 'service_request.created', entityType: 'service_request', entityId: r.insertId, ip: req.ip });
-    return { id: r.insertId, ticket_number: ticket, expired: w.expires_on && new Date(w.expires_on) < new Date(), hospitalId: w.hospital_id, supplierId: w.supplier_id };
+    return { id: r.insertId, ticket_number: ticket, expired: Boolean(w.expired), hospitalId: w.hospital_id, supplierId: w.supplier_id };
   });
   realtime.serviceChanged({ hospitalId: out.hospitalId, supplierId: out.supplierId });
   const { hospitalId: _hid, supplierId: _sid, ...response } = out;
