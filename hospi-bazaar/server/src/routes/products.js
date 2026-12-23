@@ -368,7 +368,7 @@ market.get('/products/compare', authenticate, hospitalMember, asyncHandler(async
   if (new Set(ids).size !== ids.length) throw new ApiError(400, 'Choose distinct products');
 
   const projection = `p.id, p.slug, p.category_id, p.name, p.model_number, p.unit_price, p.gst_rate,
-    p.min_order_qty, p.warranty_months, p.stock_status, p.specifications, c.name AS category_name,
+    p.min_order_qty, p.warranty_months, p.stock_status, p.stock_quantity, p.production_capacity, p.specifications, c.name AS category_name,
     p.supplier_id, s.company_name, s.city AS supplier_city, s.state AS supplier_state`;
   const [rows] = await pool.query(
     `SELECT ${projection} ${FROM} WHERE ${LIVE} AND ${COMPARABLE} AND p.id IN (?)`, [ids]);
@@ -392,12 +392,15 @@ market.get('/products/compare', authenticate, hospitalMember, asyncHandler(async
   const destination = query.quantity ? destinationSchema.parse(query) : null;
   const products = await Promise.all(ids.map(async (id) => {
       const row = byId.get(id);
-      const freight = destination && query.quantity >= row.min_order_qty ? await comparableFreight(pool, {
+      const available = inventory.availableUnits(row);
+      const canQuote = available === null || (available > 0 && query.quantity <= available);
+      const freight = destination && canQuote && query.quantity >= row.min_order_qty ? await comparableFreight(pool, {
         hospitalId: req.user.hospitalId, productId: row.id, supplierId: row.supplier_id, quantity: query.quantity, destination,
       }) : null;
       const prices = freight == null ? null : priceLines([{ ...row, quantity: query.quantity }]);
       return {
-        ...row, specifications: normalizeSpecs(row.specifications), freight,
+        ...row, stock_status: available === 0 ? 'out_of_stock' : row.stock_status,
+        available_units: available, specifications: normalizeSpecs(row.specifications), freight,
         delivered_total: prices ? round2(prices.subtotal + prices.gst_total + freight) : null,
       };
   }));

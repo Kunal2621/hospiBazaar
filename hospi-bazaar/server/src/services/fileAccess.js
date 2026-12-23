@@ -4,7 +4,7 @@
 const { pool } = require('../db');
 const { ApiError } = require('../utils/errors');
 
-const PRIVATE_REF = /^\/files\/([a-f0-9]{32}\.[a-z]+)$/;
+const PRIVATE_REF = /^\/files\/([a-f0-9]{32}\.(?:[a-z]+|mp4))$/;
 const privateName = (url) => PRIVATE_REF.exec(url || '')?.[1] || null;
 
 /**

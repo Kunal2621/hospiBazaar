@@ -26,7 +26,7 @@ const ALLOWED = {
 };
 
 const SERVICE_MEDIA = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'video/mp4': '.mp4' };
-const NAME = /^[a-f0-9]{32}\.[a-z]+$/;
+const NAME = /^[a-f0-9]{32}\.(?:[a-z]+|mp4)$/;
 const isAllowed = (mime) => Object.prototype.hasOwnProperty.call(ALLOWED, mime);
 const isValidName = (name) => NAME.test(name);
 
