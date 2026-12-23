@@ -201,11 +201,16 @@ test('RFQ to completed order, payout, warranty and service request', async () =>
   const wid = w.body.warranties[0].id;
   T.warrantyId = wid;
   assert.equal((await api('patch', `/api/warranties/${wid}`, T.h).send({ serial_number: 'SN-001', installation_date: '2026-11-01' })).status, 200);
-  const sr = await api('post', '/api/service-requests', T.h).send({ ...(await serviceEvidence(api, T.h)), warranty_id: wid, issue_summary: 'Motor makes noise', priority: 'high' });
+  const video = await serviceEvidence(api, T.h, false);
+  const sr = await api('post', '/api/service-requests', T.h).send({ ...video, warranty_id: wid, issue_summary: 'Motor makes noise', priority: 'high' });
   assert.equal(sr.status, 201, JSON.stringify(sr.body));
   assert.match(sr.body.ticket_number, /^HB-SR-\d{6}$/);
   const ticket = await api('get', `/api/service-requests/${sr.body.id}`, T.h);
   assert.equal(ticket.body.request.supplier_verified, 1);
+  assert.equal(ticket.body.media[0].mime_type, 'video/mp4');
+  const videoLink = '/api/uploads/link/' + ticket.body.media[0].stored_name;
+  assert.equal((await api('get', videoLink, T.s1)).status, 200);
+  assert.equal((await api('get', videoLink, T.s2)).status, 403);
   assert.equal((await api('post', `/api/service-requests/${sr.body.id}/updates`, T.s1).send({ message: 'Engineer booked for Monday', status: 'in_progress' })).status, 201);
   assert.equal((await api('post', `/api/service-requests/${sr.body.id}/updates`, T.h).send({ message: 'Thanks', status: 'resolved' })).status, 403);
   assert.equal((await api('post', `/api/service-requests/${sr.body.id}/close`, T.h)).status, 200);

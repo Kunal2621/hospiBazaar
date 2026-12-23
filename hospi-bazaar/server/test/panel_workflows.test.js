@@ -349,6 +349,49 @@ test('External equipment reaches admin, with private evidence and no duplicate t
   assert.equal((await api('get', path, h1.token)).body.request.status, 'acknowledged');
 });
 
+test('Service media enforces exact photo and video limits and keeps attachments private', async () => {
+  const mb = 1024 * 1024;
+  const photoHeader = Buffer.from([0xff, 0xd8, 0xff, 0xdb]);
+  const videoHeader = Buffer.from('00000014667479706d7034320000000069736f6d', 'hex');
+  const upload = (size, type, header, token = h1.token) => {
+    const buffer = Buffer.alloc(size);
+    header.copy(buffer);
+    return api('post', '/api/uploads/service-media', token)
+      .attach('file', buffer, { filename: type === 'video/mp4' ? 'equipment.mp4' : 'equipment.jpg', contentType: type });
+  };
+  assert.equal((await upload(10 * mb + 1, 'image/jpeg', photoHeader)).status, 413);
+  assert.equal((await upload(25 * mb + 1, 'video/mp4', videoHeader)).status, 413);
+  assert.equal((await upload(20, 'video/mp4', photoHeader)).status, 415);
+  assert.equal((await upload(20, 'video/mp4', videoHeader, s1.token)).status, 403);
+
+  const photo = await upload(10 * mb, 'image/jpeg', photoHeader);
+  assert.equal(photo.status, 201, JSON.stringify(photo.body));
+  const video = await upload(25 * mb, 'video/mp4', videoHeader);
+  assert.equal(video.status, 201, JSON.stringify(video.body));
+
+  const submission = {
+    submission_key: require('node:crypto').randomUUID(), issue_summary: 'Inspect equipment', description: 'The motor makes a noise.',
+    external_equipment_name: 'Outside equipment', purchased_month: 1, purchased_year: 2020, visit_fee_acknowledged: true,
+  };
+  const create = (media, changes = {}) => api('post', '/api/service-requests', h1.token).send({ ...submission, media, ...changes });
+  assert.equal((await create([video.body.url])).status, 400);
+  assert.equal((await create([photo.body.url], { visit_fee_acknowledged: false })).status, 400);
+  const created = await create([photo.body.url, video.body.url]);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const videoName = video.body.url.split('/').at(-1);
+  const link = '/api/uploads/link/' + videoName;
+  assert.equal((await api('get', link, h2.token)).status, 403);
+  assert.equal((await api('get', link, s1.token)).status, 403);
+  assert.equal((await request(app).get(video.body.url)).status, 403);
+  assert.equal((await request(app).get('/uploads/' + videoName)).status, 404);
+  const signed = await api('get', link, adminToken);
+  assert.equal(signed.status, 200);
+  const range = await request(app).get(signed.body.url).set('Range', 'bytes=0-19');
+  assert.equal(range.status, 206);
+  assert.equal(range.headers['content-type'], 'video/mp4');
+  assert.equal(range.headers['content-range'], 'bytes 0-19/' + (25 * mb));
+});
+
 test('Transport quotes persist, enforce party access, and charge only the selected supplier cart', async () => {
   const created = [];
   for (const supplier of [s1, s2]) {
@@ -778,6 +821,9 @@ test('New order policy connects stock, GST freight, cancellation refund, commiss
     const winner = outcomes[0].status === 200 ? h1 : h2;
     const winningOrder = winner === h1 ? first : rival;
     const winningPay = outcomes[winner === h1 ? 0 : 1].body;
+    const comparison = assertStatus(await api('get', `/api/products/compare?ids=${bed}`, h2.token), 200);
+    assert.equal(comparison.products[0].stock_status, 'out_of_stock');
+    assert.equal(comparison.products[0].available_units, 0);
     assertStatus(await capture(winner, winningPay), 200);
     const paid = assertStatus(await api('get', `/api/orders/${winningOrder}`, s1.token), 200);
     assert.deepEqual(paid.actions, ['cancel']);

@@ -17,9 +17,12 @@ const upload = multer({
   limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1 },
 });
 
+const MAX_SERVICE_PHOTO_BYTES = 10 * 1024 * 1024;
+const MAX_SERVICE_VIDEO_BYTES = 25 * 1024 * 1024;
 const readServiceMedia = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 0 },
+  // The multipart parser emits its limit event at the limit itself.
+  limits: { fileSize: MAX_SERVICE_VIDEO_BYTES + 1, files: 1, fields: 0 },
 }).single('file');
 
 const readFile = (req, res, next) => {
@@ -73,7 +76,11 @@ router.post('/service-media', authenticate, (req, res, next) => {
   if (!storage.SERVICE_MEDIA[f.mimetype] || storage.detectMime(f.buffer) !== f.mimetype) {
     throw new ApiError(415, 'Choose a valid JPG, PNG, WebP or MP4 file');
   }
-  if (f.mimetype !== 'video/mp4' && f.size > 10 * 1024 * 1024) throw new ApiError(413, 'Service photos must be 10 MB or smaller');
+  if (f.mimetype === 'video/mp4') {
+    if (f.size > MAX_SERVICE_VIDEO_BYTES) throw new ApiError(413, 'Service videos must be 25 MB or smaller');
+  } else if (f.size > MAX_SERVICE_PHOTO_BYTES) {
+    throw new ApiError(413, 'Service photos must be 10 MB or smaller');
+  }
   const saved = await storage.save(f.buffer, f.mimetype, 'private', { serviceMedia: true });
   await pool.query(
     `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility, service_media_for)
