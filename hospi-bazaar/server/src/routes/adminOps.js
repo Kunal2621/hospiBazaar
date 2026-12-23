@@ -268,7 +268,7 @@ router.post('/orders', ops, asyncHandler(async (req, res) => {
             transportQuoteId: snap.transport_quote_id,
             installation: d.installation, service: d.service,
             items: items.map((i) => ({ product_id: i.product_id, negotiation_id: i.negotiation_id, item_name: i.name, model_number: i.model_number,
-              quantity: i.quantity, unit_price: i.unit_price, gst_rate: i.gst_rate, warranty_months: i.warranty_months })),
+              quantity: i.quantity, unit_price: i.unit_price, gst_rate: i.gst_rate, warranty_months: i.warranty_months, dispatch_days: i.dispatch_days })),
           }));
         }
       }

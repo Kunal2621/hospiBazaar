@@ -753,11 +753,24 @@ test('New order policy connects stock, GST freight, cancellation refund, commiss
     assertStatus(await add(h2, bed), 201);
     const cart = assertStatus(await api('get', '/api/cart', h1.token), 200);
     assert.deepEqual(cart.default_freight_by_supplier[s1.supplierId], { rate: 5, amount: 560 });
-    const first = await place(h1, 11760);
+    const [[beforeReview]] = await pool.query('SELECT COUNT(*) AS n FROM orders WHERE hospital_id = ?', [h1.hospitalId]);
+    await pool.query('UPDATE products SET lead_time_days = 10 WHERE id = ?', [trolley]);
+    const changed = await api('post', '/api/cart/checkout', h1.token).send({
+      ...delivery, supplier_id: s1.supplierId, expected_total: 11760, expected_dispatch_days: 9,
+    });
+    assertStatus(changed, 409);
+    assert.equal(changed.body.details.code, 'CART_DISPATCH_CHANGED');
+    assert.equal(changed.body.details.dispatch_days, 10);
+    const [[afterReview]] = await pool.query('SELECT COUNT(*) AS n FROM orders WHERE hospital_id = ?', [h1.hospitalId]);
+    assert.equal(afterReview.n, beforeReview.n);
+    const first = assertStatus(await api('post', '/api/cart/checkout', h1.token).send({
+      ...delivery, supplier_id: s1.supplierId, expected_total: 11760, expected_dispatch_days: 10,
+    }), 201).orders[0].id;
+    await pool.query('UPDATE products SET lead_time_days = 9 WHERE id = ?', [trolley]);
     const rival = await place(h2, 8075.20);
     const firstOrder = assertStatus(await api('get', `/api/orders/${first}`, h1.token), 200).order;
     assert.equal(firstOrder.status, 'payment_pending');
-    assert.equal(firstOrder.promised_dispatch_days, 9);
+    assert.equal(firstOrder.promised_dispatch_days, 10);
 
     // Start payment together. Only one checkout can reserve the last bed.
     const outcomes = await Promise.all([pay(h1, first), pay(h2, rival)]);
