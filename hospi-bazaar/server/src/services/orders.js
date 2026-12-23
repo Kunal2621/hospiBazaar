@@ -420,6 +420,14 @@ async function recordRefundWebhook(conn, { event, refundEntity }) {
       refundEntity.notes.idempotency_key || null,
     ]);
   }
+  if (!ref && refundEntity.payment_id && typeof refundEntity.receipt === 'string') {
+    [[ref]] = await conn.query(
+      `SELECT r.* FROM refunds r JOIN payments p ON p.id = r.payment_id
+        WHERE p.razorpay_payment_id = ? AND r.idempotency_key = ? AND ROUND(r.amount * 100) = ?
+          AND r.cancellation_submission = 'attempted' AND r.razorpay_refund_id IS NULL AND r.status = 'requested'
+        FOR UPDATE`,
+      [refundEntity.payment_id, refundEntity.receipt, refundEntity.amount]);
+  }
   if (!ref && refundEntity.payment_id && !refundEntity.notes?.local_refund_id && !refundEntity.receipt) {
     [[ref]] = await conn.query(
       `SELECT r.* FROM refunds r JOIN payments p ON p.id = r.payment_id
