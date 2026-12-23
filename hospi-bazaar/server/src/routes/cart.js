@@ -189,6 +189,7 @@ const checkoutSchema = z.object({
   delivery_address: str(500), delivery_city: str(100), delivery_state: str(100), delivery_pincode: pincode,
   installation_required: z.boolean().default(false),
   expected_total: z.coerce.number().min(0).optional(),
+  expected_dispatch_days: z.number().int().min(3).max(15).optional(),
   supplier_id: z.coerce.number().int().positive().optional(),
   transport_quote_id: z.coerce.number().int().positive().optional(),
 });
@@ -229,6 +230,10 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
         if (used.n > 0) throw new ApiError(409, `The agreed price for ${r.name} was already used. Remove it to continue.`);
       }
     }
+    const promisedDispatchDays = Math.max(...rows.map((row) => Number(row.lead_time_days || 0)));
+    if (d.expected_dispatch_days !== undefined && promisedDispatchDays !== d.expected_dispatch_days) {
+      return { dispatchChanged: true, promisedDispatchDays };
+    }
     const t = totals(rows);
     const automaticOffer = d.transport_quote_id ? null
       : (await matchingTransportOffers(conn, req.user.hospitalId, new Map([[String(supplierId), rows]])))
@@ -254,7 +259,7 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
         delivery, installation_required: d.installation_required, supplier_id: supplierId,
         transport_quote_id: transportQuoteId || null, freight, default_transport_percent: defaultQuote?.rate ?? null,
         items: rows.map((r) => ({ product_id: r.product_id, name: r.name, model_number: r.model_number, supplier_id: r.supplier_id, supplier_name: r.supplier_name,
-          quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months, negotiation_id: r.negotiation_id })),
+          quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months, dispatch_days: r.lead_time_days, negotiation_id: r.negotiation_id })),
       };
       const [r] = await conn.query(
         `INSERT INTO manual_order_requests (hospital_id, requested_by, source, cart_snapshot, total_amount) VALUES (?, ?, 'cart', ?, ?)`,
@@ -271,11 +276,15 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
       installationRequired: d.installation_required, freight, transportQuoteId,
       defaultTransportPercent: defaultQuote?.rate,
       items: rows.map((r) => ({ product_id: r.product_id, negotiation_id: r.negotiation_id, item_name: r.name, model_number: r.model_number,
-        quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months })),
+        quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months, dispatch_days: r.lead_time_days })),
     });
     await conn.query('DELETE FROM cart_items WHERE cart_id = ? AND id IN (?)', [cid, rows.map((row) => row.id)]);
     return { manual: false, orders: [created], supplierIds: [supplierId] };
   });
+  if (out.dispatchChanged) {
+    throw new ApiError(409, 'The dispatch time changed. Review the updated cart before placing the order.',
+      { code: 'CART_DISPATCH_CHANGED', dispatch_days: out.promisedDispatchDays || null });
+  }
   if (out.stale) {
     throw new ApiError(
       409,

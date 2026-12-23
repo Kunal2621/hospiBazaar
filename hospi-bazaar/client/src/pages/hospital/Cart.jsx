@@ -88,6 +88,7 @@ export default function Cart() {
     try {
       const r = await api('/cart/checkout', { method: 'POST', body: {
         ...f, supplier_id: supplierId, transport_quote_id: selectedOffer?.id, expected_total: total,
+        expected_dispatch_days: dispatchDays >= 3 && dispatchDays <= 15 ? dispatchDays : undefined,
       } });
       if (r.manual) { setManual(r); await reload(); return; }
       toast('Order placed');
@@ -95,7 +96,7 @@ export default function Cart() {
     } catch (err) {
       if (outcome.uncertain(err)) return;
       if (err instanceof ApiError && err.details?.code === 'HOSPITAL_NOT_VERIFIED') setGate(true);
-      else if (err instanceof ApiError && err.details?.code === 'CART_PRICE_CHANGED') {
+      else if (err instanceof ApiError && ['CART_PRICE_CHANGED', 'CART_DISPATCH_CHANGED'].includes(err.details?.code)) {
         await reload();
         setErrs({ form: err.message });
       }
