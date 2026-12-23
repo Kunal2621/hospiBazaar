@@ -855,12 +855,39 @@ test('New order policy connects stock, GST freight, cancellation refund, commiss
     assertStatus(await api('post', `/api/orders/${late}/cancel`, h1.token).send({}), 409);
     assertStatus(await api('post', `/api/orders/${late}/cancel`, s1.token).send({}), 409);
     for (let i = 0; i < 2; i++) assertStatus(await api('post', `/api/orders/${late}/cancel`, s1.token).send({ accepted_fee_paise: 56000 }), 200);
-    await jobs.runAll();
+    const payments = require('../src/services/payments');
+    const orders = require('../src/services/orders');
+    const { withTransaction } = require('../src/db');
+    const originalRefund = payments.refundPayment;
+    let refundCalls = 0;
+    payments.refundPayment = async ({ razorpayPaymentId, amount, receipt, notes }) => {
+      refundCalls++;
+      const [[intent]] = await pool.query('SELECT id, idempotency_key FROM refunds WHERE cancellation_order_id = ?', [late]);
+      assert.deepEqual(notes, { local_refund_id: String(intent.id), idempotency_key: intent.idempotency_key });
+      assert.equal(receipt, intent.idempotency_key);
+      // A processed webhook may arrive before the submit request returns. Exercise receipt correlation even without notes.
+      const event = { event: 'refund.processed', refundEntity: {
+        id: 'rfnd_early_cancellation', payment_id: razorpayPaymentId, amount: Math.round(amount * 100), status: 'processed', receipt,
+      } };
+      const accept = () => withTransaction((conn) => orders.recordRefundWebhook(conn, event));
+      assert.equal((await accept()).refundId, intent.id);
+      assert.equal((await accept()).refundId, intent.id);
+      throw Object.assign(new Error('Synthetic lost refund response'), { ambiguous: true });
+    };
+    try {
+      await jobs.runAll();
+      await jobs.runAll();
+    } finally {
+      payments.refundPayment = originalRefund;
+    }
+    assert.equal(refundCalls, 1);
     const debt = assertStatus(await api('get', '/api/supplier/wallet', s1.token), 200);
     assert.equal(Number(debt.balance_paise), -56000);
     assert.equal(debt.withdrawable_paise, 0);
     const fullRefund = assertStatus(await api('get', `/api/orders/${late}`, h1.token), 200);
+    assert.equal(fullRefund.refunds.length, 1);
     assert.equal(fullRefund.refunds[0].amount, 11760);
+    assert.equal(fullRefund.refunds[0].status, 'processed');
 
     const dispatched = await paidOrder();
     assertStatus(await api('post', `/api/orders/${dispatched}/dispatch`, s1.token).send(dispatch), 200);

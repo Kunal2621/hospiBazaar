@@ -71,7 +71,7 @@ async function submitQueuedRefunds() {
     if (claim.affectedRows !== 1) continue;
     try {
       const result = await payments.refundPayment({ razorpayPaymentId: task.razorpay_payment_id, amount: task.amount,
-        idempotencyKey: task.idempotency_key, receipt: task.idempotency_key, notes: { refund_id: String(task.id) } });
+        idempotencyKey: task.idempotency_key, receipt: task.idempotency_key, notes: { local_refund_id: String(task.id), idempotency_key: task.idempotency_key } });
       if (!result?.id) throw new Error('Refund response needs reconciliation');
       await saveProviderOutcome(task, result);
     } catch (error) {
