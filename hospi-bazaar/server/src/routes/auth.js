@@ -46,8 +46,6 @@ const hospitalSchema = z.object({
     contact_person_designation: str(100),
     contact_person_mobile: userSchema.shape.mobile,
     contact_person_email: email,
-    gstin,
-    pan,
   }),
   user: userSchema,
   terms_accepted: termsTrue,
@@ -69,11 +67,11 @@ router.post('/register/hospital', asyncHandler(async (req, res) => {
     const [hr] = await conn.query(
       `INSERT INTO hospitals (hospital_name, hospital_type, registration_number, registered_address, city, state,
          pincode, phone, email, website, contact_person_name, contact_person_designation, contact_person_mobile,
-         contact_person_email, gstin, pan, account_status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+         contact_person_email, account_status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
       [h.hospital_name, h.hospital_type, h.registration_number, h.registered_address, h.city, h.state, h.pincode,
         h.phone, h.email, h.website ?? null, h.contact_person_name, h.contact_person_designation,
-        h.contact_person_mobile, h.contact_person_email, h.gstin, h.pan]
+        h.contact_person_mobile, h.contact_person_email]
     );
     await conn.query(
       `INSERT INTO hospital_users (hospital_id, user_id, full_name, mobile, email, role)

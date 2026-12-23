@@ -5,6 +5,9 @@ const nodemailer = require('nodemailer');
 const config = require('./config');
 const { pool, withTransaction, createLockConnection } = require('./db');
 const orders = require('./services/orders');
+const cancellation = require('./services/cancellation');
+const inventory = require('./services/inventory');
+const payments = require('./services/payments');
 const notify = require('./services/notify');
 const realtime = require('./services/realtime');
 const { sweepExpired } = require('./routes/negotiations');
@@ -132,9 +135,105 @@ async function withJobLock(lockName, fn) {
   }
 }
 
+async function releaseAbandonedCheckouts() {
+  const [rows] = await pool.query(
+    `SELECT o.id, latest.id AS payment_id, latest.razorpay_order_id AS gateway_order
+       FROM orders o LEFT JOIN payments latest ON latest.id = (SELECT MAX(p.id) FROM payments p WHERE p.order_id = o.id)
+      WHERE o.order_policy_version = 2 AND o.status = 'payment_pending' AND o.stock_hold_until IS NOT NULL
+        AND (o.stock_hold_until <= NOW(3) OR latest.status = 'failed')
+        AND NOT EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id AND p.status IN ('captured','partially_refunded','refunded'))
+      ORDER BY o.id LIMIT 40`);
+  for (const candidate of rows) {
+    if (candidate.gateway_order && !payments.isMock()) {
+      let attempts;
+      try { attempts = await payments.fetchOrderPayments(candidate.gateway_order); }
+      catch { continue; }
+      if (attempts.some((attempt) => attempt.status !== 'failed')) continue;
+    }
+    await withTransaction(async (conn) => {
+      const [[order]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [candidate.id]);
+      if (order.status !== 'payment_pending' || !order.stock_hold_until) return;
+      const [[latest]] = await conn.query('SELECT id, status FROM payments WHERE order_id = ? ORDER BY id DESC LIMIT 1', [order.id]);
+      if ((latest?.id ?? null) !== candidate.payment_id) return;
+      const expired = +order.stock_hold_until <= Date.now();
+      if (!expired && latest?.status !== 'failed') return;
+      const [[paid]] = await conn.query(
+        "SELECT id FROM payments WHERE order_id = ? AND status IN ('captured','partially_refunded','refunded') LIMIT 1", [order.id]);
+      if (paid) return;
+      await cancellation.cancel(conn, order, { actor: null, side: 'admin', reason: expired ? 'Checkout expired before payment' : 'Payment failed' });
+    });
+  }
+  return rows.length;
+}
+
+async function notifySupplierWorkCanStart() {
+  const [rows] = await pool.query(
+    `SELECT id FROM orders WHERE order_policy_version = 2 AND status = 'paid'
+      AND work_notice_sent_at IS NULL AND cancellation_closes_at <= NOW(3) ORDER BY id LIMIT 50`);
+  for (const { id } of rows) await withTransaction(async (conn) => {
+    const [[order]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [id]);
+    if (order.status !== 'paid' || order.work_notice_sent_at || !order.cancellation_closes_at || +order.cancellation_closes_at > Date.now()) return;
+    await notify.toSupplier(conn, order.supplier_id, { event: 'order_work_open', title: `You can start work on ${order.order_number}`,
+      body: 'The 24-hour cancellation window has closed.', entityType: 'order', entityId: id });
+    await conn.query('UPDATE orders SET work_notice_sent_at = NOW() WHERE id = ?', [id]);
+  });
+  return rows.length;
+}
+
+async function flagOverdueOrders() {
+  const [rows] = await pool.query(
+    `SELECT o.id FROM orders o LEFT JOIN overdue_order_reviews r ON r.order_id = o.id
+      WHERE o.order_policy_version = 2 AND o.status = 'paid' AND o.dispatch_due_at < NOW(3) AND r.order_id IS NULL
+      ORDER BY o.id LIMIT 50`);
+  for (const { id } of rows) await withTransaction(async (conn) => {
+    const [[order]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [id]);
+    if (order.status !== 'paid' || !order.dispatch_due_at || +order.dispatch_due_at >= Date.now()) return;
+    const [saved] = await conn.query('INSERT IGNORE INTO overdue_order_reviews (order_id) VALUES (?)', [id]);
+    if (!saved.affectedRows) return;
+    await notify.toAdmins(conn, { event: 'order_dispatch_overdue', title: `Dispatch overdue for ${order.order_number}`,
+      body: 'Contact the supplier and review the order before deciding whether to cancel.',
+      entityType: 'order', entityId: id }, ['super_admin', 'support']);
+    await notify.toHospital(conn, order.hospital_id, { event: 'order_dispatch_under_review', title: `HospiBazaar is reviewing ${order.order_number}`,
+      body: 'The promised dispatch date has passed.', entityType: 'order', entityId: id });
+  });
+  return rows.length;
+}
+
+async function remindOutOfStock() {
+  const [rows] = await pool.query(
+    `SELECT id FROM products WHERE status = 'approved' AND
+      ((stock_status = 'made_to_order' AND production_capacity = 0) OR
+        (stock_status <> 'made_to_order' AND stock_quantity = 0) OR
+        (stock_status = 'out_of_stock' AND stock_quantity IS NOT NULL))
+      AND (stock_last_reminded_on IS NULL OR stock_last_reminded_on < DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE))
+      ORDER BY id LIMIT 100`);
+  for (const { id } of rows) await withTransaction(async (conn) => {
+    const [[p]] = await conn.query(
+      `SELECT *, (stock_last_reminded_on = DATE(UTC_TIMESTAMP() + INTERVAL 330 MINUTE)) AS already_reminded FROM products WHERE id = ? FOR UPDATE`, [id]);
+    if (p?.status === 'approved' && inventory.availableUnits(p) === 0 && !p.already_reminded) await inventory.sendRestockNotice(conn, p);
+  });
+  return rows.length;
+}
+
+async function collectLateCancellationRefunds() {
+  const [rows] = await pool.query(
+    `SELECT DISTINCT c.order_id FROM order_cancellations c JOIN payments p ON p.order_id = c.order_id
+       WHERE p.status IN ('captured','partially_refunded') AND NOT EXISTS
+         (SELECT 1 FROM refunds r WHERE r.payment_id = p.id AND r.cancellation_order_id = c.order_id)
+      ORDER BY c.order_id LIMIT 40`);
+  for (const row of rows) await withTransaction(async (conn) => {
+    await conn.query('SELECT id FROM orders WHERE id = ? FOR UPDATE', [row.order_id]);
+    const [[record]] = await conn.query('SELECT * FROM order_cancellations WHERE order_id = ?', [row.order_id]);
+    await cancellation.queueRefunds(conn, row.order_id, record.actor_user_id, record.reason);
+  });
+  return rows.length;
+}
+
 async function runSweep() {
   const out = {};
-  for (const [name, fn] of Object.entries({ negotiations: sweepExpired, quotations: expireQuotations, deliveries: autoConfirmDeliveries, overduePayouts: flagOverduePayouts })) {
+  for (const [name, fn] of Object.entries({ negotiations: sweepExpired, quotations: expireQuotations, deliveries: autoConfirmDeliveries, overduePayouts: flagOverduePayouts,
+    checkoutExpiry: releaseAbandonedCheckouts, workStart: notifySupplierWorkCanStart, overdueOrders: flagOverdueOrders,
+    restock: remindOutOfStock, lateCancellationPayments: collectLateCancellationRefunds, cancellationRefunds: cancellation.submitQueuedRefunds })) {
     try { out[name] = await fn(); } catch (e) { console.error(`Job ${name} failed:`, e.message); }
   }
   return out;

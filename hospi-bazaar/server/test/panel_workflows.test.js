@@ -1,4 +1,5 @@
 'use strict';
+const { listingDetails, serviceEvidence } = require('./fixtures/portalPlan');
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -88,10 +89,11 @@ after(async () => {
   await pool.end();
 });
 
-async function approvedProduct(supplier, tag) {
+async function approvedProduct(supplier, tag, fields = {}) {
   const created = await api('post', '/api/supplier/products', supplier.token).send({
+    ...listingDetails,
     category_id: catId, brand: 'PanelMed', name: `QA ${tag} ${run}`, model_number: `QA-${tag}`,
-    unit_price: 80000, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
+    unit_price: 80000, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12, ...fields,
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const id = created.body.id;
@@ -115,7 +117,7 @@ test('HB-QA-001: parallel negotiation starts produce one thread, offer and notif
   const [[counts]] = await pool.query(
     `SELECT (SELECT COUNT(*) FROM negotiation_messages WHERE negotiation_id = ?) AS offers,
             (SELECT COUNT(*) FROM notifications WHERE entity_type = 'negotiation' AND entity_id = ?
-               AND event_type = 'negotiation_offer') AS notifications`,
+               AND event_type = 'negotiation_offer' AND channel = 'in_app') AS notifications`,
     [id, id]
   );
   assert.deepEqual(counts, { offers: 1, notifications: 1 });
@@ -270,6 +272,7 @@ test('HB-05: normalizeSpecs handles objects, JSON strings, empty, and malformed 
   assert.deepEqual(normalizeSpecs(['a', 'b']), {});
 
   const created = await api('post', '/api/supplier/products', s1.token).send({
+    ...listingDetails,
     category_id: catId, brand: 'PanelMed', name: `Spec Bed ${run}`, model_number: 'SB-1',
     specifications: { Motors: '5', Capacity: '250 kg' }, unit_price: 80000, gst_rate: 12,
     stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
@@ -325,12 +328,14 @@ test('External equipment reaches admin, with private evidence and no duplicate t
     [h1.hospitalId, engineer.insertId, email]);
   const login = await api('post', '/api/auth/login').send({ email, password: 'Pass1234' });
   assert.equal(login.status, 200);
-  const name = `${require('node:crypto').randomBytes(16).toString('hex')}.jpg`;
-  await pool.query(
-    `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility)
-     VALUES (?, 'test.jpg', ?, 'image/jpeg', 100, 'private')`, [engineer.insertId, name]);
-  const body = { external_equipment_name: 'External monitor', description: 'Screen does not turn on', issue_summary: 'Display fault', equipment_photo_url: `/files/${name}` };
-  assert.equal((await api('post', '/api/service-requests', h1.token).send(body)).status, 403);
+  const evidence = await serviceEvidence(api, login.body.token);
+  const name = evidence.media[0].split('/').at(-1);
+  const body = { ...evidence, external_equipment_name: 'External monitor', issue_summary: 'Display fault',
+    purchased_month: 1, purchased_year: 2020, visit_fee_acknowledged: true };
+  assert.equal((await api('post', '/api/service-requests', h1.token).send(body)).status, 400);
+  assert.equal((await api('post', '/api/service-requests', h1.token).send({
+    ...body, ...(await serviceEvidence(api, h1.token)),
+  })).status, 201);
   const created = await api('post', '/api/service-requests', login.body.token).send(body);
   assert.equal(created.status, 201, JSON.stringify(created.body));
   assert.equal(created.body.routed_to, 'admin');
@@ -348,6 +353,7 @@ test('Transport quotes persist, enforce party access, and charge only the select
   const created = [];
   for (const supplier of [s1, s2]) {
     const product = await api('post', '/api/supplier/products', supplier.token).send({
+      ...listingDetails,
       category_id: catId, brand: 'PanelMed', name: `Transport Table ${supplier.supplierId} ${run}`,
       unit_price: 1000, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1,
     });
@@ -440,10 +446,12 @@ test('Dispatch settlement freezes bank credit on an India working-day calendar a
   }
   try {
     const product = await api('post', '/api/supplier/products', s1.token).send({
+      ...listingDetails,
       category_id: catId, brand: 'PanelMed', name: `Dispatch Table ${run}`, specifications: { Capacity: '250 kg' },
-      unit_price: 1001, gst_rate: 0, stock_status: 'in_stock', min_order_qty: 1,
+      unit_price: 1001, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1,
     });
     assert.equal(product.status, 201);
+    await pool.query('UPDATE products SET gst_rate = 0 WHERE id = ?', [product.body.id]);
     const pid = product.body.id;
     await api('post', `/api/supplier/products/${pid}/submit`, s1.token);
     await api('post', `/api/admin/products/${pid}/approve`, adminToken);
@@ -627,10 +635,12 @@ test('HB-09: platform_fee earned excludes held/disputed and reversed/refunded or
   // Create a product priced so 3% fee on subtotal 500,000 = 15,000 and 500,001 = 15,000.03
   const createProd = async (unitPrice, tag) => {
     const p = await api('post', '/api/supplier/products', s1.token).send({
+      ...listingDetails,
       category_id: catId, brand: 'PanelMed', name: `FeeProd ${tag} ${run}`,
-      unit_price: unitPrice, gst_rate: 0, stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
+      unit_price: unitPrice, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
     });
     assert.equal(p.status, 201);
+    await pool.query('UPDATE products SET gst_rate = 0 WHERE id = ?', [p.body.id]);
     await api('post', `/api/supplier/products/${p.body.id}/submit`, s1.token);
     await api('post', `/api/admin/products/${p.body.id}/approve`, adminToken);
     return p.body.id;
@@ -697,4 +707,182 @@ test('HB-09: platform_fee earned excludes held/disputed and reversed/refunded or
   wsum.eachRow((r) => { rows[r.getCell(1).value] = r.getCell(2).value; });
   assert.equal(rows['Platform fee earned (completed)'].result, summary.money.platform_fee);
   assert.equal(rows['Platform fee pending (held)'].result, summary.money.platform_fee_pending);
+});
+
+test('New order policy connects stock, GST freight, cancellation refund, commission and wallet across all portals', async () => {
+  const settings = require('../src/services/settings');
+  const jobs = require('../src/jobs');
+  const assertStatus = (response, status) => {
+    assert.equal(response.status, status, JSON.stringify(response.body));
+    return response.body;
+  };
+  const flag = async (value) => {
+    await pool.query("UPDATE platform_settings SET setting_value = ? WHERE setting_key = 'new_order_policy'", [value]);
+    settings.clear();
+  };
+  await flag('true');
+  await pool.query("UPDATE hospitals SET verification_status = 'verified' WHERE id IN (?)", [[h1.hospitalId, h2.hospitalId]]);
+  const delivery = { delivery_address: '25 QA Road', delivery_city: 'Bhopal', delivery_state: 'Madhya Pradesh', delivery_pincode: '462001' };
+  const add = (hospital, productId) => api('post', '/api/cart/items', hospital.token).send({ product_id: productId, quantity: 1 });
+  const place = async (hospital, expectedTotal) => {
+    const order = assertStatus(await api('post', '/api/cart/checkout', hospital.token).send({
+      ...delivery, supplier_id: s1.supplierId, expected_total: expectedTotal,
+    }), 201).orders[0];
+    return order.id;
+  };
+  const pay = (hospital, orderId) => api('post', `/api/orders/${orderId}/pay`, hospital.token);
+  const capture = (hospital, payResponse) => api('post', '/api/payments/mock-capture', hospital.token).send({
+    razorpay_order_id: payResponse.razorpay_order_id,
+  });
+  async function dispatchEvidence() {
+    return assertStatus(await api('post', '/api/uploads', s1.token)
+      .attach('file', Buffer.from('%PDF-1.4\nDispatch evidence\n%%EOF'), { filename: 'proof.pdf', contentType: 'application/pdf' }), 201).url;
+  }
+
+  try {
+    const missing = await api('post', '/api/supplier/products', s1.token).send({
+      ...listingDetails, category_id: catId, name: 'Invalid catalog item', brand: ' ', gst_rate: 5, unit_price: 1000, stock_status: 'in_stock',
+    });
+    assertStatus(missing, 400);
+    assert.ok(missing.body.fields.brand && missing.body.fields.gst_rate);
+
+    const bed = await approvedProduct(s1, 'Order policy bed', { unit_price: 7000, default_transport_percent: 3, stock_quantity: 1, lead_time_days: 3 });
+    const trolley = await approvedProduct(s1, 'Order policy trolley', { unit_price: 3000, default_transport_percent: 5, stock_quantity: 1, lead_time_days: 9 });
+    assertStatus(await add(h1, bed), 201);
+    assertStatus(await add(h1, trolley), 201);
+    assertStatus(await add(h2, bed), 201);
+    const cart = assertStatus(await api('get', '/api/cart', h1.token), 200);
+    assert.deepEqual(cart.default_freight_by_supplier[s1.supplierId], { rate: 5, amount: 560 });
+    const first = await place(h1, 11760);
+    const rival = await place(h2, 8075.20);
+    const firstOrder = assertStatus(await api('get', `/api/orders/${first}`, h1.token), 200).order;
+    assert.equal(firstOrder.status, 'payment_pending');
+    assert.equal(firstOrder.promised_dispatch_days, 9);
+
+    // Start payment together. Only one checkout can reserve the last bed.
+    const outcomes = await Promise.all([pay(h1, first), pay(h2, rival)]);
+    assert.deepEqual(outcomes.map(r => r.status).sort(), [200, 409]);
+    const winner = outcomes[0].status === 200 ? h1 : h2;
+    const winningOrder = winner === h1 ? first : rival;
+    const winningPay = outcomes[winner === h1 ? 0 : 1].body;
+    assertStatus(await capture(winner, winningPay), 200);
+    const paid = assertStatus(await api('get', `/api/orders/${winningOrder}`, s1.token), 200);
+    assert.deepEqual(paid.actions, ['cancel']);
+    assert.equal(+new Date(paid.order.cancellation_closes_at) - +new Date(paid.order.fully_paid_at), 86400000);
+    const proof = await dispatchEvidence();
+    const dispatch = { carrier_name: 'Test carrier', supplier_invoice_number: 'INV-ORDER-POLICY',
+      tracking_reference: 'TEST-TRACK', dispatch_evidence_url: proof };
+    assertStatus(await api('post', `/api/orders/${winningOrder}/dispatch`, s1.token).send(dispatch), 409);
+    assertStatus(await api('post', `/api/orders/${winningOrder}/cancel`, winner.token).send({}), 200);
+    await jobs.runAll();
+
+    const refunded = assertStatus(await api('get', `/api/orders/${winningOrder}`, winner.token), 200);
+    assert.equal(refunded.refunds[0].status, 'processed');
+    assert.equal(refunded.refunds[0].amount, paid.order.total_amount);
+    const [[restored]] = await pool.query('SELECT stock_quantity FROM products WHERE id = ?', [bed]);
+    assert.equal(restored.stock_quantity, 1);
+
+    async function paidOrder() {
+      assertStatus(await add(h1, bed), 201);
+      assertStatus(await add(h1, trolley), 201);
+      const id = await place(h1, 11760);
+      const payment = assertStatus(await pay(h1, id), 200);
+      assertStatus(await capture(h1, payment), 200);
+      await pool.query('UPDATE orders SET cancellation_closes_at = NOW(3) - INTERVAL 1 SECOND WHERE id = ?', [id]);
+      return id;
+    }
+
+    const late = await paidOrder();
+    assertStatus(await api('post', `/api/orders/${late}/cancel`, h1.token).send({}), 409);
+    assertStatus(await api('post', `/api/orders/${late}/cancel`, s1.token).send({}), 409);
+    for (let i = 0; i < 2; i++) assertStatus(await api('post', `/api/orders/${late}/cancel`, s1.token).send({ accepted_fee_paise: 56000 }), 200);
+    await jobs.runAll();
+    const debt = assertStatus(await api('get', '/api/supplier/wallet', s1.token), 200);
+    assert.equal(Number(debt.balance_paise), -56000);
+    assert.equal(debt.withdrawable_paise, 0);
+    const fullRefund = assertStatus(await api('get', `/api/orders/${late}`, h1.token), 200);
+    assert.equal(fullRefund.refunds[0].amount, 11760);
+
+    const dispatched = await paidOrder();
+    assertStatus(await api('post', `/api/orders/${dispatched}/dispatch`, s1.token).send(dispatch), 200);
+    const grossNet = assertStatus(await api('get', `/api/orders/${dispatched}`, s1.token), 200).payout;
+    assert.equal(grossNet.platform_fee, 560);
+    assert.equal(grossNet.net_amount, 11200);
+    const available = assertStatus(await api('get', '/api/supplier/wallet', s1.token), 200);
+    assert.equal(available.withdrawable_paise, 1064000);
+    const req = { request_key: require('node:crypto').randomUUID(), amount_paise: 1000000 };
+    const withdrawal = assertStatus(await api('post', '/api/supplier/wallet/withdrawals', s1.token).send(req), 201);
+    assert.equal(assertStatus(await api('post', '/api/supplier/wallet/withdrawals', s1.token).send(req), 201).id, withdrawal.id);
+    const resolve = (body) => api('post', `/api/admin/wallet/withdrawals/${withdrawal.id}`, adminToken).send(body);
+    assertStatus(await resolve({ action: 'approve' }), 200);
+    assertStatus(await api('get', `/api/admin/wallet/withdrawals/${withdrawal.id}/bank-details`, s1.token), 403);
+    const transfer = assertStatus(await api('get', `/api/admin/wallet/withdrawals/${withdrawal.id}/bank-details`, adminToken), 200);
+    assert.equal(transfer.ifsc, 'HDFC0001234');
+    assertStatus(await resolve({ action: 'record_paid', bank_reference: 'QA-FIRST-WITHDRAWAL' }), 200);
+    assert.equal(assertStatus(await api('get', '/api/supplier/wallet', s1.token), 200).withdrawable_paise, 64000);
+    assert.equal(assertStatus(await api('get', '/api/supplier/wallet', s2.token), 200).withdrawable_paise, 0);
+
+    const custom = await approvedProduct(s1, 'Made to order', {
+      stock_status: 'made_to_order', stock_quantity: 0, production_capacity: 1,
+      default_transport_percent: 0, unit_price: 1000, lead_time_days: 7, gst_rate: 18, warranty_months: 60,
+    });
+    assertStatus(await add(h1, custom), 201);
+    const abandoned = await place(h1, 1180);
+    assertStatus(await pay(h1, abandoned), 200);
+    assertStatus(await add(h2, custom), 409);
+    const [[initialAlert]] = await pool.query(
+      "SELECT COUNT(*) AS n FROM notifications WHERE entity_id = ? AND event_type = 'product_out_of_stock' AND channel = 'in_app'", [custom]);
+    assert.equal(initialAlert.n, 1);
+    await pool.query('UPDATE products SET stock_last_reminded_on = CURDATE() - INTERVAL 1 DAY WHERE id = ?', [custom]);
+    await jobs.runAll();
+    await jobs.runAll();
+    const [[reminders]] = await pool.query(
+      "SELECT COUNT(*) AS n FROM notifications WHERE entity_id = ? AND event_type = 'product_out_of_stock' AND channel = 'in_app'", [custom]);
+    assert.equal(reminders.n, 2);
+    await pool.query('UPDATE orders SET stock_hold_until = NOW(3) - INTERVAL 1 SECOND WHERE id = ?', [abandoned]);
+    await jobs.runAll();
+    const [[expired]] = await pool.query('SELECT status FROM orders WHERE id = ?', [abandoned]);
+    assert.equal(expired.status, 'cancelled');
+    assertStatus(await add(h2, custom), 201);
+    const overdue = await place(h2, 1180);
+    const customPay = assertStatus(await pay(h2, overdue), 200);
+    assertStatus(await capture(h2, customPay), 200);
+    await pool.query('UPDATE orders SET cancellation_closes_at = NOW(3) - INTERVAL 8 DAY, dispatch_due_at = NOW(3) - INTERVAL 1 DAY WHERE id = ?', [overdue]);
+    await jobs.runAll();
+    const [[openReview]] = await pool.query('SELECT status FROM overdue_order_reviews WHERE order_id = ?', [overdue]);
+    assert.equal(openReview.status, 'open');
+    const [[stillPaid]] = await pool.query('SELECT status FROM orders WHERE id = ?', [overdue]);
+    assert.equal(stillPaid.status, 'paid');
+    assertStatus(await api('post', `/api/admin/wallet/overdue-orders/${overdue}`, adminToken).send({
+      action: 'cancel', supplier_at_fault: false, note: 'Order cancelled after admin review.',
+    }), 200);
+    await jobs.runAll();
+    assert.equal(assertStatus(await api('get', `/api/orders/${overdue}`, h2.token), 200).refunds[0].amount, 1180);
+    const [[penalty]] = await pool.query('SELECT COUNT(*) AS n FROM supplier_penalties WHERE order_id = ?', [overdue]);
+    assert.equal(penalty.n, 0);
+
+    const manual = assertStatus(await api('post', '/api/admin/orders', adminToken).send({
+      ...delivery, hospital_id: h1.hospitalId, supplier_id: s1.supplierId,
+      items: [{ item_name: 'Custom retrofit', dispatch_days: 7, warranty_months: 12, quantity: 1, unit_price: 1000, gst_rate: 12 }],
+    }), 201).orders[0].id;
+    const record = (amount, reference) => api('post', `/api/admin/orders/${manual}/payments`, adminToken).send({ amount, reference });
+    const part = assertStatus(await record(400, 'QA-PART-1'), 201);
+    assert.equal(part.paid, false);
+    assert.equal(part.balance, 720);
+    assert.equal(assertStatus(await record(400, 'QA-PART-1'), 201).balance, 720);
+    assert.equal(assertStatus(await api('get', `/api/orders/${manual}`, h1.token), 200).order.cancellation_closes_at, null);
+    assert.equal(assertStatus(await record(720, 'QA-PART-2'), 201).paid, true);
+    assertStatus(await record(719, 'QA-PART-2'), 409);
+    assertStatus(await api('post', `/api/orders/${manual}/cancel`, h1.token).send({}), 200);
+    const refunds = assertStatus(await api('get', `/api/orders/${manual}`, adminToken), 200).refunds;
+    assert.equal(refunds.length, 2);
+    assert.ok(refunds.every(r => r.refund_channel === 'offline' && r.status === 'requested'));
+    for (const r of refunds) assertStatus(await api('post', `/api/admin/wallet/cancellation-refunds/${r.id}`, adminToken)
+      .send({ action: 'record_offline', reference: `QA-OFFLINE-REFUND-${r.id}` }), 200);
+    const completed = assertStatus(await api('get', `/api/orders/${manual}`, h1.token), 200).refunds;
+    assert.equal(completed.reduce((sum,r) => sum + (r.status === 'processed' ? r.amount : 0), 0), 1120);
+  } finally {
+    await flag('false');
+    await pool.query("UPDATE hospitals SET verification_status = 'unverified' WHERE id IN (?)", [[h1.hospitalId, h2.hospitalId]]);
+  }
 });

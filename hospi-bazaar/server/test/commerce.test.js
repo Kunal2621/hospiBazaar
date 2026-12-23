@@ -1,4 +1,5 @@
 'use strict';
+const { listingDetails, serviceEvidence } = require('./fixtures/portalPlan');
 
 // End-to-end commerce flows against a real database (see api.test.js for how to prepare it).
 const { test, before, after } = require('node:test');
@@ -70,6 +71,7 @@ async function registerSupplier(tag, gstin) {
 }
 
 const productBody = (over = {}) => ({
+  ...listingDetails,
   category_id: catId, brand: 'Acme', name: `ICU Bed ${run}`, model_number: 'ICU-1', short_description: 'Five function ICU bed',
   specifications: { Motors: '5' }, unit_price: 100000, gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1,
   warranty_months: 12, installation_available: false, logistics_type: 'large_equipment', ...over,
@@ -199,7 +201,7 @@ test('RFQ to completed order, payout, warranty and service request', async () =>
   const wid = w.body.warranties[0].id;
   T.warrantyId = wid;
   assert.equal((await api('patch', `/api/warranties/${wid}`, T.h).send({ serial_number: 'SN-001', installation_date: '2026-11-01' })).status, 200);
-  const sr = await api('post', '/api/service-requests', T.h).send({ warranty_id: wid, issue_summary: 'Motor makes noise', priority: 'high' });
+  const sr = await api('post', '/api/service-requests', T.h).send({ ...(await serviceEvidence(api, T.h)), warranty_id: wid, issue_summary: 'Motor makes noise', priority: 'high' });
   assert.equal(sr.status, 201, JSON.stringify(sr.body));
   assert.match(sr.body.ticket_number, /^HB-SR-\d{6}$/);
   const ticket = await api('get', `/api/service-requests/${sr.body.id}`, T.h);
@@ -229,7 +231,7 @@ test('HB-QA-005: service requests and the warranty list agree across midnight in
     const list = await api('get', '/api/warranties', T.h);
     assert.equal(list.status, 200);
     assert.equal(list.body.warranties.find((row) => row.id === id).expired, expected);
-    const ticket = await api('post', '/api/service-requests', T.h).send({ warranty_id: id, issue_summary: 'Warranty expiry check' });
+    const ticket = await api('post', '/api/service-requests', T.h).send({ ...(await serviceEvidence(api, T.h)), warranty_id: id, issue_summary: 'Warranty expiry check' });
     assert.equal(ticket.status, 201, JSON.stringify(ticket.body));
     assert.equal(ticket.body.expired, expected);
     const [[saved]] = await pool.query('SELECT warranty_id FROM service_requests WHERE id = ?', [ticket.body.id]);
@@ -289,6 +291,8 @@ test('negotiation, price lock and cart checkout', async () => {
 });
 
 test('order above the online cap becomes a manual order with offline payments', async () => {
+  // Exercise a legacy listing with a manually confirmed freight amount.
+  await pool.query('UPDATE products SET default_transport_percent = NULL WHERE id = ?', [T.pid]);
   assert.equal((await api('post', '/api/cart/items', T.h).send({ product_id: T.pid, quantity: 5 })).status, 201);
   const cart = await api('get', '/api/cart', T.h);
   assert.equal(cart.body.over_cap, true);
@@ -326,6 +330,7 @@ test('order above the online cap becomes a manual order with offline payments', 
   assert.equal(p2.body.paid, true);
   assert.equal((await api('get', `/api/orders/${id}`, T.s1)).body.order.status, 'paid');
   T.manualOrder = id;
+  await pool.query('UPDATE products SET default_transport_percent = 0 WHERE id = ?', [T.pid]);
 });
 
 test('disputes block confirmation; admin can release or refund', async () => {

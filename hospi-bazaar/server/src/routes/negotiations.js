@@ -14,6 +14,7 @@ const { ApiError, asyncHandler } = require('../utils/errors');
 const { parsePagination, pageMeta } = require('../utils/pagination');
 const { audit } = require('../utils/audit');
 const settings = require('../services/settings');
+const inventory = require('../services/inventory');
 const { assertNoContact } = require('../utils/contactGuard');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');

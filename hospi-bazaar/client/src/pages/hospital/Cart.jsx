@@ -46,11 +46,20 @@ export default function Cart() {
   const matchesQuote = Boolean(quote?.accepted_at) && String(thread.supplier_id) === supplierId
     && thread.items.length === itemQuantities.size
     && thread.items.every((item) => itemQuantities.get(String(item.product_id)) === Number(item.quantity));
-  const freight = matchesQuote ? Number(quote.amount_paise) / 100 : 0;
+  const defaultTransport = data.default_freight_by_supplier?.[supplierId];
+  const normalize = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const addressMatches = (address) => ['address', 'city', 'state', 'pincode'].every((part) =>
+    normalize(address?.[part]) === normalize(f[`delivery_${part}`]));
+  const matchingOffer = data.transport_offers?.find((offer) => String(offer.supplier_id) === supplierId && addressMatches(offer.destination));
+  const selectedOffer = matchesQuote && addressMatches(thread.destination)
+    ? { id: quote.id, amount: Number(quote.amount_paise) / 100 } : matchingOffer;
+  const hasTransport = Boolean(selectedOffer || defaultTransport);
+  const freight = selectedOffer?.amount ?? defaultTransport?.amount ?? 0;
   const subtotal = items.reduce((sum, item) => sum + Number(item.line_subtotal), 0);
   const gst = items.reduce((sum, item) => sum + Number(item.line_gst), 0);
   const total = Math.round((subtotal + gst + freight) * 100) / 100;
   const overCap = total > data.online_order_cap;
+  const dispatchDays = Math.max(0, ...items.map((item) => Number(item.lead_time_days || 0)));
 
   function applyQuoteAddress() {
     const { address, city, state, pincode } = thread.destination;
@@ -72,13 +81,13 @@ export default function Cart() {
 
   async function checkout(e) {
     e.preventDefault();
-    if (outcome.held || !matchesQuote) return;
+    if (outcome.held || !hasTransport) return;
     const invalid = items.find(i => quantities[i.id]);
     if (invalid) { document.getElementById('qty-' + invalid.id)?.focus(); return; }
     setErrs({}); setGate(false); setBusy(true);
     try {
       const r = await api('/cart/checkout', { method: 'POST', body: {
-        ...f, supplier_id: supplierId, transport_quote_id: quote.id, expected_total: total,
+        ...f, supplier_id: supplierId, transport_quote_id: selectedOffer?.id, expected_total: total,
       } });
       if (r.manual) { setManual(r); await reload(); return; }
       toast('Order placed');
@@ -244,7 +253,7 @@ export default function Cart() {
           <div className="hc-cart__card-body">
             <Alert>{errs.form}</Alert>
             {outcome.notice}
-            {matchesQuote && <button type="button" className="btn btn--quiet" onClick={applyQuoteAddress}>Use address from transport quote</button>}
+            {matchesQuote && !addressMatches(thread.destination) && <button type="button" className="btn btn--quiet" onClick={applyQuoteAddress}>Use address from transport quote</button>}
             <div className="hc-cart__form-grid">
               <div className="hc-cart__field-full">
                 <TextField rule="delivery_address" field="delivery_address" label="Address" value={f.delivery_address} onChange={set('delivery_address')} error={errs.delivery_address} autoComplete="street-address" />
@@ -275,18 +284,19 @@ export default function Cart() {
               </div>
               <div className="hc-cart__total-row">
                 <span>Transport</span>
-                <span>{matchesQuote ? inr(freight) : 'Awaiting quote'}</span>
+                <span>{hasTransport ? inr(freight) : 'Awaiting quote'}</span>
               </div>
               <div className="hc-cart__total-row hc-cart__total-row--grand">
-                <span>{matchesQuote ? 'Total' : 'Total before transport'}</span>
+                <span>{hasTransport ? 'Total' : 'Total before transport'}</span>
                 <span>{inr(total)}</span>
               </div>
             </div>
+            {dispatchDays > 0 && <p>Dispatch within {dispatchDays} days after the 24-hour cancellation window ends.</p>}
             <div className="hc-cart__summary-note">
               <Link to="/hospital/transport/new" state={{ items }}>Discuss transport</Link>
               {' · '}<Link to="/hospital/transport">View transport conversations</Link>
             </div>
-            <button type="submit" className="btn hc-cart__submit" disabled={busy || outcome.held || !matchesQuote}>
+            <button type="submit" className="btn hc-cart__submit" disabled={busy || outcome.held || !hasTransport}>
               {overCap ? 'Send request to our team' : 'Place order'}
             </button>
           </div>

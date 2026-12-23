@@ -1,4 +1,5 @@
 'use strict';
+const { listingDetails } = require('./fixtures/portalPlan');
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -120,6 +121,7 @@ before(async () => {
   // Products
   const mkProd = async (tok, name, price, status = 'pending_approval') => {
     const r = await api('post', '/api/supplier/products', tok).send({
+      ...listingDetails,
       category_id: catId, brand: 'T05Brand', name, unit_price: price, gst_rate: 12,
       stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
     });

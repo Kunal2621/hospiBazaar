@@ -1,4 +1,5 @@
 'use strict';
+const { listingDetails } = require('./fixtures/portalPlan');
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -79,6 +80,7 @@ after(async () => {
 
 test('Batch 4: product contactGuard blocks phone/email/links in descriptions and specifications on create & edit', async () => {
   const baseProd = {
+    ...listingDetails,
     category_id: catId, brand: 'B4Med', name: `Clean Bed ${run}`, unit_price: 50000,
     gst_rate: 12, stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
   };

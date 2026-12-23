@@ -63,7 +63,7 @@ const ANALYTICS_DEFINITIONS = {
   rfq_to_completed_order_rate: 'Primary KPI: percentage of non-cancelled RFQs created in the period whose awarded order reached completed status.',
   gmv: 'Sum of total_amount for all non-cancelled orders created in the period (includes GST, freight, installation, and service).',
   completed_gmv: 'Sum of total_amount for orders created in the period that are currently in completed status.',
-  platform_fee_earned: 'Sum of platform_fee from supplier_payouts for orders created in the period that are completed with payout status eligible or released.',
+  platform_fee_earned: 'Platform fees earned on completed legacy orders and dispatched wallet orders.',
   platform_fee_pending: 'Sum of platform_fee from supplier_payouts for non-cancelled orders created in the period whose payout status is held.',
   cancellation_rate: 'Percentage of all orders created in the period whose status is cancelled.',
   dispute_rate: 'Percentage of non-cancelled orders created in the period that have at least one dispute row.',
@@ -145,7 +145,7 @@ router.get('/analytics', ops, asyncHandler(async (req, res) => {
       [from, to]
     ),
     pool.query(
-      `SELECT COALESCE(SUM(IF(o.status = 'completed' AND sp.status IN ('eligible','released'), sp.platform_fee, 0)), 0) AS platform_fee_earned,
+      `SELECT COALESCE(SUM(IF(((o.order_policy_version = 1 AND o.status = 'completed' AND sp.status IN ('eligible','released')) OR (o.order_policy_version = 2 AND sp.status = 'released')), sp.platform_fee, 0)), 0) AS platform_fee_earned,
               COALESCE(SUM(IF(o.status <> 'cancelled' AND sp.status = 'held', sp.platform_fee, 0)), 0) AS platform_fee_pending,
               COALESCE(SUM(IF(sp.status = 'eligible', sp.net_amount, 0)), 0) AS payouts_eligible,
               COALESCE(SUM(IF(sp.status = 'held', sp.net_amount, 0)), 0) AS payouts_held,

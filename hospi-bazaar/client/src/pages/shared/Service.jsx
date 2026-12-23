@@ -6,12 +6,11 @@ import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, ApiError } from '../../api.js';
-import { useAuth } from '../../auth.jsx';
+import { api, ApiError, uploadFile } from '../../api.js';
 import { dateText, dateTimeText, label, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Alert, AreaField, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, Facts, FileField, FileLink, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
+import { Empty, Facts, FileLink, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
 
 export function WarrantyList({ base, party }) {
   const [page, setPage] = useState(1);
@@ -177,7 +176,7 @@ export function ServiceList({ base, party }) {
       {data && data.requests.length > 0 && (
         <section className="hb-ws-card">
           <div className="hb-ws-card__head">
-            <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Service & Calibration Queue' : 'Service requests'}</h2>
+            <h2 className="hb-ws-card__title">{party === 'admin' ? 'Outside equipment service' : party === 'supplier' ? 'Service & Calibration Queue' : 'Service requests'}</h2>
             {typeof data.total === 'number' && (
               <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'ticket' : 'tickets'}</span>
             )}
@@ -216,6 +215,7 @@ export function ServiceList({ base, party }) {
                     <td className="hb-ws-td">
                       {party === 'hospital' ? label(r.priority) || '—' : <>
                         <div className="hb-ws-cell-main">{r.item_name}</div>
+                        {party === 'admin' && <div className="hb-ws-cell-sub">Not purchased on HospiBazaar{r.visit_fee_paise === 250000 && ' · ₹2,500 collect on site'}</div>}
                         <div className="hb-ws-cell-sub">{dateText(r.created_at)}</div>
                       </>}
                     </td>
@@ -240,31 +240,77 @@ export function ServiceList({ base, party }) {
   );
 }
 
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const VISIT_NOTICE = 'The visit and inspection cost ₹2,500, collected on site. Repairs, spare parts, and any other work are charged separately. We will share the estimate before carrying out extra work.';
+const months = Array.from({ length: 12 }, (_, i) => new Date(2000, i, 1).toLocaleString('en-IN', { month: 'long' }));
+
+function equipmentAge(year, month) {
+  if (!year || !month) return '';
+  const now = new Date();
+  const elapsed = (now.getFullYear() - Number(year)) * 12 + now.getMonth() + 1 - Number(month);
+  if (elapsed < 0) return '';
+  const years = Math.floor(elapsed / 12);
+  const remaining = elapsed % 12;
+  return [years && `${years} ${years === 1 ? 'year' : 'years'}`, remaining && `${remaining} ${remaining === 1 ? 'month' : 'months'}`].filter(Boolean).join(', ') || 'Under one month';
+}
+
 export function ServiceNew({ base }) {
   const [params] = useSearchParams();
-  const { user } = useAuth();
-  const canReportExternal = user?.hospitalRole === 'biomedical_engineer';
   const [external, setExternal] = useState(false);
   const [equipment, setEquipment] = useState('');
-  const [photo, setPhoto] = useState('');
+  const [purchase, setPurchase] = useState({ month: '', year: '' });
+  const [media, setMedia] = useState([]);
+  const [submissionKey] = useState(() => crypto.randomUUID());
+  const [confirmed, setConfirmed] = useState(false);
+  const currentYear = new Date().getFullYear();
   const { data, failure, reload } = useLoad('/warranties');
   const navigate = useNavigate();
   const toast = useToast();
   const [f, setF] = useState({ warranty_id: params.get('warranty') || '', issue_summary: '', description: '', priority: 'normal' });
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
-  if (!external && failure && !data && !canReportExternal) return <ReadError failure={failure} reload={reload} />;
-  if (!external && !data && !failure) return <Loading />;
+
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  function selectMedia(e) {
+    const files = [...e.target.files];
+    const photos = files.filter((file) => PHOTO_TYPES.includes(file.type));
+    const videos = files.filter((file) => file.type === 'video/mp4');
+    const limit = 1024 * 1024;
+    if (files.length !== photos.length + videos.length || photos.length > 5 || videos.length > 1
+      || photos.some(file => file.size > 10 * limit) || videos.some(file => file.size > 25 * limit)) {
+      setErrs({ form: 'Choose up to five JPG, PNG or WebP photos at 10 MB each and one MP4 video up to 25 MB.' });
+      e.target.value = '';
+      setMedia([]);
+      return;
+    }
+    setErrs({});
+    setMedia(files.map((file) => ({ file })));
+    setConfirmed(false);
+  }
   async function submit(e) {
     e.preventDefault();
     setErrs({});
+    if (!media.length || (external && !media.some(({ file }) => PHOTO_TYPES.includes(file.type)))) {
+      setErrs({ form: external ? 'Attach at least one photo of the equipment.' : 'Attach at least one photo or video.' });
+      return;
+    }
+    if (external && (!equipment.trim() || !equipmentAge(purchase.year, purchase.month))) {
+      setErrs({ form: 'Enter the equipment name and a purchase month and year that have already started.' });
+      return;
+    }
+    if (external && !confirmed) { setConfirmed(true); return; }
     setBusy(true);
     try {
+      const urls = [];
+      for (const attachment of media) {
+        if (!attachment.url) attachment.url = (await uploadFile(attachment.file, { serviceMedia: true })).url;
+        urls.push(attachment.url);
+      }
       const { warranty_id, ...details } = f;
-      const body = external
-        ? { ...details, external_equipment_name: equipment, equipment_photo_url: photo }
-        : { ...details, warranty_id };
+      const body = { ...details, media: urls, submission_key: submissionKey, ...(external ? {
+        external_equipment_name: equipment, purchased_month: Number(purchase.month), purchased_year: Number(purchase.year),
+        visit_fee_acknowledged: true,
+      } : { warranty_id }) };
       const r = await api('/service-requests', { method: 'POST', body });
       toast(r.routed_to === 'admin' ? `Request ${r.ticket_number} sent to Hospi Bazaar support` : `Request ${r.ticket_number} sent`);
       navigate(`${base}/service/${r.id}`);
@@ -277,12 +323,13 @@ export function ServiceNew({ base }) {
   return (
     <div className="hb-ws-page">
       <PageHead title="Raise New Service / Calibration Ticket" />
-      {canReportExternal && <SelectField label="Equipment source" value={external ? 'external' : 'platform'}
-        onChange={(e) => { setExternal(e.target.value === 'external'); setErrs({}); }}>
-        <option value="platform">Equipment purchased on Hospi Bazaar</option>
-        <option value="external">Other equipment</option>
-      </SelectField>}
+      <SelectField label="Equipment source" disabled={busy} value={external ? 'external' : 'platform'}
+        onChange={(e) => { setExternal(e.target.value === 'external'); setConfirmed(false); setErrs({}); }}>
+        <option value="platform">Equipment purchased on HospiBazaar</option>
+        <option value="external">Other equipment or furniture</option>
+      </SelectField>
       {!external && failure && !data && <ReadError failure={failure} reload={reload} />}
+      {!external && !data && !failure && <Loading />}
       {!external && !data ? null : !external && data.warranties.length === 0 ? <Empty title="No linked equipment available"
         action={<Link className="btn btn--quiet" to={`${base}/warranty`}>View warranty registry</Link>}>
         A service ticket needs an item from your warranty registry.
@@ -300,9 +347,17 @@ export function ServiceNew({ base }) {
           <div className="hb-ws-form-grid">
             {external ? <>
               <TextField label="Equipment name" required maxLength={250} value={equipment} onChange={(e) => setEquipment(e.target.value)} />
-              <FileField label="Equipment photo" accept=".jpg,.jpeg,.png,.webp" value={photo} onChange={setPhoto} />
+              <SelectField label="Purchase month" required value={purchase.month} onChange={(e) => setPurchase({ ...purchase, month: e.target.value })}>
+                <option value="">Choose month</option>
+                {months.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
+              </SelectField>
+              <SelectField label="Purchase year" required value={purchase.year} onChange={(e) => setPurchase({ ...purchase, year: e.target.value })}>
+                <option value="">Choose year</option>
+                {Array.from({ length: currentYear - 1899 }, (_, i) => currentYear - i).map((year) => <option key={year} value={year}>{year}</option>)}
+              </SelectField>
+              {equipmentAge(purchase.year, purchase.month) && <p>Equipment age {equipmentAge(purchase.year, purchase.month)}</p>}
             </> : <div>
-              <SelectField rule="id" field="warranty_id" label="Linked order / asset" value={f.warranty_id} onChange={set('warranty_id')} error={errs.warranty_id}>
+              <SelectField rule="id" field="warranty_id" label="Product" value={f.warranty_id} onChange={set('warranty_id')} error={errs.warranty_id}>
                 <option value="">Choose an item</option>
                 {data.warranties.map((w) => (
                   <option key={w.id} value={w.id}>
@@ -321,13 +376,21 @@ export function ServiceNew({ base }) {
               <TextField rule="issue_summary" field="issue_summary" label="What is wrong?" value={f.issue_summary} onChange={set('issue_summary')} error={errs.issue_summary} />
             </div>
             <div className="hb-ws-form-grid__full">
-              <AreaField rule="details" field="description" label={external ? 'Describe the fault' : 'Details'} optional={!external} value={f.description} onChange={set('description')} />
+              <AreaField rule="required_service_details" field="description" label="Details" required value={f.description} onChange={set('description')} error={errs.description} />
+            </div>
+            <div className="hb-ws-form-grid__full">
+              <TextField type="file" multiple disabled={busy} label={external ? 'Equipment photos and optional video' : 'Photos or video'}
+                accept=".jpg,.jpeg,.png,.webp,.mp4" onChange={selectMedia} error={errs.media}
+                hint="Attach up to five photos at 10 MB each and one MP4 video up to 25 MB." />
+              {media.length > 0 && <ul>{media.map(({ file }, index) => <li key={index}>{file.name}</li>)}</ul>}
             </div>
           </div>
+          {external && <Alert kind={confirmed ? 'warn' : 'info'}>{confirmed && <strong>Confirm the visit fee before submitting. </strong>}{VISIT_NOTICE}</Alert>}
         </div>
         <div className="hb-ws-card__foot">
+          {confirmed && <button className="btn btn--quiet" type="button" disabled={busy} onClick={() => setConfirmed(false)}>Go back</button>}
           <Link to={`${base}/service`} className="hb-ws-btn-secondary">Cancel</Link>
-          <button className="btn hb-ws-btn-primary" disabled={busy || (external && (!equipment.trim() || !photo || !f.description.trim()))}>Submit Ticket</button>
+          <button className="btn hb-ws-btn-primary" disabled={busy}>{confirmed ? 'Confirm and submit ticket' : external ? 'Review visit fee' : 'Submit ticket'}</button>
         </div>
       </ValidatedForm>}
     </div>
@@ -383,6 +446,10 @@ export function ServiceDetail({ base, party }) {
         ['Priority', label(r.priority)],
         ['Raised', dateTimeText(r.created_at)],
         ['Details', r.description],
+        ['Equipment source', r.external_equipment_name && 'Not purchased on HospiBazaar'],
+        ['Purchased', r.purchased_month && r.purchased_year && `${months[r.purchased_month - 1]} ${r.purchased_year}`],
+        ['Visit fee', r.visit_fee_paise === 250000 && '₹2,500 · Collect on site'],
+        ['Attachments', data.media?.length > 0 && <ul>{data.media.map((file) => <li key={file.stored_name}><FileLink url={`/files/${file.stored_name}`}>{file.original_name}</FileLink></li>)}</ul>],
         ['Photo', r.equipment_photo_name && <FileLink url={`/files/${r.equipment_photo_name}`}>View equipment photo</FileLink>],
       ]}
     />

@@ -13,6 +13,7 @@ const { assertNoContact } = require('../utils/contactGuard');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const orders = require('../services/orders');
+const inventory = require('../services/inventory');
 const { authenticate } = require('../middleware/auth');
 const { hospitalMember, hospitalBuyer, verifiedHospital, supplierMember, verifiedSupplier, idParam } = require('../middleware/guards');
 
@@ -23,7 +24,7 @@ const pad = (id) => String(id).padStart(6, '0');
 async function checkLinkedProducts(conn, items, { supplierId, status = 400 } = {}) {
   const ids = [...new Set(items.map((item) => item.product_id).filter((id) => id != null))];
   if (!ids.length) return;
-  const [products] = await conn.query('SELECT id, supplier_id FROM products WHERE id IN (?) FOR SHARE', [ids]);
+  const [products] = await conn.query('SELECT id, name, supplier_id, status, stock_status, stock_quantity, production_capacity, lead_time_days, warranty_months FROM products WHERE id IN (?) FOR SHARE', [ids]);
   const byId = new Map(products.map((product) => [product.id, product]));
   for (const id of ids) {
     const product = byId.get(id);
@@ -32,7 +33,12 @@ async function checkLinkedProducts(conn, items, { supplierId, status = 400 } = {
         ? `Product ${id} does not exist`
         : `Product ${id} is unavailable for this supplier's quotation. Use a product from their catalogue or quote by description.`);
     }
+    if (supplierId != null) {
+      if (product.status !== 'approved') throw new ApiError(status, 'The selected product is unavailable');
+      inventory.assertAvailable(product, items.filter((item) => item.product_id === id).reduce((qty, item) => qty + Number(item.quantity || 0), 0));
+    }
   }
+  return byId;
 }
 
 const rfqSchema = z.object({
@@ -67,7 +73,7 @@ async function awardQuotation(conn, rfq, quotation, { placedBy, createdVia = 'on
     rfqId: rfq.id, quotationId: quotation.id, manualRequestId, status,
     items: items.map((i) => ({
       product_id: i.product_id, item_name: i.item_name, model_number: i.brand_model, quantity: i.quantity,
-      unit_price: i.unit_price, gst_rate: i.gst_rate, warranty_months: quotation.warranty_months,
+      unit_price: i.unit_price, gst_rate: i.gst_rate, warranty_months: i.warranty_months ?? quotation.warranty_months, dispatch_days: i.dispatch_days,
     })),
     freight: quotation.freight_charge, installation: quotation.installation_charge, service: quotation.service_charge,
     installationRequired: rfq.installation_required, paymentTerms: quotation.payment_terms,
@@ -260,6 +266,8 @@ const quoteSchema = z.object({
     rfq_item_id: z.coerce.number().int().positive(),
     product_id: z.preprocess((v) => (v === '' ? null : v), z.coerce.number().int().positive().nullish()),
     brand_model: optionalStr(250),
+    dispatch_days: optInt(15),
+    warranty_months: optInt(240),
     unit_price: z.coerce.number().positive('Enter a price above zero').max(1e9),
     gst_rate: z.coerce.number().min(0).max(40),
   })).min(1),
@@ -341,7 +349,16 @@ supplier.post('/:id/quote', asyncHandler(async (req, res) => {
       product_id: item.product_id === undefined ? previousLinks.get(item.rfq_item_id) : item.product_id,
       quantity: byId.get(item.rfq_item_id),
     }));
-    await checkLinkedProducts(conn, items, { supplierId: req.user.supplierId });
+    const linked = await checkLinkedProducts(conn, items, { supplierId: req.user.supplierId });
+    const [[flag]] = await conn.query("SELECT setting_value FROM platform_settings WHERE setting_key = 'new_order_policy'");
+    for (const item of items) {
+      const catalog = linked?.get(item.product_id);
+      item.dispatch_days = catalog ? catalog.lead_time_days : item.dispatch_days;
+      item.warranty_months = catalog ? catalog.warranty_months : item.warranty_months ?? d.warranty_months;
+      if (flag?.setting_value === 'true' && (!(item.dispatch_days >= 3 && item.dispatch_days <= 15) || !item.warranty_months)) {
+        throw new ApiError(400, 'Each quoted item needs a dispatch time from 3 to 15 days and a warranty');
+      }
+    }
     const { lines, subtotal, gst_total } = priceLines(items);
     const total = round2(subtotal + gst_total + d.freight_charge + d.installation_charge + d.service_charge);
 
@@ -366,9 +383,9 @@ supplier.post('/:id/quote', asyncHandler(async (req, res) => {
     }
     for (const l of lines) {
       await conn.query(
-        `INSERT INTO quotation_items (quotation_id, rfq_item_id, product_id, brand_model, quantity, unit_price, gst_rate, line_subtotal, line_gst)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [qid, l.rfq_item_id, l.product_id ?? null, l.brand_model ?? null, l.quantity, l.unit_price, l.gst_rate, l.line_subtotal, l.line_gst]
+        `INSERT INTO quotation_items (quotation_id, rfq_item_id, product_id, brand_model, quantity, unit_price, gst_rate, line_subtotal, line_gst, dispatch_days, warranty_months)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [qid, l.rfq_item_id, l.product_id ?? null, l.brand_model ?? null, l.quantity, l.unit_price, l.gst_rate, l.line_subtotal, l.line_gst, l.dispatch_days ?? null, l.warranty_months ?? null]
       );
     }
     await conn.query(`UPDATE rfq_recipients SET status = 'quoted', responded_at = NOW() WHERE rfq_id = ? AND supplier_id = ?`, [rfqId, req.user.supplierId]);

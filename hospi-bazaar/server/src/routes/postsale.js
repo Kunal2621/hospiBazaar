@@ -128,7 +128,7 @@ router.get('/service-requests', asyncHandler(async (req, res) => {
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${from} ${clause}`, params);
   const [rows] = await pool.query(
     `SELECT sr.id, sr.ticket_number, sr.issue_summary, sr.priority, sr.status, sr.created_at, sr.updated_at,
-            h.hospital_name, s.company_name, COALESCE(oi.item_name, sr.external_equipment_name) AS item_name, ${supplierVerified} AS supplier_verified
+            h.hospital_name, s.company_name, sr.visit_fee_paise, COALESCE(oi.item_name, sr.external_equipment_name) AS item_name, ${supplierVerified} AS supplier_verified
        ${from} ${supplierVerificationJoin}
       ${clause} ORDER BY sr.id DESC LIMIT ? OFFSET ?`,
     [...params, limit, offset]
@@ -136,59 +136,82 @@ router.get('/service-requests', asyncHandler(async (req, res) => {
   res.json({ requests: rows, ...pageMeta(total, page, limit) });
 }));
 
+const VISIT_FEE_PAISE = 250000;
+const VISIT_FEE_TERMS = 'The visit and inspection cost ₹2,500, collected on site. Repairs, spare parts, and any other work are charged separately. We will share the estimate before carrying out extra work.';
+
 router.post('/service-requests', asyncHandler(async (req, res) => {
   if (!isHospital(req.user)) throw new ApiError(403, 'Only hospitals raise service requests');
   const d = z.object({
+    submission_key: z.string().uuid(),
     warranty_id: z.coerce.number().int().positive().optional(),
     external_equipment_name: optionalStr(250),
-    equipment_photo_url: optionalStr(200),
+    purchased_month: z.number().int().min(1).max(12).optional(),
+    purchased_year: z.number().int().min(1900).max(9999).optional(),
+    visit_fee_acknowledged: z.boolean().optional(),
+    media: z.array(z.string().refine((value) => Boolean(privateName(value)), 'Choose a private upload')).min(1, 'Attach a photo or video').max(6),
     issue_summary: z.string().trim().min(5, 'Describe the issue in a few words').max(300),
-    description: optionalStr(4000),
+    description: str(4000),
     priority: z.enum(['low', 'normal', 'high', 'critical']).default('normal'),
   }).parse(req.body);
-  if (!d.warranty_id) {
-    if (req.user.hospitalRole !== 'biomedical_engineer') throw new ApiError(403, 'A biomedical engineer can report external equipment');
-    if (!d.external_equipment_name || !d.description || !privateName(d.equipment_photo_url)) {
-      throw new ApiError(400, 'Enter the equipment name and fault, and upload an equipment photo');
+  const external = !d.warranty_id;
+  if (external) {
+    if (!d.external_equipment_name || !d.purchased_month || !d.purchased_year || !d.visit_fee_acknowledged) {
+      throw new ApiError(400, 'Enter the equipment name and purchase month and year, then confirm the visit fee');
+    }
+    const now = new Date(Date.now() + 330 * 60 * 1000);
+    if (d.purchased_year * 12 + d.purchased_month > now.getUTCFullYear() * 12 + now.getUTCMonth() + 1) {
+      throw new ApiError(400, 'Purchase month cannot be in the future');
     }
   }
+  const uploadedNames = [...new Set(d.media.map(privateName))];
+  if (uploadedNames.length !== d.media.length) throw new ApiError(400, 'Attach each file only once');
+  const hospitalId = req.user.hospitalId;
   const out = await withTransaction(async (conn) => {
-    if (!d.warranty_id) {
-      const photo = privateName(d.equipment_photo_url);
-      const [[file]] = await conn.query(
-        `SELECT stored_name FROM uploaded_files WHERE stored_name = ? AND uploaded_by = ? AND visibility = 'private'
-         AND hospital_evidence_for IS NULL AND mime_type IN ('image/jpeg','image/png','image/webp') FOR UPDATE`,
-        [photo, req.user.id]);
-      if (!file) throw new ApiError(400, 'Choose a private equipment photo you uploaded');
-      const [[existing]] = await conn.query(
-        'SELECT id, ticket_number FROM service_requests WHERE equipment_photo_name = ? AND raised_by = ? AND hospital_id = ?',
-        [photo, req.user.id, req.user.hospitalId]);
-      if (existing) return { ...existing, hospitalId: req.user.hospitalId, routed_to: 'admin' };
-      const [r] = await conn.query(
-        `INSERT INTO service_requests
-         (hospital_id, raised_by, issue_summary, description, priority, external_equipment_name, equipment_photo_name)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [req.user.hospitalId, req.user.id, d.issue_summary, d.description, d.priority, d.external_equipment_name, photo]);
-      const ticket = `HB-SR-${String(r.insertId).padStart(6, '0')}`;
-      await conn.query('UPDATE service_requests SET ticket_number = ? WHERE id = ?', [ticket, r.insertId]);
-      await notify.toAdmins(conn, { event: 'service_request', title: `External equipment request ${ticket}`, entityType: 'service_request', entityId: r.insertId }, serviceAdmins);
-      await audit(conn, { actorId: req.user.id, action: 'service_request.external_created', entityType: 'service_request', entityId: r.insertId, ip: req.ip });
-      return { id: r.insertId, ticket_number: ticket, hospitalId: req.user.hospitalId, routed_to: 'admin' };
+    await conn.query('SELECT id FROM hospitals WHERE id = ? FOR UPDATE', [hospitalId]);
+    const [[existing]] = await conn.query(
+      'SELECT id, ticket_number, supplier_id FROM service_requests WHERE raised_by = ? AND hospital_id = ? AND submission_key = ?',
+      [req.user.id, hospitalId, d.submission_key]);
+    if (existing) {
+      return { id: existing.id, ticket_number: existing.ticket_number, hospitalId, supplierId: existing.supplier_id,
+        ...(existing.supplier_id ? {} : { routed_to: 'admin' }) };
     }
-    const [[w]] = await conn.query(
-      `SELECT id, hospital_id, supplier_id, ${warrantyExpiredSql('expires_on')} AS expired
-         FROM warranties WHERE id = ? AND hospital_id = ?`,
-      [d.warranty_id, req.user.hospitalId]
-    );
-    if (!w) throw new ApiError(404, 'Warranty not found');
+    const [files] = await conn.query(
+      `SELECT stored_name, mime_type, size_bytes FROM uploaded_files WHERE stored_name IN (?) AND uploaded_by = ?
+       AND visibility = 'private' AND service_media_for = ? FOR UPDATE`, [uploadedNames, req.user.id, hospitalId]);
+    if (files.length !== uploadedNames.length) throw new ApiError(400, 'Choose private service uploads from your account');
+    const images = files.filter((file) => ['image/jpeg', 'image/png', 'image/webp'].includes(file.mime_type) && file.size_bytes <= 10 * 1024 * 1024);
+    const videos = files.filter((file) => file.mime_type === 'video/mp4' && file.size_bytes <= 25 * 1024 * 1024);
+    if (images.length + videos.length !== files.length || images.length > 5 || videos.length > 1 || (external && !images.length)) {
+      throw new ApiError(400, 'Attach up to five photos and one video. Outside equipment tickets require a photo.');
+    }
+    const [[used]] = await conn.query('SELECT stored_name FROM service_request_media WHERE stored_name IN (?) LIMIT 1', [uploadedNames]);
+    if (used) throw new ApiError(409, 'One of these files is already attached to another ticket');
+    let supplierId = null;
+    let expired;
+    if (!external) {
+      const [[w]] = await conn.query(
+        `SELECT supplier_id, ${warrantyExpiredSql('expires_on')} AS expired FROM warranties WHERE id = ? AND hospital_id = ?`,
+        [d.warranty_id, hospitalId]);
+      if (!w) throw new ApiError(404, 'Product not found for this hospital');
+      supplierId = w.supplier_id;
+      expired = Boolean(w.expired);
+    }
     const [r] = await conn.query(
-      `INSERT INTO service_requests (hospital_id, supplier_id, warranty_id, raised_by, issue_summary, description, priority) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [w.hospital_id, w.supplier_id, w.id, req.user.id, d.issue_summary, d.description ?? null, d.priority]);
+      `INSERT INTO service_requests (hospital_id, supplier_id, warranty_id, raised_by, issue_summary, description, priority,
+           external_equipment_name, purchased_month, purchased_year, visit_fee_paise, visit_fee_acknowledged_at,
+           visit_fee_terms, submission_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(?, NOW(), NULL), ?, ?)`,
+      [hospitalId, supplierId, d.warranty_id ?? null, req.user.id, d.issue_summary, d.description, d.priority,
+        external ? d.external_equipment_name : null, external ? d.purchased_month : null, external ? d.purchased_year : null,
+        external ? VISIT_FEE_PAISE : null, external, external ? VISIT_FEE_TERMS : null, d.submission_key]);
     const ticket = `HB-SR-${String(r.insertId).padStart(6, '0')}`;
     await conn.query('UPDATE service_requests SET ticket_number = ? WHERE id = ?', [ticket, r.insertId]);
-    await notify.toSupplier(conn, w.supplier_id, { event: 'service_request', title: `Service request ${ticket}`, body: d.issue_summary, entityType: 'service_request', entityId: r.insertId });
-    await audit(conn, { actorId: req.user.id, action: 'service_request.created', entityType: 'service_request', entityId: r.insertId, ip: req.ip });
-    return { id: r.insertId, ticket_number: ticket, expired: Boolean(w.expired), hospitalId: w.hospital_id, supplierId: w.supplier_id };
+    await conn.query('INSERT INTO service_request_media (service_request_id, stored_name) VALUES ?', [uploadedNames.map((name) => [r.insertId, name])]);
+    const payload = { event: 'service_request', title: `Service request ${ticket}`, body: d.issue_summary, entityType: 'service_request', entityId: r.insertId };
+    if (external) await notify.toAdmins(conn, { ...payload, title: `Outside equipment request ${ticket}` }, serviceAdmins);
+    else await notify.toSupplier(conn, supplierId, payload);
+    await audit(conn, { actorId: req.user.id, action: external ? 'service_request.external_created' : 'service_request.created', entityType: 'service_request', entityId: r.insertId, ip: req.ip });
+    return { id: r.insertId, ticket_number: ticket, hospitalId, supplierId, ...(external ? { routed_to: 'admin' } : { expired }) };
   });
   realtime.serviceChanged({ hospitalId: out.hospitalId, supplierId: out.supplierId });
   const { hospitalId: _hid, supplierId: _sid, ...response } = out;
@@ -212,7 +235,10 @@ router.get('/service-requests/:id', asyncHandler(async (req, res) => {
   const [updates] = await pool.query(
     `SELECT u.id, u.message, u.new_status, u.created_at, us.full_name FROM service_request_updates u JOIN users us ON us.id = u.user_id
       WHERE u.service_request_id = ? ORDER BY u.id`, [sr.id]);
-  res.json({ request: sr, updates, side: sd.name });
+  const [media] = await pool.query(
+    `SELECT f.stored_name, f.original_name, f.mime_type FROM service_request_media m
+      JOIN uploaded_files f ON f.stored_name = m.stored_name WHERE m.service_request_id = ? ORDER BY f.id`, [sr.id]);
+  res.json({ request: sr, updates, media, side: sd.name });
 }));
 
 router.post('/service-requests/:id/updates', asyncHandler(async (req, res) => {

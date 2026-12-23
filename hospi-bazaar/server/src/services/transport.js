@@ -2,6 +2,7 @@
 
 const { z, str, pincode } = require('../utils/validation');
 const { ApiError } = require('../utils/errors');
+const { round2 } = require('./money');
 
 const parseJson = (value) => typeof value === 'string' ? JSON.parse(value) : value;
 const destinationSchema = z.object({ address: str(500), city: str(100), state: str(100), pincode });
@@ -49,6 +50,28 @@ async function acceptedFreight(conn, { quoteId, hospitalId, supplierId, items, d
   return Number(latest.amount_paise) / 100;
 }
 
+async function matchingTransportOffers(conn, hospitalId, groups) {
+  if (!groups.size) return [];
+  const [rows] = await conn.query(
+    `SELECT q.id, q.amount_paise, t.supplier_id, t.items, t.destination
+       FROM transport_threads t JOIN transport_quotes q ON q.thread_id = t.id
+      WHERE t.hospital_id = ? AND t.supplier_id IN (?) AND q.accepted_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM transport_quotes newer WHERE newer.thread_id = t.id AND newer.version > q.version)
+      ORDER BY q.accepted_at DESC, q.id DESC`, [hospitalId, [...groups.keys()]]);
+  return rows.flatMap((row) => {
+    const items = groups.get(String(row.supplier_id));
+    return items && JSON.stringify(summarizeItems(items)) === JSON.stringify(summarizeItems(parseJson(row.items)))
+      ? [{ id: row.id, supplier_id: row.supplier_id, amount: Number(row.amount_paise) / 100, destination: parseJson(row.destination) }]
+      : [];
+  });
+}
+
+function defaultFreight(items, merchandiseIncludingGst) {
+  if (!items.length || items.some((item) => item.default_transport_percent == null)) return null;
+  const rate = Math.max(...items.map((item) => Number(item.default_transport_percent)));
+  return { rate, amount: round2(merchandiseIncludingGst * rate / 100) };
+}
+
 async function comparableFreight(conn, { hospitalId, productId, supplierId, quantity, destination }) {
   const [rows] = await conn.query(
     `SELECT q.amount_paise, t.destination, t.items FROM transport_threads t
@@ -67,4 +90,4 @@ async function comparableFreight(conn, { hospitalId, productId, supplierId, quan
   return match ? Number(match.amount_paise) / 100 : null;
 }
 
-module.exports = { acceptedFreight, comparableFreight, currentQuote, destinationSchema, itemsSchema, parseJson };
+module.exports = { acceptedFreight, defaultFreight, matchingTransportOffers, sameDestination, comparableFreight, currentQuote, destinationSchema, itemsSchema, parseJson };

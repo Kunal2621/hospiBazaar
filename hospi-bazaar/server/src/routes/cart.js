@@ -12,12 +12,13 @@ const { pool, withTransaction } = require('../db');
 const { z, str, pincode } = require('../utils/validation');
 const { ApiError, asyncHandler } = require('../utils/errors');
 const { audit } = require('../utils/audit');
-const { priceLines, round2 } = require('../services/money');
+const { priceLines, round2, toPaise } = require('../services/money');
 const settings = require('../services/settings');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const orders = require('../services/orders');
-const { acceptedFreight } = require('../services/transport');
+const inventory = require('../services/inventory');
+const { acceptedFreight, defaultFreight, matchingTransportOffers, sameDestination } = require('../services/transport');
 const { authenticate } = require('../middleware/auth');
 const { hospitalMember, hospitalBuyer, verifiedHospital, idParam } = require('../middleware/guards');
 
@@ -40,7 +41,7 @@ async function loadLines(conn, cid, { lock = false, supplierId = null } = {}) {
   const [rows] = await conn.query(
     `SELECT ci.id, ci.product_id, ci.quantity, ci.unit_price, ci.negotiation_id, ci.price_locked_until,
             p.name, p.slug, p.model_number, p.unit_price AS listed_price, p.gst_rate, p.min_order_qty, p.warranty_months,
-            p.stock_status, p.supplier_id, s.company_name AS supplier_name, ${supplierVerified} AS supplier_verified, (${LIVE}) AS available,
+            p.stock_status, p.stock_quantity, p.production_capacity, p.default_transport_percent, p.lead_time_days, p.supplier_id, s.company_name AS supplier_name, ${supplierVerified} AS supplier_verified, (${LIVE}) AS available,
             (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
        FROM cart_items ci JOIN products p ON p.id = ci.product_id JOIN suppliers s ON s.id = p.supplier_id
        JOIN supplier_verification sv ON sv.supplier_id = s.id
@@ -85,14 +86,20 @@ router.get('/', asyncHandler(async (req, res) => {
   const { rows, reverted, priceChanged } = cart;
   const t = totals(rows);
   const cap = await settings.num('online_order_cap', 500000);
+  const supplierGroups = Map.groupBy(t.lines, (line) => String(line.supplier_id));
+  const defaultFreightBySupplier = Object.fromEntries([...supplierGroups].map(([supplierId, items]) => [
+    supplierId, defaultFreight(items, totals(items).total),
+  ]));
   const revertedIds = new Set(reverted.map((x) => x.id));
   const changedIds = new Set(priceChanged.map((x) => x.id));
   res.json({
     items: rows.map((r, i) => ({
-      ...r, available: Boolean(r.available), out_of_stock: r.stock_status === 'out_of_stock',
+      ...r, available: Boolean(r.available), out_of_stock: inventory.availableUnits(r) === 0, available_units: inventory.availableUnits(r),
       line_subtotal: t.lines[i].line_subtotal, line_gst: t.lines[i].line_gst,
       price_reverted: revertedIds.has(r.id), price_changed: changedIds.has(r.id),
     })),
+    default_freight_by_supplier: defaultFreightBySupplier,
+    transport_offers: await matchingTransportOffers(pool, req.user.hospitalId, supplierGroups),
     subtotal: t.subtotal, gst_total: t.gst_total, total: t.total,
     online_order_cap: cap, over_cap: t.total > cap, cap_message: await settings.get('online_cap_message'),
   });
@@ -108,6 +115,8 @@ router.post('/items', hospitalBuyer, asyncHandler(async (req, res) => {
     if (p.stock_status === 'out_of_stock') throw new ApiError(409, 'This item is out of stock');
     const [[line]] = await conn.query('SELECT id, quantity FROM cart_items WHERE cart_id = ? AND product_id = ? AND negotiation_id IS NULL', [cid, p.id]);
     const qty = (line?.quantity || 0) + d.quantity;
+    const [[other]] = await conn.query('SELECT COALESCE(SUM(quantity), 0) AS units FROM cart_items WHERE cart_id = ? AND product_id = ? AND negotiation_id IS NOT NULL', [cid, p.id]);
+    inventory.assertAvailable(p, qty + Number(other.units));
     if (qty < p.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${p.min_order_qty}`);
     if (qty > 100000) throw new ApiError(400, 'The maximum quantity on a cart line is 100,000');
     if (line) await conn.query('UPDATE cart_items SET quantity = ?, unit_price = ? WHERE id = ?', [qty, p.unit_price, line.id]);
@@ -134,6 +143,8 @@ router.post('/items/negotiated', hospitalBuyer, asyncHandler(async (req, res) =>
       `SELECT p.* FROM products p JOIN suppliers s ON s.id = p.supplier_id JOIN supplier_verification sv ON sv.supplier_id = s.id WHERE p.id = ? AND ${LIVE}`, [n.product_id]);
     if (!p) throw new ApiError(409, 'This product is no longer available');
     if (p.stock_status === 'out_of_stock') throw new ApiError(409, 'This item is out of stock');
+    const [[already]] = await conn.query('SELECT COALESCE(SUM(quantity), 0) AS units FROM cart_items WHERE cart_id = ? AND product_id = ?', [cid, p.id]);
+    inventory.assertAvailable(p, n.quantity + Number(already.units));
     // If the listed price has dropped below the agreed price, the buyer gets the lower one.
     await conn.query(
       'INSERT INTO cart_items (cart_id, product_id, quantity, unit_price, negotiation_id, price_locked_until) VALUES (?, ?, ?, ?, ?, ?)',
@@ -152,10 +163,12 @@ router.patch('/items/:id', hospitalBuyer, asyncHandler(async (req, res) => {
   await withTransaction(async (conn) => {
     const cid = await lockCart(conn, req, { create: false });
     if (!cid) throw new ApiError(404, 'Item not found');
-    const [[line]] = await conn.query('SELECT ci.id, ci.negotiation_id, p.min_order_qty FROM cart_items ci JOIN products p ON p.id = ci.product_id WHERE ci.id = ? AND ci.cart_id = ?', [idParam(req), cid]);
+    const [[line]] = await conn.query('SELECT ci.id, ci.negotiation_id, p.id AS product_id, p.name, p.stock_status, p.stock_quantity, p.production_capacity, p.min_order_qty FROM cart_items ci JOIN products p ON p.id = ci.product_id WHERE ci.id = ? AND ci.cart_id = ?', [idParam(req), cid]);
     if (!line) throw new ApiError(404, 'Item not found');
     if (line.negotiation_id) throw new ApiError(409, 'The quantity is fixed for a negotiated price. Remove the item and negotiate again to change it.');
     if (quantity < line.min_order_qty) throw new ApiError(400, `The minimum order quantity is ${line.min_order_qty}`);
+    const [[other]] = await conn.query('SELECT COALESCE(SUM(quantity), 0) AS units FROM cart_items WHERE cart_id = ? AND product_id = ? AND id <> ?', [cid, line.product_id, line.id]);
+    inventory.assertAvailable(line, quantity + Number(other.units));
     await conn.query('UPDATE cart_items SET quantity = ? WHERE id = ?', [quantity, line.id]);
   });
   realtime.cartChanged(req.user.id);
@@ -204,7 +217,9 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
     if (!rows.length) throw new ApiError(400, 'There are no items for this checkout');
     const supplierId = rows[0].supplier_id;
     if (rows.some((row) => row.supplier_id !== supplierId)) throw new ApiError(409, 'Choose one supplier to check out');
-    if (requireFreight && !d.transport_quote_id) throw new ApiError(409, 'Accept a transport quote before checkout');
+    for (const group of Map.groupBy(rows, (line) => line.product_id).values()) {
+      inventory.assertAvailable(group[0], group.reduce((sum, line) => sum + Number(line.quantity), 0));
+    }
     for (const r of rows) {
       if (!r.available) throw new ApiError(409, `${r.name} is no longer available. Remove it to continue.`);
       if (r.stock_status === 'out_of_stock') throw new ApiError(409, `${r.name} is out of stock. Remove it to continue.`);
@@ -214,14 +229,22 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
         if (used.n > 0) throw new ApiError(409, `The agreed price for ${r.name} was already used. Remove it to continue.`);
       }
     }
-    const freight = d.transport_quote_id ? await acceptedFreight(conn, {
-      quoteId: d.transport_quote_id, hospitalId: req.user.hospitalId, supplierId, items: rows, destination: delivery,
-    }) : 0;
     const t = totals(rows);
+    const automaticOffer = d.transport_quote_id ? null
+      : (await matchingTransportOffers(conn, req.user.hospitalId, new Map([[String(supplierId), rows]])))
+        .find((offer) => sameDestination(offer.destination, delivery));
+    const transportQuoteId = d.transport_quote_id || automaticOffer?.id;
+    const defaultQuote = transportQuoteId ? null : defaultFreight(rows, t.total);
+    if (requireFreight && !transportQuoteId && !defaultQuote) {
+      throw new ApiError(409, 'Accept a transport quote before checkout');
+    }
+    const freight = transportQuoteId ? await acceptedFreight(conn, {
+      quoteId: transportQuoteId, hospitalId: req.user.hospitalId, supplierId, items: rows, destination: delivery,
+    }) : defaultQuote?.amount ?? 0;
     t.total = round2(t.total + freight);
     const increased = reverted.some((x) => x.newPrice > x.oldPrice) || priceChanged.some((x) => x.newPrice > x.oldPrice);
     const lockExpired = reverted.length > 0;
-    const totalMismatch = d.expected_total !== undefined && Math.abs(t.total - d.expected_total) > 0.01;
+    const totalMismatch = d.expected_total !== undefined && toPaise(t.total) !== toPaise(d.expected_total);
     if (lockExpired || increased || totalMismatch) {
       return { stale: true, reason: lockExpired ? 'price_lock_expired' : 'total_changed', current_total: t.total };
     }
@@ -229,7 +252,7 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
     if (t.total > cap) {
       const snapshot = {
         delivery, installation_required: d.installation_required, supplier_id: supplierId,
-        transport_quote_id: d.transport_quote_id || null, freight,
+        transport_quote_id: transportQuoteId || null, freight, default_transport_percent: defaultQuote?.rate ?? null,
         items: rows.map((r) => ({ product_id: r.product_id, name: r.name, model_number: r.model_number, supplier_id: r.supplier_id, supplier_name: r.supplier_name,
           quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months, negotiation_id: r.negotiation_id })),
       };
@@ -245,7 +268,8 @@ router.post('/checkout', hospitalBuyer, verifiedHospital, checkoutUserLimit, asy
 
     const created = await orders.createOrder(conn, {
       hospitalId: req.user.hospitalId, supplierId, placedBy: req.user.id, source: 'cart', delivery,
-      installationRequired: d.installation_required, freight, transportQuoteId: d.transport_quote_id,
+      installationRequired: d.installation_required, freight, transportQuoteId,
+      defaultTransportPercent: defaultQuote?.rate,
       items: rows.map((r) => ({ product_id: r.product_id, negotiation_id: r.negotiation_id, item_name: r.name, model_number: r.model_number,
         quantity: r.quantity, unit_price: r.unit_price, gst_rate: r.gst_rate, warranty_months: r.warranty_months })),
     });

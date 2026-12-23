@@ -9,6 +9,7 @@ const { assertNoContact } = require('../utils/contactGuard');
 const { normalizeSpecs } = require('../utils/specs');
 const { parsePagination, pageMeta } = require('../utils/pagination');
 const settings = require('../services/settings');
+const inventory = require('../services/inventory');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const { comparableFreight, destinationSchema } = require('../services/transport');
@@ -18,6 +19,8 @@ const { hospitalMember, supplierMember, verifiedSupplier, idParam } = require('.
 
 const slugify = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'item';
 const optInt = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().int().min(0).max(100000).optional());
+const optionalPercent = z.preprocess((v) => (v === '' || v == null ? undefined : v), z.coerce.number().min(0).max(100).optional());
+const warrantyOptions = { 'hospital-furniture': [6, 12, 60], 'medical-equipment': [12, 24, 60] };
 const fileRef = z.string().max(500).regex(/^(\/uploads\/[a-f0-9]+\.[a-z]+|https?:\/\/\S+)$/, 'Upload a file or paste a link');
 
 const productSchema = z.object({
@@ -40,6 +43,9 @@ const productSchema = z.object({
   hsn_code: optionalStr(10),
   min_order_qty: z.coerce.number().int().min(1).max(100000).default(1),
   stock_status: z.enum(['in_stock', 'made_to_order', 'out_of_stock']),
+  stock_quantity: optInt,
+  production_capacity: optInt,
+  default_transport_percent: optionalPercent,
   lead_time_days: optInt,
   warranty_months: optInt,
   installation_available: z.boolean().default(false),
@@ -48,9 +54,36 @@ const productSchema = z.object({
   documents: z.array(z.object({ document_type: z.enum(['brochure', 'datasheet', 'certificate', 'manual', 'other']), file_url: fileRef })).max(10).default([]),
 });
 
-async function writeProduct(conn, supplierId, d, productId = null) {
-  const [[reg]] = await conn.query('SELECT 1 AS ok FROM supplier_categories WHERE supplier_id = ? AND category_id = ?', [supplierId, d.category_id]);
+const createProductSchema = productSchema.extend({
+  brand: str(150),
+  model_number: str(100),
+  sku: str(100),
+  short_description: str(500),
+  description: str(8000),
+  hsn_code: str(10),
+  gst_rate: z.coerce.number().refine((v) => v === 12 || v === 18, 'Choose 12% or 18% GST'),
+  stock_quantity: optInt.refine((v) => v !== undefined, 'Enter available stock quantity'),
+  default_transport_percent: optionalPercent.refine((v) => v !== undefined, 'Enter the default transport percentage'),
+  lead_time_days: optInt.refine((v) => v >= 3 && v <= 15, 'Choose dispatch time from 3 to 15 days'),
+  warranty_months: optInt.refine((v) => v !== undefined, 'Choose the warranty duration'),
+}).superRefine((d, ctx) => {
+  if (d.stock_status === 'made_to_order' && d.production_capacity === undefined) {
+    ctx.addIssue({ code: 'custom', path: ['production_capacity'], message: 'Enter the units you can make within the dispatch time' });
+  }
+});
+
+async function writeProduct(conn, supplierId, d, productId = null, { confirmDefaults = false } = {}) {
+  const [[reg]] = await conn.query(
+    `SELECT COALESCE(parent.slug, c.slug) AS warranty_group
+       FROM supplier_categories sc JOIN categories c ON c.id = sc.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_id
+      WHERE sc.supplier_id = ? AND sc.category_id = ?`, [supplierId, d.category_id]
+  );
   if (!reg) throw new ApiError(400, 'Choose one of the categories you registered for', undefined);
+
+  if ((!productId || confirmDefaults) && !warrantyOptions[reg.warranty_group]?.includes(d.warranty_months)) {
+    throw new ApiError(400, 'Choose a warranty for this category', { fields: { warranty_months: 'Choose a warranty for this category' } });
+  }
 
   let brandId = null;
   if (d.brand) {
@@ -81,7 +114,12 @@ async function writeProduct(conn, supplierId, d, productId = null) {
     );
     id = r.insertId;
   }
-  await conn.query('UPDATE products SET slug = ? WHERE id = ?', [`${slugify(d.name)}-${id}`, id]);
+  await conn.query(
+    `UPDATE products SET slug = ?, stock_quantity = COALESCE(?, stock_quantity),
+        production_capacity = COALESCE(?, production_capacity), default_transport_percent = COALESCE(?, default_transport_percent),
+        catalog_defaults_need_review = IF(?, 0, catalog_defaults_need_review)
+      WHERE id = ?`, [`${slugify(d.name)}-${id}`, d.stock_quantity ?? null, d.production_capacity ?? null, d.default_transport_percent ?? null, confirmDefaults, id]
+  );
 
   await conn.query('DELETE FROM product_images WHERE product_id = ?', [id]);
   for (const [i, url] of d.images.entries()) await conn.query('INSERT INTO product_images (product_id, image_url, sort_order) VALUES (?, ?, ?)', [id, url, i]);
@@ -108,20 +146,22 @@ supplier.get('/', asyncHandler(async (req, res) => {
     [req.user.supplierId]
   );
   const [rows] = await pool.query(
-    `SELECT p.id, p.slug, p.name, p.model_number, p.unit_price, p.stock_status, p.status, p.rejection_reason, p.updated_at,
+    `SELECT p.id, p.slug, p.name, p.model_number, p.unit_price, p.stock_status, p.stock_quantity, p.production_capacity, p.sku, p.category_id, p.lead_time_days, p.warranty_months, p.catalog_defaults_need_review, p.status, p.rejection_reason, p.updated_at,
             c.name AS category_name, (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
        FROM products p JOIN categories c ON c.id = p.category_id WHERE p.supplier_id = ? ORDER BY p.updated_at DESC, p.id DESC LIMIT ? OFFSET ?`,
     [req.user.supplierId, limit, offset]
   );
-  res.json({ products: rows, ...pageMeta(total, page, limit) });
+  res.json({ products: rows.map((p) => ({ ...p, available_units: inventory.availableUnits(p) })), ...pageMeta(total, page, limit) });
 }));
 
 supplier.get('/categories', asyncHandler(async (req, res) => {
   const [rows] = await pool.query(
-    `SELECT c.id, c.name FROM supplier_categories sc JOIN categories c ON c.id = sc.category_id WHERE sc.supplier_id = ? ORDER BY c.name`,
+    `SELECT c.id, c.name, COALESCE(parent.slug, c.slug) AS warranty_group
+       FROM supplier_categories sc JOIN categories c ON c.id = sc.category_id
+       LEFT JOIN categories parent ON parent.id = c.parent_id WHERE sc.supplier_id = ? ORDER BY c.name`,
     [req.user.supplierId]
   );
-  res.json({ categories: rows, default_gst_rate: await settings.num('default_gst_rate', 12) });
+  res.json({ categories: rows.map((c) => ({ ...c, warranty_options: warrantyOptions[c.warranty_group] || [] })), default_gst_rate: await settings.num('default_gst_rate', 12) });
 }));
 
 supplier.get('/:id', asyncHandler(async (req, res) => {
@@ -146,7 +186,7 @@ async function notifyCartUsers(productId) {
 }
 
 supplier.post('/', asyncHandler(async (req, res) => {
-  const d = productSchema.parse(req.body);
+  const d = createProductSchema.parse(req.body);
   assertNoContact(d.short_description, d.description, ...Object.values(d.specifications || {}));
   const id = await withTransaction(async (conn) => {
     const pid = await writeProduct(conn, req.user.supplierId, d);
@@ -164,7 +204,9 @@ supplier.put('/:id', asyncHandler(async (req, res) => {
   const result = await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
     if (p.status === 'pending_approval') throw new ApiError(409, 'This product is being reviewed. Wait for the decision before editing.');
-    await writeProduct(conn, req.user.supplierId, d, p.id);
+    const confirmDefaults = Boolean(p.catalog_defaults_need_review);
+    const input = confirmDefaults ? createProductSchema.parse(req.body) : d;
+    await writeProduct(conn, req.user.supplierId, input, p.id, { confirmDefaults });
     const next = ['approved', 'inactive'].includes(p.status) ? 'pending_approval' : p.status;
     await conn.query('UPDATE products SET status = ?, rejection_reason = NULL WHERE id = ?', [next, p.id]);
     if (next === 'pending_approval') await notify.toAdmins(conn, { event: 'product_pending', title: `Product waiting for approval: ${d.name}`, entityType: 'product', entityId: p.id }, ['super_admin', 'catalog_manager']);
@@ -178,10 +220,20 @@ supplier.put('/:id', asyncHandler(async (req, res) => {
 
 // Price and stock changes keep an approved product live.
 supplier.patch('/:id/price-stock', asyncHandler(async (req, res) => {
-  const d = z.object({ unit_price: z.coerce.number().positive().max(1e9), stock_status: z.enum(['in_stock', 'made_to_order', 'out_of_stock']) }).parse(req.body);
+  const d = z.object({
+    unit_price: z.coerce.number().positive().max(1e9),
+    stock_status: z.enum(['in_stock', 'made_to_order', 'out_of_stock']),
+    stock_quantity: optInt,
+    production_capacity: optInt,
+  }).parse(req.body);
   const changed = await withTransaction(async (conn) => {
     const p = await loadOwn(conn, req);
-    await conn.query('UPDATE products SET unit_price = ?, stock_status = ? WHERE id = ?', [d.unit_price, d.stock_status, p.id]);
+    const next = { ...p, ...d, stock_quantity: d.stock_quantity ?? p.stock_quantity, production_capacity: d.production_capacity ?? p.production_capacity };
+    await conn.query('UPDATE products SET unit_price = ?, stock_status = ?, stock_quantity = ?, production_capacity = ? WHERE id = ?',
+      [d.unit_price, d.stock_status, next.stock_quantity, next.production_capacity, p.id]);
+    if (p.status === 'approved' && inventory.availableUnits(p) !== 0 && inventory.availableUnits(next) === 0) {
+      await inventory.sendRestockNotice(conn, next);
+    }
     await audit(conn, { actorId: req.user.id, action: 'product.price_changed', entityType: 'product', entityId: p.id, oldValues: { unit_price: p.unit_price }, newValues: { unit_price: d.unit_price } });
     return { id: p.id, wasLive: p.status === 'approved' };
   });
@@ -283,7 +335,7 @@ market.get('/products', asyncHandler(async (req, res) => {
   const clause = where.join(' AND ');
   const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total ${FROM} WHERE ${clause}`, params);
   const [rows] = await pool.query(
-    `SELECT p.id, p.slug, p.name, p.model_number, p.short_description, p.unit_price, p.gst_rate, p.stock_status, p.lead_time_days,
+    `SELECT p.id, p.slug, p.name, p.model_number, p.short_description, p.unit_price, p.gst_rate, p.stock_status, p.stock_quantity, p.production_capacity, p.lead_time_days,
             p.warranty_months, p.installation_available, b.name AS brand_name, c.name AS category_name, c.slug AS category_slug,
             s.company_name, s.supplier_type, s.city AS supplier_city, (sv.verification_status = 'verified') AS supplier_verified,
             (SELECT image_url FROM product_images WHERE product_id = p.id ORDER BY sort_order, id LIMIT 1) AS image_url
@@ -292,7 +344,7 @@ market.get('/products', asyncHandler(async (req, res) => {
   );
   const minNeg = await settings.num('negotiation_min_unit_price', 5000);
   res.json({
-    products: rows.map((r) => ({ ...r, negotiable: r.unit_price > minNeg })),
+    products: rows.map((r) => ({ ...r, stock_status: inventory.availableUnits(r) === 0 ? 'out_of_stock' : r.stock_status, available_units: inventory.availableUnits(r), negotiable: r.unit_price > minNeg })),
     ...pageMeta(total, q.page, q.limit),
   });
 }));
@@ -374,6 +426,8 @@ market.get('/products/:slug', asyncHandler(async (req, res) => {
       ...p,
       specifications: normalizeSpecs(p.specifications),
       images: images.map((i) => i.image_url), documents, service_states: service.map((s) => s.state),
+      stock_status: inventory.availableUnits(p) === 0 ? 'out_of_stock' : p.stock_status,
+      available_units: inventory.availableUnits(p),
       negotiable: p.unit_price > minNeg, negotiation_min_unit_price: minNeg,
     },
   });

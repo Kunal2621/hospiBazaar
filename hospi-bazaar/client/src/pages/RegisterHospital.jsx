@@ -14,14 +14,14 @@ const STEPS = [
 ];
 
 const STEP_FIELDS = {
-  hospital: ['hospital_name', 'hospital_type', 'registration_number', 'gstin', 'pan', 'phone', 'email', 'website', 'registered_address', 'city', 'state', 'pincode'],
+  hospital: ['hospital_name', 'hospital_type', 'registration_number', 'phone', 'email', 'website', 'registered_address', 'city', 'state', 'pincode'],
   contact: ['contact_person_name', 'contact_person_designation', 'contact_person_mobile', 'contact_person_email'],
   account: ['full_name', 'user_email', 'user_mobile', 'password', 'terms_accepted'],
 };
 const stepOf = (field) => Object.keys(STEP_FIELDS).find((s) => STEP_FIELDS[s].includes(field));
 
 const INITIAL = {
-  hospital_name: '', hospital_type: 'private', registration_number: '', gstin: '', pan: '', phone: '', email: '', website: '',
+  hospital_name: '', hospital_type: 'private', registration_number: '', phone: '', email: '', website: '',
   registered_address: '', city: '', state: '', pincode: '',
   contact_person_name: '', contact_person_designation: '', contact_person_mobile: '', contact_person_email: '',
   full_name: '', user_email: '', user_mobile: '', password: '', terms_accepted: false,
@@ -109,7 +109,7 @@ export default function RegisterHospital() {
         registered_address: v.registered_address, city: v.city, state: v.state, pincode: v.pincode, phone: v.phone,
         email: v.email, website: v.website, contact_person_name: v.contact_person_name,
         contact_person_designation: v.contact_person_designation, contact_person_mobile: v.contact_person_mobile,
-        contact_person_email: v.contact_person_email, gstin: v.gstin, pan: v.pan,
+        contact_person_email: v.contact_person_email,
       },
       user: { full_name: v.full_name, email: v.user_email, mobile: v.user_mobile, password: v.password },
       terms_accepted: v.terms_accepted,
@@ -197,13 +197,7 @@ export default function RegisterHospital() {
                     <option value="clinic">Clinic</option>
                     <option value="nursing_home">Nursing home</option>
                   </SelectField>
-                  {t('Registration number', 'registration_number', { hint: 'Use the number on the licence or government establishment order. After signup you will enter the issuing authority and upload the certificate.' })}
-                  <div className="rh-field-upper">
-                    {t('GSTIN', 'gstin', { placeholder: '23ABCDE1234F1Z5' })}
-                  </div>
-                  <div className="rh-field-upper">
-                    {t('PAN', 'pan', { placeholder: 'ABCDE1234F' })}
-                  </div>
+                  {t('Hospital registration number or hospital ID', 'registration_number', { hint: 'Use the identifier on your official facility record. We use this same identifier to verify your hospital.' })}
                   {t('Phone', 'phone', { type: 'tel', autoComplete: 'tel' })}
                   {t('Hospital email', 'email', { type: 'email' })}
                   <div className="rh-span-2">

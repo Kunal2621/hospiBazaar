@@ -23,7 +23,6 @@ export default function VerificationEvidence({ hospital, evidence, reload }) {
         issuing_authority: fields.get('issuing_authority').trim(),
         evidence_type: fields.get('evidence_type'),
         expires_on: fields.get('expires_on') || null,
-        abdm_facility_id: fields.get('abdm_facility_id').trim() || null,
         certificate_url: await fileUrl('certificate', evidence?.certificate_url),
         authorization_url: await fileUrl('authorization', evidence?.authorization_url),
       } });
@@ -48,7 +47,6 @@ export default function VerificationEvidence({ hospital, evidence, reload }) {
     </select></label>
     <label>Issuing authority <input name="issuing_authority" defaultValue={evidence?.issuing_authority} required maxLength={150} /></label>
     <label>Expiry date (if applicable) <input name="expires_on" type="date" defaultValue={evidence?.expires_on} /></label>
-    <label>ABDM Facility ID (optional) <input name="abdm_facility_id" inputMode="numeric" pattern="[0-9]{12}" maxLength={12} defaultValue={evidence?.abdm_facility_id} /></label>
     <label>Facility certificate <input name="certificate" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" required={!evidence?.certificate_url} /></label>
     {evidence?.certificate_url && <FileLink url={evidence.certificate_url}>Current facility certificate</FileLink>}
     <label>Procurement authorization letter (if requested) <input name="authorization" type="file" accept=".pdf,.jpg,.jpeg,.png,.webp" /></label>

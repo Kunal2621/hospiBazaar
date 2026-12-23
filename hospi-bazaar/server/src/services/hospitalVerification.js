@@ -14,7 +14,6 @@ const evidenceSchema = z.object({
   issuing_authority: str(150),
   evidence_type: z.enum(['facility_licence', 'facility_registration', 'government_order']),
   expires_on: date.nullable().default(null),
-  abdm_facility_id: z.string().regex(/^\d{12}$/).nullable().default(null),
   certificate_url: file,
   authorization_url: file.nullable().default(null),
 });
@@ -22,7 +21,7 @@ const evidenceSchema = z.object({
 const checks = [
   ['facility_name', 'Facility name matches the official record'],
   ['address', 'Facility site address matches'],
-  ['registration', 'Registration number and authority match'],
+  ['registration', 'Hospital registration number or hospital ID matches the official record'],
   ['validity', 'Evidence is current and applies to this site'],
   ['authorized_contact', 'Procurement contact is authorized'],
 ];
@@ -35,7 +34,7 @@ const reviewSchema = z.object({
 async function readEvidence(db, hospitalId) {
   const [[e]] = await db.query(
     `SELECT issuing_authority,evidence_type,DATE_FORMAT(expires_on,'%Y-%m-%d') AS expires_on,
-            abdm_facility_id,certificate_url,authorization_url,submitted_by
+            certificate_url,authorization_url,submitted_by
        FROM hospital_verification_evidence WHERE hospital_id=?`, [hospitalId]
   );
   return e || null;

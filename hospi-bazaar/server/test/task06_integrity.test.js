@@ -1,4 +1,5 @@
 'use strict';
+const { listingDetails, serviceEvidence } = require('./fixtures/portalPlan');
 
 // Task 06: business flow & financial integrity regression and concurrency tests.
 const { test, before, after } = require('node:test');
@@ -46,10 +47,12 @@ function sendSignedWebhook(payloadObj) {
 
 async function mkProduct(supToken, unitPrice, name, gstRate = 0, warrantyMonths = 12) {
   const c = await api('post', '/api/supplier/products', supToken).send({
-    category_id: catId, brand: 'T06Med', name, unit_price: unitPrice, gst_rate: gstRate,
-    stock_status: 'in_stock', min_order_qty: 1, warranty_months: warrantyMonths,
+    ...listingDetails,
+    category_id: catId, brand: 'T06Med', name, unit_price: unitPrice, gst_rate: 12,
+    stock_status: 'in_stock', min_order_qty: 1, warranty_months: 12,
   });
   assert.equal(c.status, 201, JSON.stringify(c.body));
+  await pool.query('UPDATE products SET gst_rate = ?, warranty_months = ? WHERE id = ?', [gstRate, warrantyMonths, c.body.id]);
   assert.equal((await api('post', `/api/supplier/products/${c.body.id}/submit`, supToken)).status, 200);
   assert.equal((await api('post', `/api/admin/products/${c.body.id}/approve`, adminToken)).status, 200);
   return c.body.id;
@@ -409,7 +412,7 @@ test('Task 06: payout release guard, settings bounds, warranty ownership, servic
   assert.equal((await api('patch', `/api/warranties/${wid}`, h1.token).send({ serial_number: 'OK-H1' })).status, 200);
 
   // Concurrent service request close only records one close update
-  const sr = await api('post', '/api/service-requests', h1.token).send({ warranty_id: wid, issue_summary: 'Close race test', priority: 'normal' });
+  const sr = await api('post', '/api/service-requests', h1.token).send({ ...(await serviceEvidence(api, h1.token)), warranty_id: wid, issue_summary: 'Close race test', priority: 'normal' });
   assert.equal(sr.status, 201);
   const [cl1, cl2] = await Promise.all([
     api('post', `/api/service-requests/${sr.body.id}/close`, h1.token),
