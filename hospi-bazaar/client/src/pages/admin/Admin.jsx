@@ -474,7 +474,7 @@ function ConvertDialog({ request, onClose, onDone }) {
   );
 }
 
-const blankItem = () => ({ key: Math.random(), item_name: '', model_number: '', quantity: '1', unit_price: '', gst_rate: '12', warranty_months: '12' });
+const blankItem = () => ({ key: Math.random(), item_name: '', model_number: '', quantity: '1', unit_price: '', gst_rate: '12', warranty_months: '12', dispatch_days: '3' });
 function CustomOrder({ open, onClose, onDone }) {
   const outcome = useOutcome(null, '/admin/orders');
   const hospitals = useLoad(open ? '/admin/lookup/hospitals' : null);
@@ -521,6 +521,9 @@ function CustomOrder({ open, onClose, onDone }) {
                       <TextField rule="quantity" field={`items.${idx}.quantity`} label="Quantity" inputMode="numeric" value={it.quantity} onChange={(e) => setItem(it.key, 'quantity', e.target.value)} />
                       <TextField rule="unit_price" field={`items.${idx}.unit_price`} label="Unit price (₹)" inputMode="decimal" value={it.unit_price} onChange={(e) => setItem(it.key, 'unit_price', e.target.value)} />
                       <TextField rule="gst_rate" field={`items.${idx}.gst_rate`} label="GST (%)" inputMode="decimal" value={it.gst_rate} onChange={(e) => setItem(it.key, 'gst_rate', e.target.value)} />
+                      <SelectField rule="dispatch_days" field={`items.${idx}.dispatch_days`} label="Dispatch time (days)" value={it.dispatch_days} onChange={(e) => setItem(it.key, 'dispatch_days', e.target.value)}>
+                        {Array.from({ length: 13 }, (_, i) => i + 3).map((day) => <option key={day} value={day}>{day} days</option>)}
+                      </SelectField>
                       <TextField rule="months" field={`items.${idx}.warranty_months`} label="Warranty (months)" inputMode="numeric" value={it.warranty_months} onChange={(e) => setItem(it.key, 'warranty_months', e.target.value)} />
                     </div>
                     {items.length > 1 && <div className="mo-item-remove"><button type="button" className="text-button small" onClick={() => setItems(items.filter((x) => x.key !== it.key))}><Trash2 size={14} aria-hidden style={{ display: 'inline', verticalAlign: '-2px' }} /> Remove</button></div>}

@@ -1,4 +1,5 @@
 'use strict';
+const { listingDetails } = require('./fixtures/portalPlan');
 
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
@@ -273,6 +274,7 @@ test('cross-panel product, RFQ, order, payment, dispute and refund events stay t
 
     // Supplier A creates and submits product
     const prod = await request(app).post('/api/supplier/products').set('Authorization', `Bearer ${supA.token}`).send({
+      ...listingDetails,
       category_id: catA,
       name: `RT Monitor ${run}`,
       unit_price: 45000,

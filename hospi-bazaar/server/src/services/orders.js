@@ -9,6 +9,8 @@ const { priceLines, gstSplit, round2, toPaise } = require('./money');
 const settings = require('./settings');
 const notify = require('./notify');
 const { createInstalments } = require('./payouts');
+const policy = require('./orderPolicy');
+const inventory = require('./inventory');
 
 const pad = (id) => String(id).padStart(6, '0');
 
@@ -31,7 +33,27 @@ async function createOrder(conn, p) {
   const [[supplier]] = await conn.query('SELECT state FROM suppliers WHERE id = ?', [p.supplierId]);
   if (!supplier) throw new ApiError(404, 'Supplier not found');
 
+  const [[flag]] = await conn.query("SELECT setting_value FROM platform_settings WHERE setting_key = 'new_order_policy'");
+  const newOrder = flag?.setting_value === 'true';
+  const initialStatus = newOrder ? 'payment_pending' : p.status || 'pending_supplier_confirmation';
   const { lines, subtotal, gst_total } = priceLines(p.items);
+  if (newOrder) {
+    for (const line of lines) {
+      if (line.product_id) {
+        const [[catalog]] = await conn.query('SELECT lead_time_days, warranty_months, catalog_defaults_need_review FROM products WHERE id = ? AND supplier_id = ?',
+          [line.product_id, p.supplierId]);
+        if (!catalog) throw new ApiError(409, 'An order item no longer belongs to this supplier');
+        if (catalog.catalog_defaults_need_review) throw new ApiError(409, 'The supplier must confirm the catalog details before checkout');
+        line.promised_dispatch_days = line.dispatch_days ?? catalog.lead_time_days;
+        line.warranty_months = line.dispatch_days == null ? catalog.warranty_months : line.warranty_months;
+      } else {
+        line.promised_dispatch_days = line.dispatch_days;
+      }
+      if (line.promised_dispatch_days == null || line.promised_dispatch_days < 3 || line.promised_dispatch_days > 15) {
+        throw new ApiError(409, 'Confirm a dispatch time of 3 to 15 days for each item');
+      }
+    }
+  }
   const freight = round2(p.freight || 0);
   const install = round2(p.installation || 0);
   const service = round2(p.service || 0);
@@ -45,16 +67,19 @@ async function createOrder(conn, p) {
        delivery_pincode, payment_terms)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [p.hospitalId, p.supplierId, p.placedBy, p.source, p.createdVia || 'online', p.rfqId || null, p.quotationId || null,
-      p.manualRequestId || null, p.status || 'pending_supplier_confirmation', subtotal, gst_total, split.gst_type,
+      p.manualRequestId || null, initialStatus, subtotal, gst_total, split.gst_type,
       split.cgst_total, split.sgst_total, split.igst_total, freight, install, service, total,
       p.installationRequired ? 1 : 0, p.delivery.address, p.delivery.city, p.delivery.state, p.delivery.pincode,
       p.paymentTerms || null]
   );
   const orderId = r.insertId;
-  const dispatchPolicy = await settings.get('dispatch_payout_policy') === 'true';
+  const dispatchPolicy = !newOrder && await settings.get('dispatch_payout_policy') === 'true';
+  const dispatchDays = newOrder ? Math.max(...lines.map((line) => line.promised_dispatch_days)) : null;
   await conn.query(
-    'UPDATE orders SET order_number = ?, po_number = ?, transport_quote_id = ?, dispatch_payout_policy = ?, order_platform_fee_rate = ? WHERE id = ?',
-    [`HB-ORD-${pad(orderId)}`, `HB-PO-${pad(orderId)}`, p.transportQuoteId || null, dispatchPolicy ? 1 : 0, dispatchPolicy ? 5 : null, orderId]);
+    `UPDATE orders SET order_number = ?, po_number = ?, transport_quote_id = ?, default_transport_percent = ?,
+      dispatch_payout_policy = ?, order_platform_fee_rate = ?, order_policy_version = ?, promised_dispatch_days = ? WHERE id = ?`,
+    [`HB-ORD-${pad(orderId)}`, `HB-PO-${pad(orderId)}`, p.transportQuoteId || null, p.defaultTransportPercent ?? null,
+      dispatchPolicy ? 1 : 0, newOrder || dispatchPolicy ? 5 : null, newOrder ? 2 : 1, dispatchDays, orderId]);
 
   for (const l of lines) {
     const [[product]] = l.product_id
@@ -63,20 +88,21 @@ async function createOrder(conn, p) {
     const specifications = product?.specifications;
     await conn.query(
       `INSERT INTO order_items (order_id, product_id, negotiation_id, item_name, model_number, quantity, unit_price, gst_rate,
-         line_subtotal, line_gst, warranty_months, purchased_specifications) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         line_subtotal, line_gst, warranty_months, purchased_specifications, promised_dispatch_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [orderId, l.product_id || null, l.negotiation_id || null, l.item_name, l.model_number || null, l.quantity, l.unit_price,
         l.gst_rate, l.line_subtotal, l.line_gst, l.warranty_months || null,
-        typeof specifications === 'string' ? specifications : JSON.stringify(specifications ?? null)]
+        typeof specifications === 'string' ? specifications : JSON.stringify(specifications ?? null), l.promised_dispatch_days ?? null]
     );
   }
   await conn.query(
     `INSERT INTO order_status_history (order_id, from_status, to_status, changed_by, note) VALUES (?, NULL, ?, ?, ?)`,
-    [orderId, p.status || 'pending_supplier_confirmation', p.placedBy, p.createdVia === 'manual_admin' ? 'Created by the Hospi Bazaar team' : 'Order placed']
+    [orderId, initialStatus, p.placedBy, p.createdVia === 'manual_admin' ? 'Created by the Hospi Bazaar team' : 'Order placed']
   );
 
   const number = `HB-ORD-${pad(orderId)}`;
-  await notify.toSupplier(conn, p.supplierId, { event: 'order_placed', title: `New order ${number}`, body: 'Review and confirm the order.', entityType: 'order', entityId: orderId });
-  await notify.toHospital(conn, p.hospitalId, { event: 'order_placed', title: `Order ${number} placed`, body: 'Waiting for the supplier to confirm.', entityType: 'order', entityId: orderId });
+  if (!newOrder) await notify.toSupplier(conn, p.supplierId, { event: 'order_placed', title: `New order ${number}`, body: 'Review and confirm the order.', entityType: 'order', entityId: orderId });
+  await notify.toHospital(conn, p.hospitalId, { event: 'order_placed', title: `Order ${number} placed`,
+    body: newOrder ? 'You can pay for this order now.' : 'Waiting for the supplier to confirm.', entityType: 'order', entityId: orderId });
   await audit(conn, { actorId: p.placedBy, action: 'order.created', entityType: 'order', entityId: orderId, newValues: { total, source: p.source, created_via: p.createdVia || 'online' } });
   return { id: orderId, order_number: number, total_amount: total, subtotal, gst_total };
 }
@@ -86,7 +112,7 @@ async function ensurePayout(conn, order) {
   const [[existing]] = await conn.query('SELECT id FROM supplier_payouts WHERE order_id = ?', [order.id]);
   if (existing) return;
   const rate = order.order_platform_fee_rate ?? await settings.num('platform_fee_percent', 3);
-  const fee = round2((order.subtotal * rate) / 100);
+  const fee = policy.isNewPolicy(order) ? policy.feeAmount(order) : round2((order.subtotal * rate) / 100);
   const net = round2(order.total_amount - fee);
   const [result] = await conn.query(
     `INSERT INTO supplier_payouts (order_id, supplier_id, gross_amount, platform_fee_rate, platform_fee, net_amount, status)
@@ -105,13 +131,30 @@ async function settleIfPaid(conn, orderId, byUserId = null) {
 
   await setStatus(conn, orderId, 'paid', { by: byUserId, note: 'Payment received' });
   await ensurePayout(conn, order);
-  await notify.toSupplier(conn, order.supplier_id, { event: 'order_paid', title: `${order.order_number} is paid`, body: 'You can dispatch the goods now.', entityType: 'order', entityId: orderId });
-  await notify.toHospital(conn, order.hospital_id, { event: 'order_paid', title: `Payment received for ${order.order_number}`, body: 'Thank you. The supplier will now dispatch your order. We will tell you when it ships.', entityType: 'order', entityId: orderId });
+  const paidAt = new Date();
+  const newOrder = policy.isNewPolicy(order);
+  let cutoffText;
+  if (newOrder) {
+    await inventory.allocate(conn, orderId);
+    const { cancellationClosesAt, dispatchDueAt } = policy.datesAfterPayment(paidAt, order.promised_dispatch_days);
+    await conn.query('UPDATE orders SET fully_paid_at = ?, cancellation_closes_at = ?, dispatch_due_at = ? WHERE id = ?',
+      [paidAt, cancellationClosesAt, dispatchDueAt, orderId]);
+    cutoffText = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' }).format(cancellationClosesAt);
+  }
+  await notify.toSupplier(conn, order.supplier_id, { event: 'order_paid', title: `${order.order_number} is paid`,
+    body: newOrder ? `Please wait until ${cutoffText} IST before starting work. The hospital can cancel until then.` : 'You can dispatch the goods now.',
+    entityType: 'order', entityId: orderId });
+  await notify.toHospital(conn, order.hospital_id, { event: 'order_paid', title: `Payment received for ${order.order_number}`,
+    body: newOrder ? `You can cancel until ${cutoffText} IST. The supplier will start work after that.` : 'Thank you. The supplier will now dispatch your order. We will tell you when it ships.',
+    entityType: 'order', entityId: orderId });
   return true;
 }
 
 /** Record a captured gateway payment (from checkout verification or webhook). Safe to call twice. */
 async function captureGatewayPayment(conn, { razorpayOrderId, razorpayPaymentId, signature = null, method = null, payload = null }) {
+  const [[reference]] = await conn.query('SELECT order_id FROM payments WHERE razorpay_order_id = ?', [razorpayOrderId]);
+  if (!reference) throw new ApiError(404, 'Payment not found');
+  await conn.query('SELECT id FROM orders WHERE id = ? FOR UPDATE', [reference.order_id]);
   const [[pay]] = await conn.query('SELECT * FROM payments WHERE razorpay_order_id = ? FOR UPDATE', [razorpayOrderId]);
   if (!pay) throw new ApiError(404, 'Payment not found');
   if (pay.razorpay_payment_id && pay.razorpay_payment_id !== razorpayPaymentId) {
@@ -180,7 +223,7 @@ async function completeOrder(conn, orderId, { by = null, note = 'Delivery confir
   const [[open]] = await conn.query(`SELECT COUNT(*) AS n FROM order_disputes WHERE order_id = ? AND status = 'open'`, [orderId]);
   const [[refund]] = await conn.query(`SELECT 1 FROM refunds r JOIN payments p ON p.id=r.payment_id
     WHERE p.order_id=? AND r.status IN ('requested','processed') LIMIT 1`, [orderId]);
-  if (!order.dispatch_payout_policy && open.n === 0 && !refund) {
+  if (!policy.isNewPolicy(order) && !order.dispatch_payout_policy && open.n === 0 && !refund) {
     await conn.query(`UPDATE supplier_payouts SET status = 'eligible', eligible_at = NOW() WHERE order_id = ? AND status = 'held'`, [orderId]);
   }
 
@@ -196,8 +239,8 @@ async function completeOrder(conn, orderId, { by = null, note = 'Delivery confir
   }
 
   await notify.toHospital(conn, order.hospital_id, { event: 'order_completed', title: `${order.order_number} completed`, body: items.length ? 'Warranty details are saved under Warranty and service.' : null, entityType: 'order', entityId: orderId });
-  await notify.toSupplier(conn, order.supplier_id, { event: 'order_completed', title: `${order.order_number} completed`, body: order.dispatch_payout_policy ? null : 'Your payout is queued for release.', entityType: 'order', entityId: orderId });
-  if (!order.dispatch_payout_policy && open.n === 0 && !refund) await notify.toAdmins(conn, { event: 'payout_eligible', title: `Payout ready for ${order.order_number}`, entityType: 'order', entityId: orderId }, ['super_admin', 'support']);
+  await notify.toSupplier(conn, order.supplier_id, { event: 'order_completed', title: `${order.order_number} completed`, body: (policy.isNewPolicy(order) || order.dispatch_payout_policy) ? null : 'Your payout is queued for release.', entityType: 'order', entityId: orderId });
+  if (!policy.isNewPolicy(order) && !order.dispatch_payout_policy && open.n === 0 && !refund) await notify.toAdmins(conn, { event: 'payout_eligible', title: `Payout ready for ${order.order_number}`, entityType: 'order', entityId: orderId }, ['super_admin', 'support']);
 }
 
 async function confirmDelivery(conn, orderId, { by = null, system = false } = {}) {
@@ -224,6 +267,7 @@ async function confirmInstallation(conn, orderId, { by = null, system = false } 
 async function cancelOrder(conn, orderId, { by, reason }) {
   const [[order]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [orderId]);
   if (!order || order.status === 'cancelled') return;
+  if (policy.isNewPolicy(order)) await inventory.release(conn, orderId);
   await conn.query('UPDATE orders SET cancelled_reason = ? WHERE id = ?', [reason || null, orderId]);
   await setStatus(conn, orderId, 'cancelled', { by, note: reason || null });
   await conn.query(`UPDATE supplier_payouts SET status = 'reversed' WHERE order_id = ? AND status IN ('held','eligible')`, [orderId]);

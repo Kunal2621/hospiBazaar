@@ -22,7 +22,6 @@ const hospitalBody = (suffix = 'a') => ({
     phone: '0755123456', email: `info.${suffix}.${run}@citycare.in`,
     contact_person_name: 'Dr Rao', contact_person_designation: 'Medical Superintendent',
     contact_person_mobile: '9876543210', contact_person_email: `rao.${suffix}.${run}@citycare.in`,
-    gstin: '23ABCDE1234F1Z5', pan: 'ABCDE1234F',
   },
   user: { full_name: 'Dr Rao', email: `rao.${suffix}.${run}@citycare.in`, mobile: '9876543210', password: 'Secret123' },
   terms_accepted: true,
@@ -143,7 +142,7 @@ test('health check and public lookups', async () => {
   assert.equal((await request(app).get('/api/terms/other')).status, 400);
 });
 
-test('hospital registration, login, duplicate GSTIN and validation', async () => {
+test('hospital registration, login and required facility identifier', async () => {
   const body = hospitalBody('a');
   const reg = await request(app).post('/api/auth/register/hospital').send(body);
   assert.equal(reg.status, 201, JSON.stringify(reg.body));
@@ -158,15 +157,18 @@ test('hospital registration, login, duplicate GSTIN and validation', async () =>
   assert.equal(login.status, 200);
   assert.equal((await request(app).post('/api/auth/login').send({ email: body.user.email, password: 'wrong' })).status, 401);
 
-  const dup = await request(app).post('/api/auth/register/hospital').send(hospitalBody('b')); // same GSTIN
-  assert.equal(dup.status, 409);
-  assert.match(dup.body.error, /GSTIN/);
+  const second = hospitalBody('b');
+  second.hospital.registration_number = '000000001234';
+  const other = await request(app).post('/api/auth/register/hospital').send(second);
+  assert.equal(other.status, 201);
+  const [[saved]] = await pool.query('SELECT registration_number, gstin, pan FROM hospitals WHERE id = ?', [other.body.user.hospitalId]);
+  assert.deepEqual(saved, { registration_number: '000000001234', gstin: null, pan: null });
 
   const bad = hospitalBody('c');
-  bad.hospital.pan = 'nope'; bad.terms_accepted = false; bad.user.password = 'short';
+  bad.hospital.registration_number = '   '; bad.terms_accepted = false; bad.user.password = 'short';
   const res = await request(app).post('/api/auth/register/hospital').send(bad);
   assert.equal(res.status, 400);
-  assert.ok(res.body.fields['hospital.pan']);
+  assert.ok(res.body.fields['hospital.registration_number']);
   assert.ok(res.body.fields.terms_accepted);
   assert.ok(res.body.fields['user.password']);
 });

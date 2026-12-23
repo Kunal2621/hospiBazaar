@@ -144,10 +144,11 @@ export function api(path, options) {
   return request(path, options);
 }
 
-export function uploadFile(file, { visibility = 'private', registration = false, purpose } = {}) {
+export function uploadFile(file, { visibility = 'private', registration = false, purpose, serviceMedia = false } = {}) {
   const body = new FormData();
   body.append('file', file);
-  const path = registration ? '/uploads/registration' : '/uploads?' + new URLSearchParams({ visibility, ...(purpose && { purpose }) });
+  const path = serviceMedia ? '/uploads/service-media'
+    : registration ? '/uploads/registration' : '/uploads?' + new URLSearchParams({ visibility, ...(purpose && { purpose }) });
   return request(path, { method: 'POST', body, timeout: 120000 });
 }
 

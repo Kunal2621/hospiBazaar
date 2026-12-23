@@ -14,6 +14,8 @@ const settings = require('../services/settings');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const orders = require('../services/orders');
+const policy = require('../services/orderPolicy');
+const inventory = require('../services/inventory');
 const payments = require('../services/payments');
 const { round2, toPaise } = require('../services/money');
 const { assertNoRefundHold, getInstalments } = require('../services/payouts');
@@ -211,6 +213,7 @@ const manualItem = z.object({
   unit_price: z.coerce.number().positive().max(1e9),
   gst_rate: z.coerce.number().min(0).max(40),
   warranty_months: z.coerce.number().int().min(0).max(240).optional(),
+  dispatch_days: z.coerce.number().int().min(3).max(15).optional(),
 });
 const manualOrderSchema = z.object({
   manual_request_id: z.coerce.number().int().positive().optional(),
@@ -260,7 +263,8 @@ router.post('/orders', ops, asyncHandler(async (req, res) => {
           list.push(await orders.createOrder(conn, {
             ...base, hospitalId: request.hospital_id, supplierId, source: 'cart', manualRequestId: request.id,
             installationRequired: snap.installation_required, delivery: snap.delivery, paymentTerms: d.payment_terms,
-            freight: snap.transport_quote_id ? snap.freight : d.supplier_freight?.[supplierId] ?? d.freight,
+            freight: snap.transport_quote_id || snap.default_transport_percent != null ? snap.freight : d.supplier_freight?.[supplierId] ?? d.freight,
+            defaultTransportPercent: snap.default_transport_percent,
             transportQuoteId: snap.transport_quote_id,
             installation: d.installation, service: d.service,
             items: items.map((i) => ({ product_id: i.product_id, negotiation_id: i.negotiation_id, item_name: i.name, model_number: i.model_number,
@@ -306,11 +310,27 @@ router.post('/orders/:id/payments', ops, asyncHandler(async (req, res) => {
   const out = await withTransaction(async (conn) => {
     const [[o]] = await conn.query('SELECT * FROM orders WHERE id = ? FOR UPDATE', [idParam(req)]);
     if (!o) throw new ApiError(404, 'Order not found');
+    if (policy.isNewPolicy(o)) {
+      const [[earlier]] = await conn.query(
+        `SELECT amount, method FROM payments WHERE order_id = ? AND razorpay_order_id LIKE 'OFFLINE-%'
+           AND JSON_UNQUOTE(JSON_EXTRACT(gateway_payload,'$.reference')) = ? LIMIT 1`, [o.id, d.reference]);
+      if (earlier) {
+        if (toPaise(earlier.amount) !== toPaise(d.amount) || earlier.method !== d.method) {
+          throw new ApiError(409, 'This reference is already recorded with a different amount or method');
+        }
+        const [[paidTotal]] = await conn.query(
+          `SELECT COALESCE(SUM(amount), 0) AS amount FROM payments WHERE order_id = ?
+             AND status IN ('captured','partially_refunded','refunded')`, [o.id]);
+        return { paid: Boolean(o.fully_paid_at), balance: Math.max(0, toPaise(o.total_amount) - toPaise(paidTotal.amount)) / 100,
+          hospitalId: o.hospital_id, supplierId: o.supplier_id };
+      }
+    }
     if (o.status === 'pending_supplier_confirmation') throw new ApiError(409, 'Payments can be recorded once the supplier confirms the order');
     if (o.status !== 'payment_pending') throw new ApiError(409, 'Payments can be recorded while the order is waiting for payment');
     const [[sum]] = await conn.query(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE order_id = ? AND status = 'captured'`, [o.id]);
     const duePaise = toPaise(o.total_amount) - toPaise(sum.s);
     const due = duePaise / 100;
+    if (policy.isNewPolicy(o)) await inventory.reserve(conn, o);
     if (toPaise(d.amount) > duePaise) throw new ApiError(400, `The amount is more than the balance of ₹${due.toLocaleString('en-IN')}`);
     await conn.query(
       `INSERT INTO payments (order_id, razorpay_order_id, amount, method, status, captured_at, gateway_payload)
@@ -330,7 +350,7 @@ router.post('/orders/:id/payments', ops, asyncHandler(async (req, res) => {
 router.get('/payouts', ops, asyncHandler(async (req, res) => {
   const status = req.query.status ? String(req.query.status) : null;
   const { page, limit, offset } = parsePagination(req.query);
-  const where = status ? 'WHERE sp.status = ?' : '';
+  const where = status ? 'WHERE o.order_policy_version = 1 AND sp.status = ?' : 'WHERE o.order_policy_version = 1';
   const params = status ? [status] : [];
   const [[{ total }]] = await pool.query(
     `SELECT COUNT(*) AS total FROM supplier_payouts sp JOIN orders o ON o.id = sp.order_id JOIN suppliers s ON s.id = sp.supplier_id ${where}`,
@@ -357,8 +377,9 @@ router.post('/payouts/:id/release', ops, asyncHandler(async (req, res) => {
     const [[p]] = await conn.query('SELECT * FROM supplier_payouts WHERE id = ? FOR UPDATE', [idParam(req)]);
     if (!p) throw new ApiError(404, 'Payout not found');
     if (p.status !== 'eligible') throw new ApiError(409, p.status === 'released' ? 'Already released' : 'This payout is not ready to release');
-    const [[ord]] = await conn.query('SELECT status, dispatch_payout_policy FROM orders WHERE id = ? FOR UPDATE', [p.order_id]);
+    const [[ord]] = await conn.query('SELECT status, dispatch_payout_policy, order_policy_version FROM orders WHERE id = ? FOR UPDATE', [p.order_id]);
     if (ord?.dispatch_payout_policy) throw new ApiError(409, 'Record each bank instalment separately');
+    if (ord && policy.isNewPolicy(ord)) throw new ApiError(409, 'This order settles through the supplier wallet');
     if (!ord || ord.status !== 'completed') throw new ApiError(409, 'Only payouts for completed orders can be released');
     const [[open]] = await conn.query(`SELECT COUNT(*) AS n FROM order_disputes WHERE order_id = ? AND status = 'open'`, [p.order_id]);
     if (open.n) throw new ApiError(409, 'There is an open dispute on this order');
@@ -950,7 +971,7 @@ router.put('/settings/:key', requireAdminRole(), asyncHandler(async (req, res) =
   if (numeric.includes(key) && (!Number.isFinite(Number(value)) || Number(value) < 0)) throw new ApiError(400, 'Enter a valid number');
   if (key === 'platform_fee_percent' && Number(value) > 100) throw new ApiError(400, 'Platform fee percent must be between 0 and 100');
   if (key === 'default_gst_rate' && Number(value) > 40) throw new ApiError(400, 'GST rate must be between 0 and 40');
-  if (['dispatch_payout_policy', 'checkout_freight_required'].includes(key) && !['true', 'false'].includes(value)) {
+  if (['new_order_policy', 'dispatch_payout_policy', 'checkout_freight_required'].includes(key) && !['true', 'false'].includes(value)) {
     throw new ApiError(400, 'Enter true or false');
   }
   if (key === 'quality_claim_days_after_completion' && !/^\d{1,3}$/.test(value)) {

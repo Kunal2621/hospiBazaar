@@ -1,3 +1,4 @@
+import { SupplierWallet, AdminWallet } from './pages/shared/Wallet.jsx';
 import { safePath } from './pages/errors/SessionExpired.jsx';
 import { homeFor } from './auth.jsx';
 import { Route, Routes, useLocation, createRoutesFromChildren, matchRoutes } from 'react-router-dom';
@@ -100,6 +101,7 @@ function routeTree(pathname) {
       <Route element={<RequireType type="supplier_user" />}>
         <Route path="/supplier" element={<SupplierDashboard />} />
         <Route path="/supplier/verification" element={<SupplierVerification />} />
+        <Route path="/supplier/wallet" element={<SupplierWallet />} />
         <Route path="/supplier/products" element={<ProductList />} />
         <Route path="/supplier/products/new" element={<ProductForm key={pathname} />} />
         <Route path="/supplier/products/:id" element={<ProductForm key={pathname} />} />
@@ -129,6 +131,7 @@ function routeTree(pathname) {
         <Route path="/admin/supplier-performance" element={<RequireRole adminRoles={['super_admin', 'support']}><SupplierPerformance /></RequireRole>} />
         <Route path="/admin/reports" element={<RequireRole adminRoles={['super_admin', 'support']}><Reports /></RequireRole>} />
         <Route path="/admin/manual" element={<RequireRole adminRoles={['super_admin', 'support']}><ManualOrders /></RequireRole>} />
+        <Route path="/admin/wallet" element={<RequireRole adminRoles={['super_admin', 'support']}><AdminWallet /></RequireRole>} />
         <Route path="/admin/payouts" element={<RequireRole adminRoles={['super_admin', 'support']}><Payouts /></RequireRole>} />
         <Route path="/admin/disputes" element={<RequireRole adminRoles={['super_admin', 'support']}><Disputes /></RequireRole>} />
         <Route path="/admin/users" element={<RequireRole adminRoles={['super_admin']}><Users /></RequireRole>} />

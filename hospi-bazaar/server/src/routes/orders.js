@@ -15,9 +15,13 @@ const { toPaise } = require('../services/money');
 const notify = require('../services/notify');
 const realtime = require('../services/realtime');
 const { attachPrivate, privateName } = require('../services/fileAccess');
-const { fiveWorkingDaysAfter, getInstalments } = require('../services/payouts');
+const { fiveWorkingDaysAfter, getInstalments, assertNoRefundHold } = require('../services/payouts');
 const { invoiceForOrder, INVOICE_STATUSES } = require('../services/invoiceData');
 const orders = require('../services/orders');
+const policy = require('../services/orderPolicy');
+const inventory = require('../services/inventory');
+const wallet = require('../services/wallet');
+const cancellation = require('../services/cancellation');
 const payments = require('../services/payments');
 const { authenticate } = require('../middleware/auth');
 const { BUYER_ROLES, idParam, guardSupplierBusiness } = require('../middleware/guards');
@@ -67,7 +71,8 @@ function actionsFor(o, sc, req, delivery, dispute, claimDays) {
   const a = [];
   if (sc.side === 'supplier') {
     if (o.status === 'pending_supplier_confirmation') a.push('confirm', 'reject');
-    if (o.status === 'paid') a.push('dispatch');
+    if (o.status === 'paid' && !policy.workLocked(o)) a.push('dispatch');
+    if (policy.isNewPolicy(o) && policy.canCancel(o, 'supplier')) a.push('cancel');
     if (o.status === 'dispatched') a.push('mark_delivered');
     if (o.status === 'delivered' && o.installation_required && delivery?.buyer_confirmed_at) a.push('mark_installed');
   }
@@ -75,7 +80,7 @@ function actionsFor(o, sc, req, delivery, dispute, claimDays) {
     const buyer = BUYER_ROLES.includes(req.user.hospitalRole);
     const confirmer = CONFIRM_ROLES.includes(req.user.hospitalRole);
     const manualOffline = o.created_via === 'manual_admin';
-    if (buyer && ['pending_supplier_confirmation', 'payment_pending'].includes(o.status)) a.push('cancel');
+    if (buyer && policy.canCancel(o, 'hospital')) a.push('cancel');
     if (buyer && o.status === 'payment_pending' && !manualOffline) a.push('pay');
     if (confirmer && !dispute && o.status === 'delivered' && delivery && !delivery.buyer_confirmed_at) a.push('confirm_delivery');
     if (confirmer && !dispute && o.status === 'installed') a.push('confirm_installation');
@@ -157,7 +162,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
     [[payout]] = await pool.query('SELECT id, status, gross_amount, platform_fee_rate, platform_fee, net_amount, eligible_at, released_at, bank_reference FROM supplier_payouts WHERE order_id = ?', [o.id]);
     if (payout && o.dispatch_payout_policy) payout.instalments = await getInstalments(pool, [payout.id]);
   }
-  if (sc.side === 'admin') {
+  if (sc.side === 'admin' || (sc.side === 'hospital' && policy.isNewPolicy(o) && o.status === 'cancelled')) {
     [refunds] = await pool.query(
       `SELECT r.id, r.payment_id, r.dispute_id, r.refund_channel, r.razorpay_refund_id, r.amount, r.status, r.gateway_status, r.failure_reason, r.created_at, r.processed_at
          FROM refunds r JOIN payments p ON p.id = r.payment_id WHERE p.order_id = ? ORDER BY r.id`,
@@ -169,7 +174,11 @@ router.get('/:id', asyncHandler(async (req, res) => {
   const openD = dispute && dispute.status === 'open' ? dispute : null;
   res.json({
     order: o, hospital: h, supplier: s, items, history, delivery: delivery || null, payments: pays, payout: payout || null, dispute,
-    ...(sc.side === 'admin' ? { refunds } : {}),
+    ...(sc.side === 'admin' ? { refunds } : sc.side === 'hospital' ? {
+      refunds: refunds.map(({ id, payment_id, amount, status }) => ({ id, payment_id, amount, status })),
+    } : {}),
+    server_time: new Date(),
+    supplier_cancel_fee_paise: sc.side === 'supplier' ? toPaise(policy.supplierCancellationFee(o)) : 0,
     actions: actionsFor(o, sc, req, delivery, openD, await settings.num('quality_claim_days_after_completion', 0)),
     side: sc.side,
     dispute_note: await settings.get('dispute_window_note'),
@@ -245,18 +254,22 @@ router.post('/:id/dispatch', asyncHandler(async (req, res) => {
   const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
     requireSide(sc, 'supplier'); mustBe(o, 'paid');
+    if (policy.workLocked(o)) throw new ApiError(409, 'Dispatch opens after the 24-hour cancellation window');
+    if (policy.isNewPolicy(o)) await assertNoRefundHold(conn, o.id);
     const dispatchedAt = new Date();
     let creditTarget = null;
-    if (o.dispatch_payout_policy) {
+    if (o.dispatch_payout_policy || policy.isNewPolicy(o)) {
       const proof = privateName(d.dispatch_evidence_url);
       const [[file]] = proof ? await conn.query(
         "SELECT id FROM uploaded_files WHERE stored_name = ? AND uploaded_by = ? AND visibility = 'private'", [proof, req.user.id]) : [[]];
       if (!file || !d.tracking_reference) throw new ApiError(400, 'Upload dispatch evidence and enter the tracking or consignment reference');
-      const holidays = JSON.parse(await settings.get('payout_bank_holidays', '[]'));
-      if (!Array.isArray(holidays) || holidays.some((date) => typeof date !== 'string' || !validDate(date))) {
-        throw new ApiError(409, 'The payout calendar needs to be checked by Hospi Bazaar support');
+      if (o.dispatch_payout_policy) {
+        const holidays = JSON.parse(await settings.get('payout_bank_holidays', '[]'));
+        if (!Array.isArray(holidays) || holidays.some((date) => typeof date !== 'string' || !validDate(date))) {
+          throw new ApiError(409, 'The payout calendar needs to be checked by Hospi Bazaar support');
+        }
+        creditTarget = fiveWorkingDaysAfter(dispatchedAt, holidays);
       }
-      creditTarget = fiveWorkingDaysAfter(dispatchedAt, holidays);
     }
     await attachPrivate(conn, [d.supplier_invoice_url], req.user.id);
     const [[big]] = await conn.query(`SELECT COUNT(*) AS n FROM order_items oi JOIN products p ON p.id = oi.product_id WHERE oi.order_id = ? AND p.logistics_type = 'large_equipment'`, [o.id]);
@@ -271,6 +284,11 @@ router.post('/:id/dispatch', asyncHandler(async (req, res) => {
       [o.id, type, d.carrier_name, d.tracking_reference ?? null, dispatchedAt, d.notes ?? null, d.dispatch_evidence_url ?? null, creditTarget]
     );
     await orders.setStatus(conn, o.id, 'dispatched', { by: req.user.id, note: `Dispatched with ${d.carrier_name}` });
+    if (policy.isNewPolicy(o)) {
+      await inventory.markDispatched(conn, o.id);
+      await wallet.creditDispatch(conn, o, req.user.id);
+      await conn.query("UPDATE overdue_order_reviews SET status = 'resolved', note = 'Order dispatched' WHERE order_id = ?", [o.id]);
+    }
     if (o.dispatch_payout_policy) {
       await conn.query("UPDATE supplier_payouts SET status = 'eligible', eligible_at = NOW() WHERE order_id = ? AND status = 'held'", [o.id]);
       await notify.toAdmins(conn, { event: 'dispatch_payout_due', title: `Verify dispatch for ${o.order_number}`, entityType: 'order', entityId: o.id }, ['super_admin', 'support']);
@@ -315,15 +333,30 @@ router.post('/:id/mark-installed', asyncHandler(async (req, res) => {
 // ------------------------------------------------------------------ Hospital actions
 
 router.post('/:id/cancel', asyncHandler(async (req, res) => {
-  const { reason } = z.object({ reason: optionalStr(500) }).parse(req.body);
+  const { reason, accepted_fee_paise: acceptedFee } = z.object({
+    reason: optionalStr(500), accepted_fee_paise: z.number().int().nonnegative().optional(),
+  }).parse(req.body);
   const parties = await withTransaction(async (conn) => {
     const { o, sc } = await loadOrder(conn, req, { lock: true });
-    requireSide(sc, 'hospital'); requireRole(req, BUYER_ROLES);
-    mustBe(o, 'pending_supplier_confirmation', 'payment_pending');
-    const [[paid]] = await conn.query(`SELECT COUNT(*) AS n FROM payments WHERE order_id = ? AND status IN ('captured','partially_refunded','refunded')`, [o.id]);
-    if (paid.n > 0) throw new ApiError(409, 'A payment has been received for this order. Contact support to cancel it.');
-    await orders.cancelOrder(conn, o.id, { by: req.user.id, reason: reason || 'Cancelled by the hospital' });
-    await audit(conn, { actorId: req.user.id, action: 'order.cancelled', entityType: 'order', entityId: o.id, ip: req.ip });
+    if (sc.side === 'hospital') requireRole(req, BUYER_ROLES);
+    if (policy.isNewPolicy(o)) {
+      if (!['supplier', 'hospital'].includes(sc.side)) throw new ApiError(403, 'Not allowed');
+      if (o.status === 'cancelled') return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
+      const now = Date.now();
+      if (!policy.canCancel(o, sc.side, now)) throw new ApiError(409, 'The order can no longer be cancelled');
+      const fee = sc.side === 'supplier' ? policy.supplierCancellationFee(o, now) : 0;
+      if (fee > 0 && acceptedFee !== toPaise(fee)) {
+        throw new ApiError(409, 'Review and confirm the late cancellation charge', { code: 'CANCEL_FEE_CHANGED', fee_paise: toPaise(fee) });
+      }
+      await cancellation.cancel(conn, o, { actor: req.user.id, side: sc.side, reason: reason || `Cancelled by the ${sc.side}`, fee });
+    } else {
+      requireSide(sc, 'hospital');
+      mustBe(o, 'pending_supplier_confirmation', 'payment_pending');
+      const [[paid]] = await conn.query(`SELECT COUNT(*) AS n FROM payments WHERE order_id = ? AND status IN ('captured','partially_refunded','refunded')`, [o.id]);
+      if (paid.n > 0) throw new ApiError(409, 'A payment has been received for this order. Contact support to cancel it.');
+      await orders.cancelOrder(conn, o.id, { by: req.user.id, reason: reason || 'Cancelled by the hospital' });
+      await audit(conn, { actorId: req.user.id, action: 'order.cancelled', entityType: 'order', entityId: o.id, ip: req.ip });
+    }
     return { hospitalId: o.hospital_id, supplierId: o.supplier_id };
   });
   realtime.orderChanged({ ...parties, includeReports: true });
@@ -381,6 +414,12 @@ router.post('/:id/pay', asyncHandler(async (req, res) => {
     const [[paid]] = await conn.query(`SELECT COALESCE(SUM(amount), 0) AS s FROM payments WHERE order_id = ? AND status IN ('captured','partially_refunded','refunded')`, [o.id]);
     const due = (toPaise(o.total_amount) - toPaise(paid.s)) / 100;
     if (due <= 0) throw new ApiError(409, 'There is no outstanding payment');
+    if (policy.isNewPolicy(o)) {
+      if (o.stock_hold_until && +new Date(o.stock_hold_until) <= Date.now() && !paid.s) {
+        throw new ApiError(409, 'The payment window has expired. Review your order status before continuing.');
+      }
+      await inventory.reserve(conn, o);
+    }
     let [[pay]] = await conn.query(`SELECT * FROM payments WHERE order_id = ? AND status = 'created' ORDER BY id DESC LIMIT 1`, [o.id]);
     if (!pay || toPaise(pay.amount) !== toPaise(due)) {
       const gw = await payments.createGatewayOrder({ amount: due, receipt: o.order_number });

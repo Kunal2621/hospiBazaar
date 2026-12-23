@@ -17,6 +17,11 @@ const upload = multer({
   limits: { fileSize: config.maxUploadMb * 1024 * 1024, files: 1 },
 });
 
+const readServiceMedia = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 25 * 1024 * 1024, files: 1, fields: 0 },
+}).single('file');
+
 const readFile = (req, res, next) => {
   upload.single('file')(req, res, (err) => {
     if (err?.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, `The file is larger than ${config.maxUploadMb} MB`));
@@ -55,6 +60,29 @@ router.post('/', authenticate, (req, res, next) => {
   await store(req, res, { owner: req.user.id, visibility, hospitalEvidenceFor: evidence ? req.user.hospitalId : null });
 }));
 
+router.post('/service-media', authenticate, (req, res, next) => {
+  if (req.user.type !== 'hospital_user' || !req.user.hospitalId) return next(new ApiError(403, 'Only hospitals can upload service media'));
+  readServiceMedia(req, res, (err) => {
+    if (err?.code === 'LIMIT_FILE_SIZE') return next(new ApiError(413, 'Service videos must be 25 MB or smaller'));
+    if (err) return next(new ApiError(400, 'Upload one service file at a time'));
+    next();
+  });
+}, asyncHandler(async (req, res) => {
+  const f = req.file;
+  if (!f || !f.size) throw new ApiError(400, 'Choose a photo or a video');
+  if (!storage.SERVICE_MEDIA[f.mimetype] || storage.detectMime(f.buffer) !== f.mimetype) {
+    throw new ApiError(415, 'Choose a valid JPG, PNG, WebP or MP4 file');
+  }
+  if (f.mimetype !== 'video/mp4' && f.size > 10 * 1024 * 1024) throw new ApiError(413, 'Service photos must be 10 MB or smaller');
+  const saved = await storage.save(f.buffer, f.mimetype, 'private', { serviceMedia: true });
+  await pool.query(
+    `INSERT INTO uploaded_files (uploaded_by, original_name, stored_name, mime_type, size_bytes, visibility, service_media_for)
+     VALUES (?, ?, ?, ?, ?, 'private', ?)`,
+    [req.user.id, f.originalname.slice(0, 255), saved.storedName, f.mimetype, f.size, req.user.hospitalId]
+  );
+  res.status(201).json({ url: saved.url, name: f.originalname });
+}));
+
 // POST /api/uploads/registration  (no sign-in: a supplier attaches documents while registering)
 // The file is private and has no owner until the new account claims it. Rate limited in app.js.
 router.post('/registration', readFile, asyncHandler(async (req, res) => {
@@ -65,7 +93,7 @@ router.post('/registration', readFile, asyncHandler(async (req, res) => {
 router.get('/link/:name', authenticate, asyncHandler(async (req, res) => {
   const name = req.params.name;
   if (!storage.isValidName(name)) throw new ApiError(404, 'File not found');
-  const [[file]] = await pool.query(`SELECT stored_name, uploaded_by, visibility, hospital_evidence_for FROM uploaded_files WHERE stored_name = ?`, [name]);
+  const [[file]] = await pool.query(`SELECT stored_name, uploaded_by, visibility, hospital_evidence_for, service_media_for FROM uploaded_files WHERE stored_name = ?`, [name]);
   if (!file) throw new ApiError(404, 'File not found');
   if (!(await canView(req.user, file))) throw new ApiError(403, 'You do not have access to this file');
   res.json({ url: file.visibility === 'public' ? `/uploads/${name}` : storage.signedPath(name) });

@@ -81,7 +81,7 @@ export function ProductList() {
                     <td className="sup-prod-td-sku">{(hasSku ? p.sku : p.model_number) || '—'}</td>
                     <td className="sup-prod-td-price">{inr(p.unit_price)}</td>
                     <td className={`sup-prod-td-stock${p.stock_status === 'out_of_stock' ? ' sup-prod-td-stock--out' : p.stock_status === 'made_to_order' ? ' sup-prod-td-stock--mto' : ''}`}>
-                      {label(p.stock_status)}
+                      {label(p.available_units === 0 ? 'out_of_stock' : p.stock_status)}{p.available_units != null && <div className="small">{p.available_units} available</div>}
                     </td>
                     <td className="sup-prod-td-status">
                       <StateBadge status={p.status} />
@@ -112,7 +112,7 @@ export function ProductList() {
   );
 }
 
-const BLANK = { category_id: '', brand: '', name: '', model_number: '', sku: '', short_description: '', description: '', unit_price: '', gst_rate: '12', hsn_code: '', min_order_qty: '1', stock_status: 'in_stock', lead_time_days: '', warranty_months: '', installation_available: false, logistics_type: 'large_equipment' };
+const BLANK = { category_id: '', brand: '', name: '', model_number: '', sku: '', short_description: '', description: '', unit_price: '', gst_rate: '12', hsn_code: '', min_order_qty: '1', stock_status: 'in_stock', stock_quantity: '', production_capacity: '', default_transport_percent: '', lead_time_days: '', warranty_months: '', installation_available: false, logistics_type: 'large_equipment' };
 
 export function ProductForm() {
   const { id } = useParams();
@@ -142,8 +142,17 @@ export function ProductForm() {
   if (detail.failure && !detail.data) return <ReadError detail {...detail} />;
   if (failure && !meta) return <ReadError failure={failure} reload={reload} />;
   if (!meta || (editing && loaded !== id)) return <Loading />;
+  const reviewDefaults = Boolean(detail.data?.product?.catalog_defaults_need_review);
+  const requireCatalog = !editing || reviewDefaults;
   const locked = status === 'pending_approval';
-  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const warrantyChoices = meta.categories.find((c) => String(c.id) === f.category_id)?.warranty_options || [];
+  const set = (k) => (e) => {
+    const value = e.target.value;
+    if (k === 'category_id' && requireCatalog) {
+      const choices = meta.categories.find((c) => String(c.id) === value)?.warranty_options || [];
+      setF({ ...f, category_id: value, warranty_months: choices.includes(Number(f.warranty_months)) ? f.warranty_months : '' });
+    } else setF({ ...f, [k]: value });
+  };
 
   async function save(e) {
     e.preventDefault(); setErrs({}); setBusy(true);
@@ -169,11 +178,13 @@ export function ProductForm() {
         {editing && status === 'approved' && (
           <Alert kind="warn">This product is live. Editing the details sends it back for approval and it leaves the marketplace until approved. For a price or stock change only, use the quick update below.</Alert>
         )}
+        {reviewDefaults && <Alert kind="warn">Review the suggested stock, transport, dispatch and warranty values and complete the required fields before this product can join a new checkout.</Alert>}
         {locked && (
           <Alert kind="info">This product is being reviewed and cannot be edited until the decision.</Alert>
         )}
-        {editing && ['approved', 'inactive'].includes(status) && (
-          <QuickUpdate id={id} price={f.unit_price} stock={f.stock_status} onSaved={(price, stock) => setF({ ...f, unit_price: String(price), stock_status: stock })} />
+        {editing && !reviewDefaults && ['approved', 'inactive'].includes(status) && (
+          <QuickUpdate id={id} price={f.unit_price} stock={f.stock_status} quantity={f.stock_quantity} capacity={f.production_capacity}
+            onSaved={(values) => setF({ ...f, ...values })} />
         )}
         <div className="sup-prod-form-card">
           <div className="sup-prod-form-head">
@@ -195,14 +206,14 @@ export function ProductForm() {
                     <option value="">Choose</option>
                     {meta.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                   </SelectField>
-                  <TextField rule="brand" field="brand" label="Brand" optional value={f.brand} onChange={set('brand')} error={errs.brand} />
-                  <TextField rule="model_number" field="model_number" label="Model number" optional value={f.model_number} onChange={set('model_number')} />
-                  <TextField rule="sku" field="sku" label="SKU" optional value={f.sku} onChange={set('sku')} />
+                  <TextField rule={!requireCatalog ? "brand" : "new_brand"} field="brand" label="Brand" optional={!requireCatalog} required={requireCatalog} value={f.brand} onChange={set('brand')} error={errs.brand} />
+                  <TextField rule={!requireCatalog ? "model_number" : "new_model_number"} field="model_number" label="Model number" optional={!requireCatalog} required={requireCatalog} value={f.model_number} onChange={set('model_number')} />
+                  <TextField rule={!requireCatalog ? "sku" : "new_sku"} field="sku" label="SKU ID" optional={!requireCatalog} required={requireCatalog} value={f.sku} onChange={set('sku')} />
                   <div className="sup-prod-col-span-full">
-                    <TextField rule="short_description" field="short_description" label="Short summary" optional value={f.short_description} onChange={set('short_description')} error={errs.short_description} />
+                    <TextField rule={!requireCatalog ? "short_description" : "new_short_description"} field="short_description" label="Short summary" optional={!requireCatalog} required={requireCatalog} value={f.short_description} onChange={set('short_description')} error={errs.short_description} />
                   </div>
                   <div className="sup-prod-col-span-full">
-                    <AreaField rule="description" field="description" label="Description" optional value={f.description} onChange={set('description')} />
+                    <AreaField rule={!requireCatalog ? "description" : "new_description"} field="description" label="Description" optional={!requireCatalog} required={requireCatalog} value={f.description} onChange={set('description')} />
                   </div>
                 </div>
               </section>
@@ -211,16 +222,30 @@ export function ProductForm() {
                 <h2 className="sup-prod-section-title">Price and availability</h2>
                 <div className="sup-prod-grid-3">
                   <TextField rule="unit_price" field="unit_price" label="Unit price (INR, excl. GST)" inputMode="decimal" value={f.unit_price} onChange={set('unit_price')} error={errs.unit_price} />
-                  <TextField rule="gst_rate" field="gst_rate" label="GST rate (%)" inputMode="decimal" value={f.gst_rate} onChange={set('gst_rate')} error={errs.gst_rate} hint={`Usual rate: ${meta.default_gst_rate}%`} />
-                  <TextField rule="hsn_code" field="hsn_code" label="HSN code" optional value={f.hsn_code} onChange={set('hsn_code')} />
+                  {!requireCatalog ? <TextField rule="gst_rate" field="gst_rate" label="GST rate (%)" inputMode="decimal" value={f.gst_rate} onChange={set('gst_rate')} error={errs.gst_rate} /> :
+                    <SelectField rule="new_gst_rate" field="gst_rate" label="GST rate" required value={f.gst_rate} onChange={set('gst_rate')} error={errs.gst_rate}>
+                      <option value="12">12%</option><option value="18">18%</option>
+                    </SelectField>}
+                  <TextField rule={!requireCatalog ? 'optional_transport_percent' : 'transport_percent'} field="default_transport_percent" label="Default transport (%)" required={requireCatalog} optional={!requireCatalog} inputMode="decimal" value={f.default_transport_percent} onChange={set('default_transport_percent')} error={errs.default_transport_percent} />
+                  <TextField rule={!requireCatalog ? "hsn_code" : "new_hsn_code"} field="hsn_code" label="HSN code" optional={!requireCatalog} required={requireCatalog} value={f.hsn_code} onChange={set('hsn_code')} />
                   <TextField rule="min_order_qty" field="min_order_qty" label="Minimum order quantity" inputMode="numeric" value={f.min_order_qty} onChange={set('min_order_qty')} error={errs.min_order_qty} />
                   <SelectField rule="stock_status" field="stock_status" label="Stock" value={f.stock_status} onChange={set('stock_status')}>
                     <option value="in_stock">In stock</option>
                     <option value="made_to_order">Made to order</option>
                     <option value="out_of_stock">Out of stock</option>
                   </SelectField>
-                  <TextField rule="lead_time_days" field="lead_time_days" label="Delivery time (days)" optional inputMode="numeric" value={f.lead_time_days} onChange={set('lead_time_days')} error={errs.lead_time_days} />
-                  <TextField rule="warranty_months" field="warranty_months" label="Warranty (months)" optional inputMode="numeric" value={f.warranty_months} onChange={set('warranty_months')} error={errs.warranty_months} />
+                  <TextField rule={!requireCatalog ? 'optional_stock_quantity' : 'stock_quantity'} field="stock_quantity" label="Available stock quantity" required={requireCatalog} optional={!requireCatalog} inputMode="numeric" value={f.stock_quantity} onChange={set('stock_quantity')} error={errs.stock_quantity} />
+                  {f.stock_status === 'made_to_order' && <TextField rule={!requireCatalog ? 'optional_stock_quantity' : 'stock_quantity'} field="production_capacity" label="Units you can make within dispatch time" required={requireCatalog} optional={!requireCatalog} inputMode="numeric" value={f.production_capacity} onChange={set('production_capacity')} error={errs.production_capacity} />}
+                  {!requireCatalog ? <TextField rule="lead_time_days" field="lead_time_days" label="Dispatch time (days)" optional inputMode="numeric" value={f.lead_time_days} onChange={set('lead_time_days')} error={errs.lead_time_days} /> :
+                    <SelectField rule="dispatch_days" field="lead_time_days" label="Dispatch time (days)" required value={f.lead_time_days} onChange={set('lead_time_days')} error={errs.lead_time_days}>
+                      <option value="">Choose</option>
+                      {Array.from({ length: 13 }, (_, i) => i + 3).map((days) => <option key={days} value={days}>{days} days</option>)}
+                    </SelectField>}
+                  {!requireCatalog ? <TextField rule="warranty_months" field="warranty_months" label="Warranty (months)" optional inputMode="numeric" value={f.warranty_months} onChange={set('warranty_months')} error={errs.warranty_months} /> :
+                    <SelectField rule="product_warranty" field="warranty_months" label="Warranty" required value={f.warranty_months} onChange={set('warranty_months')} error={errs.warranty_months} disabled={!warrantyChoices.length}>
+                      <option value="">{warrantyChoices.length ? 'Choose' : 'Choose a category first'}</option>
+                      {warrantyChoices.map((months) => <option key={months} value={months}>{months === 6 ? '6 months' : months === 12 ? '1 year' : `${months / 12} years`}</option>)}
+                    </SelectField>}
                   <SelectField rule="logistics_type" field="logistics_type" label="Shipping" value={f.logistics_type} onChange={set('logistics_type')}>
                     <option value="large_equipment">Large equipment or furniture</option>
                     <option value="small_parcel">Small parcel</option>
@@ -280,7 +305,7 @@ export function ProductForm() {
               <div className="sup-prod-submit-bar">
                 <button className="btn sup-prod-submit-btn" disabled={busy}>{busy ? 'Saving…' : 'Save product'}</button>
                 <span className="muted small">
-                  {editing && ['approved', 'inactive'].includes(status)
+                  {editing && !reviewDefaults && ['approved', 'inactive'].includes(status)
                     ? 'Saving sends this product for approval and takes it offline until approved.'
                     : editing && status === 'rejected'
                       ? 'Saved changes stay rejected until you send the product for approval from the product list.'
@@ -307,13 +332,13 @@ function DocAdder({ onAdd }) {
   );
 }
 
-function QuickUpdate({ id, price, stock, onSaved }) {
+function QuickUpdate({ id, price, stock, quantity, capacity, onSaved }) {
   const toast = useToast();
-  const [v, setV] = useState({ unit_price: price, stock_status: stock });
+  const [v, setV] = useState({ unit_price: price, stock_status: stock, stock_quantity: quantity, production_capacity: capacity });
   const [err, setErr] = useState('');
   async function go(e) {
     e.preventDefault(); setErr('');
-    try { await api(`/supplier/products/${id}/price-stock`, { method: 'PATCH', body: v }); toast('Price and stock updated. It stays live'); onSaved(v.unit_price, v.stock_status); }
+    try { await api(`/supplier/products/${id}/price-stock`, { method: 'PATCH', body: v }); toast('Price and stock updated. It stays live'); onSaved(v); }
     catch (er) { setErr(er.fields?.unit_price || er.message); }
   }
   return (
@@ -330,6 +355,9 @@ function QuickUpdate({ id, price, stock, onSaved }) {
           <option value="made_to_order">Made to order</option>
           <option value="out_of_stock">Out of stock</option>
         </SelectField>
+        {v.stock_status === 'made_to_order' ?
+          <TextField rule="optional_stock_quantity" field="production_capacity" label="Production capacity for new orders" inputMode="numeric" value={v.production_capacity} onChange={(e) => setV({ ...v, production_capacity: e.target.value })} /> :
+          <TextField rule="optional_stock_quantity" field="stock_quantity" label="Units available for new orders" inputMode="numeric" value={v.stock_quantity} onChange={(e) => setV({ ...v, stock_quantity: e.target.value })} />}
         <div className="sup-prod-quick-action">
           <button className="btn btn--quiet">Update price and stock</button>
         </div>

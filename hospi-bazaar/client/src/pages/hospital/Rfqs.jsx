@@ -329,13 +329,15 @@ export function RfqDetail() {
                           ['Valid until', dateText(q.valid_until)],
                           ...items.flatMap(i => {
                             const quoteItem = cell(q, i);
-                            return quoteItem ? [[i.item_name, [quoteItem.brand_model, `${quoteItem.gst_rate}% GST`].filter(Boolean).join(' · ')]] : [];
+                            return quoteItem ? [[i.item_name, [quoteItem.brand_model, `${quoteItem.gst_rate}% GST`, quoteItem.warranty_months && `Warranty ${quoteItem.warranty_months} months`].filter(Boolean).join(' · ')]] : [];
                           }),
                         ]} />
                       </details>
                     </td>
                     <td>{q.warranty_months ? `${q.warranty_months} months` : '—'}</td>
-                    <td>{q.delivery_days} days</td>
+                    <td>{q.delivery_days} days
+                      {q.items?.some((item) => item.dispatch_days) && <div className="small">Dispatch within {Math.max(...q.items.map((item) => Number(item.dispatch_days || 0)))} days after the hold</div>}
+                    </td>
                     <td>
                       {q.expired ? 'Expired' : canAward && q.status === 'submitted' ? (
                         <button className="btn btn--small hrfq-btn-primary" disabled={busy || outcome.held} aria-label={`Accept quotation from ${q.company_name}`} onClick={() => accept(q)}>Accept</button>

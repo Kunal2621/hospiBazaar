@@ -1,0 +1,3 @@
+ALTER TABLE hospitals
+  MODIFY gstin VARCHAR(15) NULL,
+  MODIFY pan VARCHAR(10) NULL;

@@ -6,7 +6,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError } from '../../api.js';
 import { dateText, inr, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
-import { Alert, AreaField, Loading, TextField, focusFirstError, useToast } from '../../components/ui.jsx';
+import { Alert, AreaField, Loading, SelectField, TextField, focusFirstError, useToast } from '../../components/ui.jsx';
 import { Empty, Facts, PageHead, Pagination, ReasonDialog, StateBadge } from '../../components/common.jsx';
 
 const dueOpen = (due) => !due || new Date(due) >= new Date();
@@ -249,6 +249,7 @@ function QuoteView({ q, items }) {
 }
 
 function QuoteForm({ rfqId, items, existing, onDone, onDecline, canDecline }) {
+  const { data: catalog } = useLoad('/supplier/products?limit=100');
   const plus7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
   const [f, setF] = useState({
     freight_charge: existing ? String(existing.freight_charge) : '0',
@@ -263,13 +264,17 @@ function QuoteForm({ rfqId, items, existing, onDone, onDecline, canDecline }) {
   });
   const [rows, setRows] = useState(items.map((i) => {
     const c = existing?.items?.find((x) => x.rfq_item_id === i.id);
-    return { rfq_item_id: i.id, unit_price: c ? String(c.unit_price) : '', gst_rate: c ? String(c.gst_rate) : '12', brand_model: c?.brand_model || '' };
+    return { rfq_item_id: i.id, product_id: c?.product_id == null ? '' : String(c.product_id),
+      dispatch_days: c?.dispatch_days == null ? '' : String(c.dispatch_days), warranty_months: c?.warranty_months == null ? '' : String(c.warranty_months),
+      unit_price: c ? String(c.unit_price) : '', gst_rate: c ? String(c.gst_rate) : '12', brand_model: c?.brand_model || '' };
   }));
   const [errs, setErrs] = useState({});
   const [busy, setBusy] = useState(false);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   const setRow = (i, k, v) => setRows(rows.map((r, j) => (j === i ? { ...r, [k]: v } : r)));
 
+  const selectedProduct = (row) => catalog?.products.find((p) => String(p.id) === row.product_id);
+  const longest = Math.max(0, ...rows.map((row) => Number(selectedProduct(row)?.lead_time_days ?? row.dispatch_days)));
   const goods = rows.reduce((s, r, i) => s + (Number(r.unit_price) || 0) * items[i].quantity, 0);
   const gst = rows.reduce((s, r, i) => s + ((Number(r.unit_price) || 0) * items[i].quantity * (Number(r.gst_rate) || 0)) / 100, 0);
   const extras = (Number(f.freight_charge) || 0) + (Number(f.installation_charge) || 0) + (Number(f.service_charge) || 0);
@@ -317,6 +322,18 @@ function QuoteForm({ rfqId, items, existing, onDone, onDecline, canDecline }) {
                 <div className="srfq-grid">
                   <TextField rule="unit_price" field={`items.${idx}.unit_price`} label="Unit price (₹)" inputMode="decimal" value={rows[idx].unit_price} onChange={(e) => setRow(idx, 'unit_price', e.target.value)} />
                   <TextField rule="gst_rate" field={`items.${idx}.gst_rate`} label="GST rate (%)" inputMode="decimal" value={rows[idx].gst_rate} onChange={(e) => setRow(idx, 'gst_rate', e.target.value)} />
+                  <SelectField label="Catalog product" value={rows[idx].product_id} onChange={(e) => setRow(idx, 'product_id', e.target.value)}>
+                    <option value="">Quote by description</option>
+                    {catalog?.products.filter(p => p.status === 'approved' && p.category_id === i.category_id).map((p) =>
+                      <option key={p.id} value={p.id}>{p.name}{p.model_number ? ` · ${p.model_number}` : ''}</option>)}
+                  </SelectField>
+                  {selectedProduct(rows[idx]) ? <p>Dispatch in {selectedProduct(rows[idx]).lead_time_days ?? '—'} days · Warranty {selectedProduct(rows[idx]).warranty_months ?? '—'} months</p> : <>
+                    <SelectField label="Dispatch time (days)" field={`items.${idx}.dispatch_days`} value={rows[idx].dispatch_days} onChange={(e) => setRow(idx, 'dispatch_days', e.target.value)}>
+                      <option value="">Choose</option>
+                      {Array.from({ length: 13 }, (_, i) => i + 3).map((day) => <option key={day} value={day}>{day} days</option>)}
+                    </SelectField>
+                    <TextField rule="optionalMonths" field={`items.${idx}.warranty_months`} label="Item warranty (months)" inputMode="numeric" value={rows[idx].warranty_months} onChange={(e) => setRow(idx, 'warranty_months', e.target.value)} />
+                  </>}
                   <div className="srfq-span-2">
                     <TextField rule="brand_model" field={`items.${idx}.brand_model`} label="Brand and model" optional value={rows[idx].brand_model} onChange={(e) => setRow(idx, 'brand_model', e.target.value)} />
                   </div>
@@ -335,8 +352,8 @@ function QuoteForm({ rfqId, items, existing, onDone, onDecline, canDecline }) {
           <TextField rule="quoteCharge" field="freight_charge" label="Freight (₹, GST included)" inputMode="decimal" value={f.freight_charge} onChange={set('freight_charge')} error={errs.freight_charge} />
           <TextField rule="quoteCharge" field="installation_charge" label="Installation (₹, GST included)" inputMode="decimal" value={f.installation_charge} onChange={set('installation_charge')} error={errs.installation_charge} />
           <TextField rule="quoteCharge" field="service_charge" label="Service (₹, GST included)" inputMode="decimal" value={f.service_charge} onChange={set('service_charge')} error={errs.service_charge} />
-          <TextField rule="delivery_days" field="delivery_days" label="Delivery time (days)" inputMode="numeric" value={f.delivery_days} onChange={set('delivery_days')} error={errs.delivery_days} />
-          <TextField rule="optionalMonths" field="warranty_months" label="Warranty (months)" optional inputMode="numeric" value={f.warranty_months} onChange={set('warranty_months')} error={errs.warranty_months} />
+          <TextField rule="delivery_days" field="delivery_days" label="Estimated delivery time including transit (days)" inputMode="numeric" value={f.delivery_days} onChange={set('delivery_days')} error={errs.delivery_days} />
+          {longest > 0 && <p>Order dispatch within {longest} days after the 24-hour hold.</p>}
           <TextField rule="valid_until" field="valid_until" label="Quotation valid until" type="date" value={f.valid_until} onChange={set('valid_until')} error={errs.valid_until} />
           <div className="srfq-span-2">
             <TextField rule="payment_terms" field="payment_terms" label="Payment terms" optional value={f.payment_terms} onChange={set('payment_terms')} />

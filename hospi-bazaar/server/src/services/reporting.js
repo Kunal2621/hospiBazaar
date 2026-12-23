@@ -79,7 +79,7 @@ const PAYOUTS = [
   { key: 'released', label: 'Payouts credited', from: PAYOUT, date: 'sp.released_at', value: 'sp.net_amount', filter: 'o.dispatch_payout_policy = 0' },
 ];
 const FEES = [
-  { key: 'fee', label: 'Platform fees earned', from: PAYOUT, date: 'sp.eligible_at', value: 'sp.platform_fee', filter: "sp.status IN ('eligible','released') AND o.status = 'completed'" },
+  { key: 'fee', label: 'Platform fees earned', from: PAYOUT, date: 'sp.eligible_at', value: 'sp.platform_fee', filter: "((o.order_policy_version = 1 AND sp.status IN ('eligible','released') AND o.status = 'completed') OR (o.order_policy_version = 2 AND sp.status = 'released'))" },
 ];
 
 async function eventReport(scope, window) {

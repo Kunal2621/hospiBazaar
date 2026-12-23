@@ -39,6 +39,10 @@ export default function ProductPage() {
   const parsedQty = Number(qty);
   const qtyInvalid = !Number.isInteger(parsedQty) || parsedQty < minQty || parsedQty > 100000;
   const q = Math.min(100000, Math.max(minQty, Math.floor(parsedQty || minQty)));
+  const roundMoney = (amount) => Math.round((amount + Number.EPSILON) * 100) / 100;
+  const subtotal = roundMoney(q * Number(p.unit_price));
+  const gst = roundMoney(subtotal * Number(p.gst_rate) / 100);
+  const total = roundMoney(subtotal + gst);
   const out = p.stock_status === 'out_of_stock';
   const supplierLocation = [p.supplier_city, p.supplier_state].filter(Boolean).join(', ');
   const brandAndModel = [p.brand_name, p.model_number && `Model ${p.model_number}`].filter(Boolean).join(', ');
@@ -125,8 +129,8 @@ export default function ProductPage() {
           <div className="pdp__price pdp-stitch__price">
             <span>{inr(p.unit_price)}</span>{' '}
             <span className="muted small pdp-stitch__price-meta">
-              + {p.gst_rate}% GST, per unit
-              {isBuyer && !qtyInvalid ? ` • ${q} ${q === 1 ? 'unit' : 'units'} = ${inr(q * p.unit_price)}` : ''}
+              per unit before GST
+              {!isBuyer && ` · ${inr(roundMoney(Number(p.unit_price) + roundMoney(Number(p.unit_price) * Number(p.gst_rate) / 100)))} including ${p.gst_rate}% GST`}
             </span>
           </div>
 
@@ -159,9 +163,11 @@ export default function ProductPage() {
                 <span id="quantity-error" role="status" className="field__error">
                   {quantityTouched && qtyInvalid && `Enter a whole number from ${minQty} to 100000.`}
                 </span>
-                <p className="num pdp-stitch__subtotal">
-                  Subtotal {qtyInvalid ? '—' : inr(q * p.unit_price)} <span className="muted small">before GST</span>
-                </p>
+                <div className="num pdp-stitch__subtotal" aria-live="polite">
+                  <div>Subtotal before GST {qtyInvalid ? '—' : inr(subtotal)}</div>
+                  <div>GST ({p.gst_rate}%) {qtyInvalid ? '—' : inr(gst)}</div>
+                  <strong>Total including GST {qtyInvalid ? '—' : inr(total)}</strong>
+                </div>
                 <div className="row pdp-stitch__actions">
                   <button type="button" className="btn" onClick={addToCart} disabled={busy || out}>Add to cart</button>
                   {p.negotiable && (
@@ -203,7 +209,7 @@ export default function ProductPage() {
           ['Supplier', <>{p.company_name} ({label(p.supplier_type)}) {Boolean(p.supplier_verified) && <VerifiedSupplierBadge />}</>],
           ['Based in', `${p.supplier_city}, ${p.supplier_state}`],
           ['Availability', label(p.stock_status)],
-          ['Delivery time', p.lead_time_days ? `${p.lead_time_days} days` : ''],
+          ['Dispatch time', p.lead_time_days ? `${p.lead_time_days} days` : ''],
           ['Warranty', p.warranty_months ? `${p.warranty_months} months` : ''],
           ['Installation', p.installation_available ? 'Available from the supplier' : 'Not offered'],
           ['HSN code', p.hsn_code],

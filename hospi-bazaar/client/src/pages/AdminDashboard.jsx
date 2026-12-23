@@ -437,7 +437,6 @@ function HospitalReview({ id, onDone }) {
                     <p>
                       {label(evidence.evidence_type)} from {evidence.issuing_authority} · {evidence.expires_on ? 'Expires ' + evidence.expires_on : 'No expiry recorded'}
                     </p>
-                    {evidence.abdm_facility_id && <p>ABDM Facility ID {evidence.abdm_facility_id}</p>}
                   </div>
                 </>
               ) : (
@@ -457,9 +456,7 @@ function HospitalReview({ id, onDone }) {
 
           <dl className="facts aq__facts">
             <dt>Type</dt><dd>{label(h.hospital_type)}</dd>
-            <dt>Registration no.</dt><dd>{h.registration_number}</dd>
-            <dt>GSTIN</dt><dd>{h.gstin}</dd>
-            <dt>PAN</dt><dd>{h.pan}</dd>
+            <dt>Hospital registration number or hospital ID</dt><dd>{h.registration_number}</dd>
             <dt>Address</dt><dd>{h.registered_address}, {h.city}, {h.state} {h.pincode}</dd>
             <dt>Hospital contact</dt><dd>{h.phone}, {h.email}</dd>
             <dt>Contact person</dt><dd>{h.contact_person_name}, {h.contact_person_designation}, {h.contact_person_mobile}, {h.contact_person_email}</dd>

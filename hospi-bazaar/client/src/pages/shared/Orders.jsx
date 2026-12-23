@@ -166,11 +166,31 @@ function OrderView({ base, id }) {
   const [qualityError, setQualityError] = useState('');
   const [rec, setRec] = useState({ amount: '', reference: '', method: 'bank_transfer' });
   const [recErr, setRecErr] = useState({});
+  const [remaining, setRemaining] = useState(0);
+  const cutoff = data?.order.status === 'paid' ? data.order.cancellation_closes_at : null;
+  const serverTime = data?.server_time;
+  useEffect(() => {
+    if (!cutoff || !serverTime) return;
+    const deadline = +new Date(cutoff);
+    const offset = +new Date(serverTime) - Date.now();
+    let refreshed = false;
+    const tick = () => {
+      const ms = Math.max(0, deadline - Date.now() - offset);
+      setRemaining(ms);
+      if (ms === 0 && !refreshed && +new Date(serverTime) < deadline) { refreshed = true; void reload(); }
+    };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [cutoff, serverTime, reload]);
 
   if (failure && !data) return <ReadError failure={failure} reload={reload} detail />;
   if (!data) return <Loading />;
   const { order: o, items, hospital, supplier, history, delivery, payments, refunds = [], payout, dispute, actions, side } = data;
+  const newOrder = o.order_policy_version === 2;
+  const needsDispatchEvidence = Boolean(newOrder || o.dispatch_payout_policy);
   const has = (a) => actions.includes(a);
+  const refundTotal = refunds.filter((r) => r.status === 'processed').reduce((sum, r) => sum + Number(r.amount), 0);
   const paidSoFar = payments.filter((p) => ['captured', 'partially_refunded', 'refunded'].includes(p.status)).reduce((s, p) => s + Number(p.amount), 0);
   const balance = Math.round((o.total_amount - paidSoFar) * 100) / 100;
 
@@ -215,8 +235,8 @@ function OrderView({ base, id }) {
     const errs = {};
     if (!ship.carrier_name.trim()) errs.carrier_name = 'Enter the carrier';
     if (!ship.supplier_invoice_number.trim()) errs.supplier_invoice_number = 'Enter your invoice number';
-    if (o.dispatch_payout_policy && !ship.tracking_reference.trim()) errs.tracking_reference = 'Enter the tracking or consignment reference';
-    if (o.dispatch_payout_policy && !ship.dispatch_evidence_url) errs.form = 'Upload dispatch evidence';
+    if (needsDispatchEvidence && !ship.tracking_reference.trim()) errs.tracking_reference = 'Enter the tracking or consignment reference';
+    if (needsDispatchEvidence && !ship.dispatch_evidence_url) errs.form = 'Upload dispatch evidence';
     if (Object.keys(errs).length) { setShipErr(errs); return; }
     await run('dispatch', { ...ship }, 'Marked as dispatched');
   }
@@ -303,6 +323,17 @@ function OrderView({ base, id }) {
         </section>
 
         <div className="od-side">
+          {newOrder && o.status === 'paid' && cutoff && <section className="od-card">
+            <h2 className="od-title">Cancellation window</h2>
+            <p>{remaining > 0 ? (side === 'supplier' ? 'Wait before starting work.' : 'You can cancel without a charge during this window.') : 'The cancellation window has closed.'}</p>
+            {remaining > 0 && <p>{Math.floor(remaining / 3600000)}h {Math.ceil((remaining % 3600000) / 60000)}m remaining · Ends {dateTimeText(cutoff)}</p>}
+            {o.dispatch_due_at && <p>Dispatch due {dateTimeText(o.dispatch_due_at)}</p>}
+          </section>}
+          {newOrder && side === 'hospital' && o.status === 'cancelled' && paidSoFar > 0 && <section className="od-card">
+            <h2 className="od-title">Refund</h2>
+            <p>Amount paid {inr(paidSoFar)} · Refunded {inr(refundTotal)} · Outstanding {inr(paidSoFar - refundTotal)}</p>
+            {refunds.some((r) => r.status === 'failed') && <Alert kind="warn">A refund needs attention from HospiBazaar support.</Alert>}
+          </section>}
           {showActions && (
             <section className="od-card od-actions" aria-label="What to do next">
               <h2 className="od-title">What to do next</h2>
@@ -416,7 +447,15 @@ function OrderView({ base, id }) {
       </section>
 
       <ReasonDialog open={dialog === 'reject'} onClose={() => setDialog('')} title="Decline this order" prompt="Why are you declining?" confirmText="Decline order" danger onSubmit={(r) => api(`/orders/${id}/reject`, { method: 'POST', body: { reason: r } }).then(() => { toast('Order declined'); reload(); })} />
-      <ReasonDialog rule="cancel" open={dialog === 'cancel'} onClose={() => setDialog('')} title="Cancel this order" prompt="Reason (optional)" minLength={0} confirmText="Cancel order" danger onSubmit={(r) => api(`/orders/${id}/cancel`, { method: 'POST', body: { reason: r } }).then(() => { toast('Order cancelled'); reload(); })} />
+      <ReasonDialog rule="cancel" open={dialog === 'cancel'} onClose={() => setDialog('')} title={data.supplier_cancel_fee_paise ? `Cancel order and pay ${inr(data.supplier_cancel_fee_paise / 100)}` : 'Cancel this order'} prompt="Reason (optional)" minLength={0} confirmText="Cancel order" danger onSubmit={async (r) => {
+        try {
+          await api(`/orders/${id}/cancel`, { method: 'POST', body: { reason: r, accepted_fee_paise: data.supplier_cancel_fee_paise ?? 0 } });
+          toast('Order cancelled'); await reload();
+        } catch (err) {
+          if (err instanceof ApiError && err.details?.code === 'CANCEL_FEE_CHANGED') await reload();
+          throw err;
+        }
+      }} />
       {!o.dispatch_payout_policy && <ReasonDialog open={dialog === 'dispute'} onClose={() => setDialog('')} title="Report a problem" prompt="What is wrong with this order?" minLength={10} confirmText="Send to our team" onSubmit={(r) => api(`/orders/${id}/dispute`, { method: 'POST', body: { reason: r } }).then(() => { toast('Your report was sent. The supplier payout is on hold'); reload(); })} />}
       {o.dispatch_payout_policy && <Dialog open={dialog === 'dispute'} onClose={() => setDialog('')} title="Report a quality issue">
         <form className="stack" onSubmit={sendQualityClaim}>
@@ -444,7 +483,7 @@ function OrderView({ base, id }) {
           <TextField rule="tracking_reference" field="tracking_reference" label="Tracking / AWB number" optional value={ship.tracking_reference} onChange={(e) => setShip({ ...ship, tracking_reference: e.target.value })} />
           <TextField rule="supplier_invoice_number" field="supplier_invoice_number" label="Your invoice number" value={ship.supplier_invoice_number} onChange={(e) => setShip({ ...ship, supplier_invoice_number: e.target.value })} error={shipErr.supplier_invoice_number} />
           <FileField label="Invoice copy (optional)" value={ship.supplier_invoice_url} onChange={(url) => setShip({ ...ship, supplier_invoice_url: url })} />
-          {o.dispatch_payout_policy && <FileField label="Dispatch evidence" value={ship.dispatch_evidence_url} onChange={(url) => setShip({ ...ship, dispatch_evidence_url: url })} />}
+          {needsDispatchEvidence && <FileField label="Dispatch evidence" value={ship.dispatch_evidence_url} onChange={(url) => setShip({ ...ship, dispatch_evidence_url: url })} />}
           <div className="dialog__actions"><button type="button" className="btn btn--quiet" onClick={() => setDialog('')}>Back</button><button className="btn" disabled={busy}>Save Dispatch Details</button></div>
         </ValidatedForm>
       </Dialog>

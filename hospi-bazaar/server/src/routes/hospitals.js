@@ -41,12 +41,12 @@ router.put('/me/verification-evidence', requireHospitalRole('hospital_admin','pu
     }
     await conn.query(
       `INSERT INTO hospital_verification_evidence
-        (hospital_id,submitted_by,issuing_authority,evidence_type,expires_on,abdm_facility_id,certificate_url,authorization_url)
-        VALUES (?,?,?,?,?,?,?,?) AS incoming
+        (hospital_id,submitted_by,issuing_authority,evidence_type,expires_on,certificate_url,authorization_url)
+        VALUES (?,?,?,?,?,?,?) AS incoming
         ON DUPLICATE KEY UPDATE submitted_by=incoming.submitted_by, issuing_authority=incoming.issuing_authority,
-          evidence_type=incoming.evidence_type, expires_on=incoming.expires_on, abdm_facility_id=incoming.abdm_facility_id,
+          evidence_type=incoming.evidence_type, expires_on=incoming.expires_on,
           certificate_url=incoming.certificate_url, authorization_url=incoming.authorization_url`,
-      [id, req.user.id, d.issuing_authority, d.evidence_type, d.expires_on, d.abdm_facility_id, d.certificate_url, d.authorization_url]
+      [id, req.user.id, d.issuing_authority, d.evidence_type, d.expires_on, d.certificate_url, d.authorization_url]
     );
     await audit(conn, { actorId: req.user.id, action: 'hospital.evidence_updated', entityType: 'hospital', entityId: id, ip: req.ip });
   });

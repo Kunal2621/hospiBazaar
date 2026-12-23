@@ -90,7 +90,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
   if (scope.party !== 'hospital') {
     const [p] = await q(
       `SELECT SUM(IF(sp.status <> 'reversed', sp.gross_amount, 0)) AS gross,
-              SUM(IF(o.status = 'completed' AND sp.status IN ('eligible','released'), sp.platform_fee, 0)) AS fee,
+              SUM(IF(((o.order_policy_version = 1 AND o.status = 'completed' AND sp.status IN ('eligible','released')) OR (o.order_policy_version = 2 AND sp.status = 'released')), sp.platform_fee, 0)) AS fee,
               SUM(IF(o.status <> 'cancelled' AND (sp.status = 'held' OR (o.status <> 'completed' AND o.dispatch_payout_policy = 1 AND sp.status IN ('eligible','released'))), sp.platform_fee, 0)) AS pending_fee,
               SUM(IF(sp.status IN ('held','eligible'), sp.net_amount - ${CREDITED_INSTALMENTS}, 0)) AS to_be_paid,
               SUM(IF(o.dispatch_payout_policy = 1, ${CREDITED_INSTALMENTS}, IF(sp.status = 'released', sp.net_amount, 0))) AS paid_out

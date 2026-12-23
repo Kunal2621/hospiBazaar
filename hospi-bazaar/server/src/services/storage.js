@@ -25,6 +25,7 @@ const ALLOWED = {
   'image/webp': '.webp',
 };
 
+const SERVICE_MEDIA = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'video/mp4': '.mp4' };
 const NAME = /^[a-f0-9]{32}\.[a-z]+$/;
 const isAllowed = (mime) => Object.prototype.hasOwnProperty.call(ALLOWED, mime);
 const isValidName = (name) => NAME.test(name);
@@ -44,15 +45,23 @@ function detectMime(buffer) {
   if (buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
     return 'image/webp';
   }
+  if (buffer.length >= 16 && buffer.toString('ascii', 4, 8) === 'ftyp'
+      && buffer.readUInt32BE(0) >= 16 && buffer.readUInt32BE(0) <= buffer.length
+      && /^(isom|iso[2-9]|mp4[12]|avc1|M4V )$/.test(buffer.toString('ascii', 8, 12))) {
+    return 'video/mp4';
+  }
   return null;
 }
 
 const matchesMime = (buffer, mime) => isAllowed(mime) && detectMime(buffer) === mime;
 
 /** Save a buffer. Returns { storedName, url }. Names are random, so links cannot be guessed. */
-async function save(buffer, mime, visibility = 'private') {
-  if (!matchesMime(buffer, mime)) throw new Error('File content does not match declared MIME type');
-  const storedName = `${crypto.randomBytes(16).toString('hex')}${ALLOWED[mime]}`;
+async function save(buffer, mime, visibility = 'private', { serviceMedia = false } = {}) {
+  const types = serviceMedia ? SERVICE_MEDIA : ALLOWED;
+  if (!types[mime] || detectMime(buffer) !== mime || (serviceMedia && visibility !== 'private')) {
+    throw new Error('File content does not match declared MIME type');
+  }
+  const storedName = `${crypto.randomBytes(16).toString('hex')}${types[mime]}`;
   if (client) {
     await client.send(new s3.PutObjectCommand({
       Bucket: config.bucket.name, Key: visibility + '/' + storedName, Body: buffer, ContentType: mime,
@@ -104,4 +113,4 @@ function linkIsValid(storedName, exp, sig) {
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 }
 
-module.exports = { save, sendFile, isAllowed, isValidName, detectMime, matchesMime, localPath, signedPath, linkIsValid, ALLOWED };
+module.exports = { save, sendFile, isAllowed, isValidName, detectMime, matchesMime, localPath, signedPath, linkIsValid, ALLOWED, SERVICE_MEDIA };

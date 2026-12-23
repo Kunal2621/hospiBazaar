@@ -1,0 +1,3 @@
+ALTER TABLE quotation_items
+  ADD COLUMN dispatch_days SMALLINT UNSIGNED NULL,
+  ADD COLUMN warranty_months SMALLINT UNSIGNED NULL;
