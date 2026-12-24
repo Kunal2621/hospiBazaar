@@ -44,7 +44,7 @@ export function OrdersList({ base, party }) {
   const admin = party === 'admin';
   const sort = useTableSort({ id: o => o.order_number, supplier: o => o.company_name, amount: o => numericCell(o.total_amount), status: o => o.status }, { enabled: party === 'hospital', busy: isPlaceholderData });
   const statusFilter = (
-<select className="input hospital-order-status" aria-label="Filter by order status" value={status}
+    <select className="input hospital-order-status" aria-label="Filter by order status" value={status}
             onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
             {FILTERS.map(([value, caption]) => <option key={value} value={value}>{value ? caption : 'All Orders'}</option>)}
           </select>
@@ -59,11 +59,13 @@ export function OrdersList({ base, party }) {
       <ReadError compact failure={failure} reload={reload} />
       <div className="ol-card">
         <div className="toolbar ol-toolbar">
-          {(party !== "hospital" || !data?.orders.length) && statusFilter}
+          {party !== "hospital" && statusFilter}
           <div className="usearch ol-search">
             <Search size={18} aria-hidden />
-            <input className="input" type="search" aria-label="Search orders" placeholder="Search order no., hospital or supplier" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input className="input" type="search" aria-label="Search orders" placeholder={party === "hospital" ? "Search orders" : "Search order no., hospital or supplier"} value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
+          {party === "hospital" && statusFilter}
+          {sort.enabled && data?.orders.length > 0 && <PageSortNote />}
           {admin && (supplierId || hospitalId) && (
             <button type="button" className="btn btn--quiet btn--small" onClick={() => { setParams({}); setPage(1); }}>
               Clear {supplierId ? 'supplier' : 'hospital'} filter
@@ -81,8 +83,7 @@ export function OrdersList({ base, party }) {
         )}
         {data && data.orders.length > 0 && (
           <>
-            {party === 'hospital' && <PageSortNote />}
-          <div className="ol-table-wrap table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Orders table" } : {})}>
+            <div className="ol-table-wrap table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Orders table" } : {})}>
               <table className={"ol-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
                 <thead>
                   <tr>
@@ -91,7 +92,7 @@ export function OrdersList({ base, party }) {
                     <SortHeader sort={sort} column="supplier">{partyLabel}</SortHeader>
                     {admin && <th>Supplier</th>}
                     <SortHeader sort={sort} column="amount">Amount</SortHeader>
-                    <SortHeader sort={sort} column="status" filter={party === "hospital" ? statusFilter : null}>Status</SortHeader>
+                    <SortHeader sort={sort} column="status">Status</SortHeader>
                     <th className="ol-th-right">Action</th>
                   </tr>
                 </thead>

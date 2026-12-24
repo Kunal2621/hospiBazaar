@@ -70,14 +70,13 @@ export default function Favorites() {
           <div className="hf-card-header">
             <div className="hf-card-heading-group">
               <h1 id="hf-card-heading" className="hf-card-title">Saved Equipment Favorites</h1>
-              <p className="hf-card-sub">Your personal shortlist</p>
+              <PageSortNote />
             </div>
             <div className="hf-header-actions">
-              <Link className="hf-btn-secondary" to="/hospital">Back to Overview</Link>
+              <Link className="btn btn--quiet btn--small" to="/hospital">Back to Overview</Link>
               {canViewCart && <Link className="btn btn--small" to="/hospital/cart">View Cart</Link>}
             </div>
           </div>
-          <PageSortNote />
           <div className="hf-table-wrap table-wrap" tabIndex={0} role="region" aria-label="Favorites table">
             <table className="hf-table table hospital-data-table">
               <thead>
