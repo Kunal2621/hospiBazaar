@@ -99,14 +99,41 @@ export function useRouteTitle(pathname) {
 }
 
 /* ---------------- Public site ---------------- */
+const LANDING_SECTIONS = [
+  ['for-hospitals', 'For Hospitals'],
+  ['for-suppliers', 'For Suppliers'],
+  ['faqs', 'FAQs'],
+];
+
+function LandingNavLinks({ onNavigate }) {
+  return (
+    <>
+      <Link to="/marketplace" className="site-nav__link" onClick={onNavigate}>Marketplace</Link>
+      {LANDING_SECTIONS.map(([id, label]) => (
+        <a key={id} href={`#${id}`} className="site-nav__link" onClick={onNavigate}>{label}</a>
+      ))}
+    </>
+  );
+}
+
 export function PublicLayout() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef(null);
   const drawerRef = useRef(null);
+  const isLanding = pathname === '/';
   useRouteTitle(pathname);
-  useEffect(() => { window.scrollTo(0, 0); document.querySelector('.toast-content')?.scrollTo(0, 0); setMenuOpen(false); }, [pathname]);
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.querySelector('.toast-content')?.scrollTo(0, 0);
+    setMenuOpen(false);
+    if (!isLanding || !window.location.hash) return undefined;
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pathname, isLanding]);
   useEffect(() => {
     if (!menuOpen) return undefined;
     requestAnimationFrame(() => drawerRef.current?.querySelector('a, button')?.focus());
@@ -122,11 +149,20 @@ export function PublicLayout() {
   return (
     <>
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      <header className="site-header">
-        <div className="wrap site-header__inner">
+      <header className={isLanding ? 'site-header site-header--landing' : 'site-header'}>
+        <div className={`site-header__inner ${isLanding ? 'hb-home-wrap' : 'wrap'}`}>
           <Brand />
-          <nav className="site-nav" aria-label="Main">
-            {user ? (
+          {isLanding && (
+            <nav className="site-nav hb-home-header-links" aria-label="Main">
+              <LandingNavLinks />
+            </nav>
+          )}
+          <nav className={`site-nav${isLanding ? ' hb-home-header-account' : ''}`} aria-label={isLanding ? 'Account' : 'Main'}>
+            {isLanding ? (
+              user
+                ? <Link to={homeFor(user)} className="btn btn--small">Open your workspace</Link>
+                : <Link to="/login" className="btn btn--quiet btn--small">Sign in</Link>
+            ) : user ? (
               <>
                 <Link to="/marketplace" className="site-nav__link site-nav__link--hide-sm">Browse products</Link>
                 <Link to={homeFor(user)} className="btn btn--small">Open your workspace</Link>
@@ -155,17 +191,23 @@ export function PublicLayout() {
         {menuOpen && (
           <nav id="public-mobile-nav" ref={drawerRef} className="site-nav__drawer" aria-label="Mobile menu">
             <div className="wrap site-nav__drawer-inner">
-              <Link to="/marketplace" className="site-nav__link">Browse products</Link>
-              {!user && <Link to="/register/supplier" className="site-nav__link">Sell on Hospi Bazaar</Link>}
-              {!user && <Link to="/login" className="site-nav__link">Sign in</Link>}
-              {user && <Link to={homeFor(user)} className="site-nav__link">Open your workspace</Link>}
+              {isLanding ? (
+                <LandingNavLinks onNavigate={() => setMenuOpen(false)} />
+              ) : (
+                <>
+                  <Link to="/marketplace" className="site-nav__link">Browse products</Link>
+                  {!user && <Link to="/register/supplier" className="site-nav__link">Sell on Hospi Bazaar</Link>}
+                  {!user && <Link to="/login" className="site-nav__link">Sign in</Link>}
+                  {user && <Link to={homeFor(user)} className="site-nav__link">Open your workspace</Link>}
+                </>
+              )}
             </div>
           </nav>
         )}
       </header>
       <main id="main-content" tabIndex={-1}><ErrorBoundary embedded><Outlet /></ErrorBoundary></main>
-      <footer className="site-footer">
-        <div className="wrap site-footer__inner">
+      <footer className={isLanding ? 'site-footer site-footer--landing' : 'site-footer'}>
+        <div className={`site-footer__inner ${isLanding ? 'hb-home-wrap' : 'wrap'}`}>
           <div>
             <Brand />
             <p className="muted small" style={{ marginTop: '0.75rem' }}>Structured procurement for hospital furniture and medical equipment.</p>
@@ -175,17 +217,32 @@ export function PublicLayout() {
             <ul className="site-footer__list">
               <li><Link to="/marketplace">Browse products</Link></li>
               <li><Link to="/register/hospital">Register your hospital</Link></li>
-              <li><Link to="/login">Sign in</Link></li>
+              <li>{isLanding ? <a href="#compare-quotes">Compare quotes</a> : <Link to="/login">Sign in</Link>}</li>
             </ul>
           </div>
           <div>
             <p className="site-footer__title">For suppliers</p>
             <ul className="site-footer__list">
               <li><Link to="/register/supplier">Apply as a supplier</Link></li>
-              <li><Link to="/login">Sign in</Link></li>
+              {isLanding ? (
+                <>
+                  <li><a href="#for-suppliers">Supplier workflow</a></li>
+                  <li><a href="#supplier-faqs">Supplier FAQs</a></li>
+                </>
+              ) : <li><Link to="/login">Sign in</Link></li>}
             </ul>
           </div>
-          <p className="site-footer__fine">Sample figures on this site are for illustration only.</p>
+          {isLanding && (
+            <div>
+              <p className="site-footer__title">Account</p>
+              <ul className="site-footer__list">
+                <li>{user ? <Link to={homeFor(user)}>Open your workspace</Link> : <Link to="/login">Sign in</Link>}</li>
+                <li><Link to="/marketplace?category=hospital-furniture">Hospital Furniture</Link></li>
+                <li><Link to="/marketplace?category=medical-equipment">Medical Equipment</Link></li>
+              </ul>
+            </div>
+          )}
+          <p className="site-footer__fine">{isLanding ? `© ${new Date().getFullYear()} HospiBazaar` : 'Sample figures on this site are for illustration only.'}</p>
         </div>
       </footer>
     </>
