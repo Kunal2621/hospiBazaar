@@ -33,11 +33,17 @@ async function getUser(conn, id) {
   return u;
 }
 
-/** The platform must always keep one active super admin. */
-async function otherActiveSuperAdmins(conn, exceptId) {
-  const [[r]] = await conn.query(
-    `SELECT COUNT(*) AS n FROM users WHERE user_type = 'admin' AND admin_role = 'super_admin' AND status = 'active' AND id <> ?`, [exceptId]);
-  return r.n;
+async function lockAdminChange(conn, actorId, targetId) {
+  // Both routes reject self changes. Holding the active actor's row through commit
+  // guarantees a surviving super admin, even if another request targets the actor.
+  // Acquire both primary-key locks in the same order, including for reciprocal changes.
+  const first = await getUser(conn, Math.min(actorId, targetId));
+  const second = await getUser(conn, Math.max(actorId, targetId));
+  const [actor, target] = actorId < targetId ? [first, second] : [second, first];
+  if (actor.status !== 'active' || actor.user_type !== 'admin' || actor.admin_role !== 'super_admin') {
+    throw new ApiError(403, 'Your admin role cannot do this');
+  }
+  return target;
 }
 
 // GET /api/admin/users?type=&status=&q=
@@ -109,11 +115,8 @@ router.post('/:id/suspend', asyncHandler(async (req, res) => {
   const { reason } = z.object({ reason: str(500) }).parse(req.body);
   if (id === req.user.id) throw new ApiError(409, 'You cannot suspend your own account');
   const target = await withTransaction(async (conn) => {
-    const u = await getUser(conn, id);
+    const u = await lockAdminChange(conn, req.user.id, id);
     if (u.status === 'suspended') throw new ApiError(409, 'This account is already suspended');
-    if (u.user_type === 'admin' && u.admin_role === 'super_admin' && u.status === 'active' && !(await otherActiveSuperAdmins(conn, id))) {
-      throw new ApiError(409, 'This is the only active super admin');
-    }
     await conn.query(`UPDATE users SET status = 'suspended' WHERE id = ?`, [id]);
     await audit(conn, { actorId: req.user.id, action: 'admin_user.suspended', entityType: 'user', entityId: id, oldValues: { status: u.status }, newValues: { status: 'suspended', reason }, ip: req.ip });
     return u;
@@ -162,12 +165,9 @@ router.patch('/:id/role', asyncHandler(async (req, res) => {
   const { admin_role: role } = z.object({ admin_role: z.enum(ADMIN_ROLES) }).parse(req.body);
   if (id === req.user.id) throw new ApiError(409, 'You cannot change your own role');
   await withTransaction(async (conn) => {
-    const u = await getUser(conn, id);
+    const u = await lockAdminChange(conn, req.user.id, id);
     if (u.user_type !== 'admin') throw new ApiError(409, 'Only admin accounts have an admin role');
     if (u.admin_role === role) return;
-    if (u.admin_role === 'super_admin' && u.status === 'active' && !(await otherActiveSuperAdmins(conn, id))) {
-      throw new ApiError(409, 'This is the only active super admin');
-    }
     await conn.query(`UPDATE users SET admin_role = ? WHERE id = ?`, [role, id]);
     await audit(conn, { actorId: req.user.id, action: 'admin_user.role_changed', entityType: 'user', entityId: id, oldValues: { admin_role: u.admin_role }, newValues: { admin_role: role }, ip: req.ip });
   });
