@@ -119,7 +119,7 @@ function StatusBreakdown({ statuses }) {
     return arc;
   });
   return (
-    <section className="panel report-breakdown">
+    <section className="panel report-breakdown report-status">
       <h2>Orders by status</h2>
       {total ? <>
         <div className="report-donut" aria-hidden="true" style={{ background: `conic-gradient(${arcs.join(', ')})` }}><strong>{total}</strong></div>

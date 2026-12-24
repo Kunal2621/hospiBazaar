@@ -295,3 +295,17 @@
   .hb-reports .report-filters .field { flex: 1 1 8rem; }
   .hb-reports .hb-rpt-filter-card > .btn { width: 100%; }
 }
+
+
+.shell--hospital-panel .hb-rpt-charts .rgrid { align-items: start; }
+.shell--hospital-panel .hb-rpt-charts .report-line { width: min(100%, 45rem); }
+.shell--hospital-panel .hb-rpt-charts .report-status .table :is(th, td) {
+  padding: .625rem clamp(.375rem, 1vw, .75rem);
+  vertical-align: middle;
+  overflow-wrap: normal;
+}
+.shell--hospital-panel .hb-rpt-charts .report-status .is-num { white-space: nowrap; }
+.shell--hospital-panel .hb-rpt-charts .report-status .badge { white-space: normal; }
+
+.shell--hospital-panel .hb-rpt-filter-card .report-filters .segmented { flex-basis: 100%; }
+.shell--hospital-panel .hb-rpt-filter-card .segmented__item { font-size: .875rem; padding-inline: .625rem; }

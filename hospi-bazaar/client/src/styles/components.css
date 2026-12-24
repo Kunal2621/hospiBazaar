@@ -167,10 +167,26 @@ textarea.input { min-height: 5.5rem; resize: vertical; }
 .table-sort svg { flex-shrink: 0; }
 .table-sort:disabled { opacity: .65; cursor: wait; }
 .table-sort-note { padding: .625rem 1rem; margin: 0; }
-:is(.hospital-data-table, [data-hospital-table="true"]) :is(th, td) {
+.hospital-data-table :is(th, td) {
   padding: .75rem 1rem; border-bottom: 1px solid var(--line);
 }
-:is(.hospital-data-table, [data-hospital-table="true"]) thead {
+.hospital-data-table thead {
   color: var(--ink); background: var(--surface-subtle, #f5f6f7);
 }
 .table-wrap:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+
+/* Keep sortable and plain headings on the same line and baseline. */
+.hospital-data-table.hospital-data-table th {
+  vertical-align: middle;
+  font-size: .8125rem;
+  text-transform: none;
+  letter-spacing: normal;
+}
+.hospital-data-table .table-sort {
+  min-height: 2rem;
+  padding: 0;
+  vertical-align: middle;
+  text-transform: inherit;
+  letter-spacing: inherit;
+}
