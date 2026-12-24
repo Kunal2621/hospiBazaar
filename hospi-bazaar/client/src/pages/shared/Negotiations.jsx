@@ -1,3 +1,4 @@
+import { useTableSort, SortHeader, PageSortNote, numericCell } from "../../components/TableSort.jsx";
 import '../../styles/shared-negotiations.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
@@ -17,12 +18,10 @@ export function NegotiationsList({ base, party }) {
     { keepPrevious: true }
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
+  const sort = useTableSort({ product: n => n.product_name, supplier: n => n.counterparty, listed: n => numericCell(n.listed_price), offer: n => numericCell(n.latest_offer || null), status: n => n.status }, { enabled: party === 'hospital', busy: isPlaceholderData });
   return (
     <div className="neg-page">
-      {party === 'supplier' ? <h1 className="sr-only">Negotiations</h1> : <PageHead
-        title="Negotiations"
-        sub="Price offers you have made on products."
-      />}
+      <h1 className="sr-only">Negotiations</h1>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.negotiations.length === 0 && (
@@ -40,20 +39,21 @@ export function NegotiationsList({ base, party }) {
             </h2>
             <Link to={base} className="neg-btn-outline">Back</Link>
           </div>
-          <div className="neg-table-wrap">
-            <table className="neg-table">
+          {party === 'hospital' && <PageSortNote />}
+          <div className="neg-table-wrap table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Negotiations table" } : {})}>
+            <table className={"neg-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
               <thead>
                 <tr>
-                  <th scope="col" className="neg-th neg-th--pad-left">Product</th>
-                  <th scope="col" className="neg-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
-                  <th scope="col" className="neg-th">Listed Price</th>
-                  <th scope="col" className="neg-th">Latest Offer</th>
-                  <th scope="col" className="neg-th">Status</th>
+                  <SortHeader sort={sort} column="product" className="neg-th neg-th--pad-left">Product</SortHeader>
+                  <SortHeader sort={sort} column="supplier" className="neg-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</SortHeader>
+                  <SortHeader sort={sort} column="listed" className="neg-th">Listed Price</SortHeader>
+                  <SortHeader sort={sort} column="offer" className="neg-th">Latest Offer</SortHeader>
+                  <SortHeader sort={sort} column="status" className="neg-th">Status</SortHeader>
                   <th scope="col" className="neg-th neg-th--right">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {data.negotiations.map((n) => (
+                {sort.rows(data.negotiations).map((n) => (
                   <tr key={n.id} className="neg-tr">
                     <td className="neg-td neg-td--pad-left">
                       <div className="neg-product-name">{n.product_name}</div>

@@ -47,10 +47,7 @@
   outline-offset: 2px;
 }
 
-.pdp-stitch__fav {
-  display: flex;
-  align-items: center;
-}
+.pdp-stitch__fav { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; }
 
 .pdp-stitch__hero,
 .pdp-stitch__card {
@@ -311,3 +308,9 @@
     flex: 1 1 auto;
   }
 }
+
+.pdp-stitch { gap: 1.5rem; }
+.pdp-stitch__hero, .pdp-stitch__card { min-width: 0; padding: clamp(1rem, 2vw, 1.5rem); }
+.pdp-stitch__hero { align-items: start; }
+.pdp-stitch__hero > * { min-width: 0; overflow-wrap: anywhere; }
+.pdp-stitch__fav .favorite-button { width: 2.75rem; min-height: 2.75rem; }

@@ -1,3 +1,4 @@
+import { numericCell, SortHeader, useTableSort } from './TableSort.jsx';
 import { useState } from 'react';
 import { Download } from 'lucide-react';
 import { downloadFile } from '../api.js';
@@ -68,10 +69,11 @@ const bucketLabel = (bucket, grain) => {
   return date.toLocaleDateString('en-IN', { ...(grain === 'month' ? { year: 'numeric' } : { day: 'numeric' }), month: 'short', timeZone: 'UTC' });
 };
 
-function Trend({ events, grain }) {
+function Trend({ events, grain, sortable }) {
   const [key, select] = useState('placed');
   const { metrics, series } = events;
   const current = metrics.find((metric) => metric.key === key) || metrics[0];
+  const sort = useTableSort({ period: row => row.bucket, value: row => numericCell(row[current.key]) }, { enabled: sortable });
   const values = series.map((row) => row[current.key]);
   const low = Math.min(0, ...values);
   const high = Math.max(0, ...values);
@@ -99,8 +101,8 @@ function Trend({ events, grain }) {
         <summary>View trend data</summary>
         <div className="table-wrap"><table className="table">
           <caption className="sr-only">{current.label} by {grain} in India Standard Time</caption>
-          <thead><tr><th scope="col">Period (IST)</th><th scope="col" className="is-num">{current.label}</th></tr></thead>
-          <tbody>{series.map((row) => <tr key={row.bucket}><th scope="row">{row.bucket}</th><td className="is-num">{inr(row[current.key])}</td></tr>)}</tbody>
+          <thead><tr><SortHeader sort={sort} column="period">Period (IST)</SortHeader><SortHeader sort={sort} column="value" className="is-num">{current.label}</SortHeader></tr></thead>
+          <tbody>{sort.rows(series).map((row) => <tr key={row.bucket}><th scope="row">{row.bucket}</th><td className="is-num">{inr(row[current.key])}</td></tr>)}</tbody>
         </table></div>
       </details>
     </section>
@@ -164,7 +166,7 @@ export function ReportingCharts({ data, items, itemTitle, party = data.party }) 
       <p className="muted small">Placed order value excludes cancelled orders. Net cash movement is captures minus refunds processed in the selected period.
         {party !== 'hospital' && ' Held and ready payouts reflect their current status and are dated by creation and eligibility respectively.'}
       </p>
-      <Trend events={events} grain={period.grain} />
+      <Trend events={events} grain={period.grain} sortable={party === "hospital"} />
       <div className="rgrid">
         <StatusBreakdown statuses={data.statuses} />
         <TopItems items={items} title={itemTitle} />

@@ -125,7 +125,7 @@ export default function Cart() {
   if (data.items.length === 0) {
     return (
       <div className="hc-cart">
-        <PageHead title="Cart" />
+        <h1 className="sr-only">Cart</h1>
         <div className="hc-cart__card hc-cart__empty">
           <Empty title="Your cart is empty" action={<Link className="btn btn--small" to="/marketplace">Browse products</Link>}>Add products from the marketplace, or negotiate a price first.</Empty>
         </div>
@@ -136,7 +136,7 @@ export default function Cart() {
   return (
     <div className="hc-cart">
       {failure && <ReadError compact failure={failure} reload={reload} />}
-      <PageHead title="Cart" sub="Check out with one supplier at a time. Your other items stay in the cart." />
+      <h1 className="sr-only">Cart</h1>
       <label>Supplier for this order <select className="input" value={supplierId} onChange={(event) => setSelected(event.target.value)}>
         {[...supplierNames].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
       </select></label>

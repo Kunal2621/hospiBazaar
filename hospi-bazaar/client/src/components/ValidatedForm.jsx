@@ -107,7 +107,7 @@ export function ValidatedForm({ onSubmit, children, serverErrors, ...props }) {
     <FormContext.Provider value={errors}>
       <form {...props} noValidate ref={ref} onSubmit={submit} aria-busy={submitting}
         onClick={e => {
-          if (e.target.closest('button[type="button"]')) setSummary('');
+          if (e.target.closest('button[type="button"]:not([data-password-toggle])')) setSummary('');
         }}
         onBlur={e => update(e.target, true)} onChange={e => update(e.target, false)}>
         {summary && <div className="field__error" role="alert" ref={summaryRef} tabIndex={-1}>{summary}</div>}

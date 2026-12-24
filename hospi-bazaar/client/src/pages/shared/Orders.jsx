@@ -1,3 +1,4 @@
+import { useTableSort, SortHeader, PageSortNote, numericCell } from "../../components/TableSort.jsx";
 import '../../styles/shared-orders.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { useCheckout } from './useCheckout.js';
@@ -41,20 +42,24 @@ export function OrdersList({ base, party }) {
   usePageClamp(data, page, setPage, isPlaceholderData);
 
   const admin = party === 'admin';
+  const sort = useTableSort({ id: o => o.order_number, supplier: o => o.company_name, amount: o => numericCell(o.total_amount), status: o => o.status }, { enabled: party === 'hospital', busy: isPlaceholderData });
+  const statusFilter = (
+<select className="input hospital-order-status" aria-label="Filter by order status" value={status}
+            onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
+            {FILTERS.map(([value, caption]) => <option key={value} value={value}>{value ? caption : 'All Orders'}</option>)}
+          </select>
+  );
   const filtered = Boolean(q || status || supplierId || hospitalId);
   const partyLabel = party === 'hospital' ? 'Supplier' : 'Hospital';
 
   return (
     <>
       {party === 'supplier' && <h1 className="sr-only">Orders &amp; Dispatch</h1>}
-      {party === 'hospital' && <PageHead title="Orders" sub="Everything you have ordered, and where it is now." />}
+      {party === 'hospital' && <h1 className="sr-only">Orders</h1>}
       <ReadError compact failure={failure} reload={reload} />
       <div className="ol-card">
         <div className="toolbar ol-toolbar">
-          <select className="input hospital-order-status" aria-label="Filter by order status" value={status}
-            onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-            {FILTERS.map(([value, caption]) => <option key={value} value={value}>{value ? caption : 'All Orders'}</option>)}
-          </select>
+          {(party !== "hospital" || !data?.orders.length) && statusFilter}
           <div className="usearch ol-search">
             <Search size={18} aria-hidden />
             <input className="input" type="search" aria-label="Search orders" placeholder="Search order no., hospital or supplier" value={search} onChange={(e) => setSearch(e.target.value)} />
@@ -76,21 +81,22 @@ export function OrdersList({ base, party }) {
         )}
         {data && data.orders.length > 0 && (
           <>
-            <div className="ol-table-wrap">
-              <table className="ol-table">
+            {party === 'hospital' && <PageSortNote />}
+          <div className="ol-table-wrap table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Orders table" } : {})}>
+              <table className={"ol-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
                 <thead>
                   <tr>
-                    <th>Order ID</th>
+                    <SortHeader sort={sort} column="id">Order ID</SortHeader>
                     {!admin && <th>Equipment</th>}
-                    <th>{partyLabel}</th>
+                    <SortHeader sort={sort} column="supplier">{partyLabel}</SortHeader>
                     {admin && <th>Supplier</th>}
-                    <th>Amount</th>
-                    <th>Status</th>
+                    <SortHeader sort={sort} column="amount">Amount</SortHeader>
+                    <SortHeader sort={sort} column="status" filter={party === "hospital" ? statusFilter : null}>Status</SortHeader>
                     <th className="ol-th-right">Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {data.orders.map((o) => (
+                  {sort.rows(data.orders).map((o) => (
                     <tr key={o.id}>
                       <td className="ol-cell-id">
                         <Link to={`${base}/orders/${o.id}`} className="ol-id">{o.order_number}</Link>

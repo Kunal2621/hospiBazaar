@@ -36,75 +36,12 @@
   color: var(--ink-muted, #64748b);
 }
 
-.mp-page .market__filters.mp-toolbar {
-  position: static;
-  top: auto;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 0.75rem;
-  background: var(--surface, #ffffff);
-  border: 1px solid var(--border, #e2e8f0);
-  border-radius: var(--radius-card, 12px);
-  box-shadow: var(--shadow-card, 0 1px 2px rgba(15, 23, 42, 0.06));
-}
-
-.mp-page .mp-toolbar__primary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.625rem;
-  align-items: start;
-}
-
 .mp-page .mp-search-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem;
   align-items: start;
   min-width: 0;
-}
-
-.mp-page .mp-search-form__field,
-.mp-page .mp-toolbar__category,
-.mp-page .mp-toolbar__field {
-  min-width: 0;
-}
-
-.mp-page .mp-search-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.375rem;
-  height: 2.25rem;
-  padding: 0 1rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-control, 8px);
-  background: var(--primary, #0f766e);
-  color: var(--on-primary, #ffffff);
-  font-size: 0.875rem;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 150ms ease, box-shadow 150ms ease;
-}
-
-.mp-page .mp-search-btn:hover {
-  filter: brightness(0.95);
-}
-
-.mp-page .mp-search-btn:focus-visible {
-  outline: 2px solid var(--primary, #0f766e);
-  outline-offset: 2px;
-}
-
-.mp-page .mp-toolbar__secondary {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.75rem;
-  align-items: start;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--border, #e2e8f0);
 }
 
 .mp-page .mp-price-grid {
@@ -309,27 +246,9 @@
   margin-right: 0.25rem;
 }
 
-@media (min-width: 480px) {
-  .mp-page .mp-search-form {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .mp-page .mp-search-btn {
-    margin-top: 1.55rem;
-  }
-}
-
 @media (min-width: 640px) {
   .wrap.market.mp-page {
     padding: 1.5rem 1.5rem 2.5rem;
-  }
-
-  .mp-page .mp-toolbar__primary {
-    grid-template-columns: minmax(0, 1fr) minmax(14rem, 17rem);
-  }
-
-  .mp-page .mp-toolbar__secondary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .mp-page .market__grid.mp-grid {
@@ -338,16 +257,34 @@
 }
 
 @media (min-width: 960px) {
-  .mp-page .mp-toolbar__secondary {
-    grid-template-columns: minmax(10rem, 1fr) minmax(13rem, 1.35fr) minmax(10rem, 1fr) auto;
-  }
-
-  .mp-page .mp-check {
-    margin-top: 1.55rem;
-    white-space: nowrap;
-  }
 
   .mp-page .market__grid.mp-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+.mp-results-toolbar, .mp-active { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; }
+.mp-results-toolbar .mp-search-form { flex: 1 1 18rem; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.mp-results-toolbar > .field { min-width: 10rem; }
+.mp-listing { display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.mp-results { display: grid; gap: 1rem; min-width: 0; }
+.mp-filter-panel { padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); }
+.mp-filter-panel h2 { font-size: 1.125rem; margin-bottom: 1rem; }
+.mp-filter-controls { display: grid; gap: 1rem; }
+.mp-filter-controls fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.mp-filter-controls legend { font-weight: 600; margin-bottom: .375rem; }
+.mp-filter-controls label:has(> :is(input[type="radio"], input[type="checkbox"])) {
+  display: flex; align-items: center; gap: .5rem; min-height: 2rem; cursor: pointer;
+}
+.mp-filter-controls input { accent-color: var(--brand-orange); }
+.mp-filter-controls .mp-category-child { padding-inline-start: 1rem; }
+.mp-filter-controls + .btn { margin-top: 1rem; }
+@media (max-width: 800px) {
+  .mp-listing { grid-template-columns: minmax(0, 1fr); }
+  .mp-filter-controls label:has(> :is(input[type="radio"], input[type="checkbox"])) { min-height: 2.75rem; }
+}
+
+.dialog.mp-filter-drawer {
+  inset: 0 auto 0 0; margin: 0; width: min(22rem, 94vw); max-width: 100%;
+  height: 100%; max-height: 100dvh; border-radius: 0 var(--radius-card) var(--radius-card) 0;
 }

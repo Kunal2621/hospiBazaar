@@ -25,6 +25,10 @@
 }
 
 .hb-reports .hb-rpt-filter-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .75rem;
   background: var(--hb-rpt-surface);
   border: 1px solid var(--hb-rpt-border);
   border-radius: var(--hb-rpt-radius-card);
@@ -268,7 +272,6 @@
 .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) > .stack { display: grid; gap: 1rem; }
 .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) .stats { gap: .75rem; }
 .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) .report-trend { min-width: 0; }
-.shell--admin-panel .hb-rpt-filter-card > .btn { margin-top: .75rem; }
 
 @media (min-width: 1120px) {
   .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) > .stack {
@@ -276,4 +279,19 @@
   }
   .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) > .stack > :is(p, .stats) { grid-column: 1 / -1; }
   .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) .rgrid { display: contents; }
+}
+
+.hb-reports .report-filters { display: flex; flex: 1 1 34rem; flex-wrap: wrap; gap: .75rem; align-items: start; margin: 0; }
+.hb-reports .report-filters .segmented { align-self: end; flex-wrap: wrap; }
+.hb-reports .report-filters .field { position: relative; min-width: 0; }
+.hb-reports .report-filters input[type="date"], .hb-reports .hb-rpt-filter-card > .btn { min-height: 2.25rem; }
+.hb-reports .hb-rpt-filter-card > .btn { margin-inline-start: auto; }
+.hb-reports .hb-rpt-charts .rgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr)); gap: 1rem; align-items: stretch; }
+.hb-reports .hb-rpt-charts .panel { min-width: 0; padding: clamp(1rem, 2vw, 1.5rem); overflow-wrap: anywhere; }
+.hb-reports .hb-rpt-charts .panel__head { display: flex; align-items: start; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
+.hb-reports .report-line { display: block; width: 100%; }
+@media (max-width: 560px) {
+  .hb-reports .report-filters .segmented { flex-basis: 100%; }
+  .hb-reports .report-filters .field { flex: 1 1 8rem; }
+  .hb-reports .hb-rpt-filter-card > .btn { width: 100%; }
 }
