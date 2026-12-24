@@ -152,3 +152,25 @@ textarea.input { min-height: 5.5rem; resize: vertical; }
 /* ---------- Progress bar ---------- */
 .progress { height: 6px; border-radius: 999px; background: #e5e5e5; overflow: hidden; }
 .progress__bar { height: 100%; background: var(--scrub); transition: width 0.25s; }
+
+.password-field { position: relative; min-width: 0; }
+.password-field .input { width: 100%; min-height: 2.75rem; padding-inline-end: 3.5rem; }
+.password-field__toggle { position: absolute; inset-inline-end: 0; top: 50%; transform: translateY(-50%); border: 0; background: transparent; color: var(--ink-3); }
+
+.table-sort {
+  display: inline-flex; align-items: center; gap: .375rem; min-height: 2.25rem;
+  padding: .125rem; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: inherit; cursor: pointer;
+}
+.table-sort:hover:not(:disabled) { text-decoration: underline; }
+.table-sort:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.table-sort svg { flex-shrink: 0; }
+.table-sort:disabled { opacity: .65; cursor: wait; }
+.table-sort-note { padding: .625rem 1rem; margin: 0; }
+:is(.hospital-data-table, [data-hospital-table="true"]) :is(th, td) {
+  padding: .75rem 1rem; border-bottom: 1px solid var(--line);
+}
+:is(.hospital-data-table, [data-hospital-table="true"]) thead {
+  color: var(--ink); background: var(--surface-subtle, #f5f6f7);
+}
+.table-wrap:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }

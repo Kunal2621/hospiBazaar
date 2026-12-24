@@ -1,6 +1,6 @@
 import { useFieldError } from './ValidatedForm.jsx';
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
-import { AlertCircle, Check, CheckCircle2, Info, TriangleAlert, X } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Eye, EyeOff, Info, TriangleAlert, X } from 'lucide-react';
 
 /* ---------------- Toasts ---------------- */
 const ToastContext = createContext(() => {});
@@ -73,7 +73,7 @@ function restoreDialogFocus(opener, dialog) {
   if (fallback instanceof HTMLElement) fallback.focus();
 }
 
-export function Dialog({ open, onClose, title, children }) {
+export function Dialog({ open, onClose, title, children, className = "" }) {
   const ref = useRef(null);
   const openerRef = useRef(null);
   const lastOpenerRef = useRef(null);
@@ -128,7 +128,7 @@ export function Dialog({ open, onClose, title, children }) {
   }
 
   return (
-    <dialog ref={ref} className="dialog" aria-labelledby={titleId} onCancel={handleCancel} onClose={handleClose}>
+    <dialog ref={ref} className={className ? "dialog " + className : "dialog"} aria-labelledby={titleId} onCancel={handleCancel} onClose={handleClose}>
       {open && (
         <div className="dialog__body">
           <h3 id={titleId}>{title}</h3>
@@ -173,12 +173,35 @@ const aria = (id, hint, error) => ({
 function Field({ as: Tag, label, optional, hint, error, rule, field, onBlur, onChange, ...props }) {
   const id = useId();
   const state = useFieldError(id, rule, props.value, error);
+  const password = Tag === "input" && props.type === "password";
+  const [visible, setVisible] = useState(false);
+  const input = useRef(null);
+  useEffect(() => {
+    if (!password) return undefined;
+    const form = input.current?.form;
+    const hide = () => setVisible(false);
+    form?.addEventListener("reset", hide);
+    return () => form?.removeEventListener("reset", hide);
+  }, [password]);
+  useEffect(() => { if (!props.value) setVisible(false); }, [props.value]);
+  const control = (
+    <Tag id={id} className="input" {...aria(id, hint, state.message)} {...props}
+      ref={password ? input : undefined} type={password && visible ? "text" : props.type}
+      data-rule={rule} data-field={field || props.name}
+      onBlur={e => { state.onBlur(); onBlur?.(e); }}
+      onChange={e => { state.onChange(); onChange?.(e); }} />
+  );
   return (
     <FieldShell id={id} label={label} optional={optional} hint={hint} error={state.message}>
-      <Tag id={id} className="input" {...aria(id, hint, state.message)} {...props}
-        data-rule={rule} data-field={field || props.name}
-        onBlur={e => { state.onBlur(); onBlur?.(e); }}
-        onChange={e => { state.onChange(); onChange?.(e); }} />
+      {password ? <div className="password-field">
+        {control}
+        <button type="button" className="icon-button password-field__toggle" data-password-toggle
+          aria-label={(visible ? "Hide " : "Show ") + label.toLowerCase()} aria-controls={id}
+          onPointerDown={event => { if (document.activeElement === input.current) event.preventDefault(); }}
+          onClick={() => setVisible(value => !value)}>
+          {visible ? <EyeOff size={18} aria-hidden /> : <Eye size={18} aria-hidden />}
+        </button>
+      </div> : control}
     </FieldShell>
   );
 }

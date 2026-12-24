@@ -56,7 +56,6 @@
 .hospital-page-filters { display: flex; flex: 1; flex-wrap: wrap; align-items: end; gap: .75rem; }
 .hospital-page-filters label { display: grid; gap: .2rem; color: var(--ink-muted); font-size: .75rem; }
 .hospital-page-filters input { min-width: 0; }
-.shell--hospital-panel .hb-rpt-filter-card { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
 @media (min-width: 1024px) {
   .hrfq-item-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(4rem, .5fr); }
 }

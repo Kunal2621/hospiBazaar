@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { SortHeader, useTableSort } from '../../components/TableSort.jsx';
 import { Pagination } from '../../components/common.jsx';
 import '../../styles/hospital-team.css';
 import { ReadError } from '../../components/errors/ReadError.jsx';
@@ -23,6 +24,10 @@ const PAGE_SIZE = 8;
 export default function Team() {
   const toast = useToast();
   const { data, error, failure, reload } = useLoad('/team');
+  const [inviting, setInviting] = useState(false);
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const sort = useTableSort({ name: m => m.full_name, role: m => m.role, status: m => STATUS[m.status]?.[0] });
   const [confirm, setConfirm] = useState(null);
   const [page, setPage] = useState(1);
 
@@ -52,10 +57,11 @@ export default function Team() {
   const counted = data ? members.filter((m) => m.status !== 'suspended').length : 0;
   const limit = Number(data?.limit) || 0;
   const seatPercent = limit > 0 ? Math.min(100, Math.round((counted / limit) * 100)) : 0;
-  const totalPages = Math.max(1, Math.ceil(members.length / PAGE_SIZE));
+  const matches = members.filter(m => (!roleFilter || m.role === roleFilter) && (!statusFilter || m.status === statusFilter));
+  const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const startIndex = (safePage - 1) * PAGE_SIZE;
-  const visibleMembers = members.slice(startIndex, startIndex + PAGE_SIZE);
+  const visibleMembers = sort.rows(matches).slice(startIndex, startIndex + PAGE_SIZE);
 
   return (
     <div className="hospital-team">
@@ -76,22 +82,53 @@ export default function Team() {
                   {members.length} {members.length === 1 ? 'member' : 'members'}
                 </span>
                 <Link to="/hospital" className="btn btn--quiet btn--small">Back</Link>
+                <button type="button" className="btn" onClick={() => setInviting(true)}>Add staff</button>
               </div>
 
-              {members.length === 0 ? (
+
+              {members.length > 0 && <div className="team-list-controls">
+                <label className="team-mobile-sort">Sort by
+                  <select className="input" value={sort.order ? sort.order.key + ':' + sort.order.descending : ''}
+                    onChange={event => {
+                      const [key, direction] = event.target.value.split(':');
+                      sort.setOrder(key ? { key, descending: direction === 'true' } : null);
+                    }}>
+                    <option value="">Default order</option>
+                    {['name', 'role', 'status'].flatMap(key => [false, true].map(descending =>
+                      <option key={key + ':' + descending} value={key + ':' + descending}>
+                        {key[0].toUpperCase() + key.slice(1)} {descending ? 'descending' : 'ascending'}
+                      </option>))}
+                  </select>
+                </label>
+                <label>Filter by role
+                  <select className="input" value={roleFilter} onChange={event => { setRoleFilter(event.target.value); setPage(1); }}>
+                    <option value="">All roles</option>
+                    {[...new Set(members.map(m => m.role))].map(role => <option key={role} value={role}>{label(role)}</option>)}
+                  </select>
+                </label>
+                <label>Filter by status
+                  <select className="input" value={statusFilter} onChange={event => { setStatusFilter(event.target.value); setPage(1); }}>
+                    <option value="">All statuses</option>
+                    {Object.entries(STATUS).map(([value, [name]]) => <option key={value} value={value}>{name}</option>)}
+                  </select>
+                </label>
+                {(roleFilter || statusFilter) && <button type="button" className="btn btn--quiet btn--small"
+                  onClick={() => { setRoleFilter(''); setStatusFilter(''); setPage(1); }}>Clear filters</button>}
+              </div>}
+              {matches.length === 0 ? (
                 <div className="hospital-team__empty">
-                  <p>No team members yet.</p>
+                  <p>{members.length ? 'No team members match these filters.' : 'No team members yet.'}</p>
                 </div>
               ) : (
                 <>
                   <div className="hospital-team__table-wrap">
-                    <table className="hospital-team__table">
+                    <table className="hospital-team__table table hospital-data-table">
                       <thead>
                         <tr>
-                          <th className="hospital-team__th" scope="col">Name</th>
+                          <SortHeader sort={sort} column="name" className="hospital-team__th">Name</SortHeader>
                           <th className="hospital-team__th" scope="col">Contact &amp; activity</th>
-                          <th className="hospital-team__th" scope="col">Role</th>
-                          <th className="hospital-team__th" scope="col">Status</th>
+                          <SortHeader sort={sort} column="role" className="hospital-team__th">Role</SortHeader>
+                          <SortHeader sort={sort} column="status" className="hospital-team__th">Status</SortHeader>
                           <th className="hospital-team__th hospital-team__th--right" scope="col">Actions</th>
                         </tr>
                       </thead>
@@ -186,7 +223,7 @@ export default function Team() {
                     </table>
                   </div>
 
-                  <Pagination page={safePage} pages={totalPages} total={members.length} limit={PAGE_SIZE}
+                  <Pagination page={safePage} pages={totalPages} total={matches.length} limit={PAGE_SIZE}
                     onPage={setPage} label="Team pagination" itemLabel={['member', 'members']} />
                 </>
               )}
@@ -194,7 +231,7 @@ export default function Team() {
           </section>
 
           <aside className="hospital-team__aside">
-            <Invite onDone={(out) => { toast(sent(out)); reload(); }} />
+
             <div className="hospital-team__card hospital-team__card--padded">
               <h2 className="hospital-team__aside-title">Seat usage</h2>
               <div className="hospital-team__seat-row">
@@ -234,6 +271,9 @@ export default function Team() {
         </div>
       )}
 
+      <Dialog open={inviting} onClose={() => setInviting(false)} title="Invite staff member">
+        {inviting && <Invite onDone={out => { setInviting(false); toast(sent(out)); reload(); }} />}
+      </Dialog>
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} title={confirm?.status === 'invited' ? 'Cancel this invitation?' : `Remove ${confirm?.full_name || ''}?`}>
         <div className="dialog__body" style={{ padding: 0 }}>
           <p>{confirm?.status === 'invited' ? 'The link in their email will stop working.' : 'They are signed out at once and cannot sign in until you add them back. Their past work stays on record.'}</p>
@@ -283,12 +323,11 @@ function Invite({ onDone }) {
   }
 
   return (
-    <section className="hospital-team__card hospital-team__card--padded" aria-labelledby="invite-staff">
-      <h2 className="hospital-team__aside-title" id="invite-staff">Invite Staff Member</h2>
+    <div>
       <ValidatedForm serverErrors={errors} onSubmit={submit} className="stack" noValidate>
         <p className="muted small">They get an email with a link to choose a password. The link works for 3 days.</p>
         <Alert>{error}</Alert>
-        <TextField rule="full_name" field="full_name" label="Full name" error={errors.full_name} {...bind('full_name')} />
+        <TextField rule="full_name" field="full_name" label="Full name" autoFocus error={errors.full_name} {...bind('full_name')} />
         <TextField rule="email" field="email" label="Email" type="email" error={errors.email} {...bind('email')} />
         <TextField rule="mobile" field="mobile" label="Mobile" inputMode="numeric" error={errors.mobile} {...bind('mobile')} />
         <SelectField rule="role" field="role" label="Role" hint={about} error={errors.role} {...bind('role')}>
@@ -298,6 +337,6 @@ function Invite({ onDone }) {
           <button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
         </div>
       </ValidatedForm>
-    </section>
+    </div>
   );
 }

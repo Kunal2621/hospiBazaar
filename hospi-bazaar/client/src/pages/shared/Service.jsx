@@ -1,6 +1,7 @@
+import { useTableSort, SortHeader, PageSortNote } from "../../components/TableSort.jsx";
 import '../../styles/shared-service.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
-import HospitalPageFilters from '../../components/HospitalPageFilters.jsx';
+import HospitalPageFilters, { HospitalPageStatus } from '../../components/HospitalPageFilters.jsx';
 import { validate } from '../../validation.js';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
@@ -19,10 +20,11 @@ export function WarrantyList({ base, party }) {
     { keepPrevious: true }
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
+  const sort = useTableSort({ item: w => w.item_name, supplier: w => w.company_name, until: w => w.expires_on && Date.parse(w.expires_on) }, { enabled: party === 'hospital', busy: isPlaceholderData });
   return (
     <div className="hb-ws-page">
       {party === 'supplier' ? <h1 className="sr-only">Warranty Claims</h1> :
-        <PageHead title="Warranty" sub="Created automatically when an order is completed." />}
+        <h1 className="sr-only">Warranty</h1>}
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && data.warranties.length === 0 && <Empty title="No warranties yet">Warranty details appear here once an order is completed.</Empty>}
@@ -34,20 +36,21 @@ export function WarrantyList({ base, party }) {
               <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'record' : 'records'}</span>
             )}
           </div>
-          <div className="hb-ws-table-scroll">
-            <table className="hb-ws-table">
+          {party === 'hospital' && <PageSortNote />}
+          <div className="hb-ws-table-scroll table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Warranty table" } : {})}>
+            <table className={"hb-ws-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
               <thead>
                 <tr className="hb-ws-thead-row">
                   {party === 'supplier' && <th className="hb-ws-th">Order</th>}
-                  <th className="hb-ws-th">{party === 'supplier' ? 'Equipment' : 'Item'}</th>
-                  <th className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
+                  <SortHeader sort={sort} column="item" className="hb-ws-th">{party === 'supplier' ? 'Equipment' : 'Item'}</SortHeader>
+                  <SortHeader sort={sort} column="supplier" className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</SortHeader>
                   {party !== 'supplier' && <th className="hb-ws-th">Coverage / serial number</th>}
-                  <th className="hb-ws-th">Covered until</th>
+                  <SortHeader sort={sort} column="until" className="hb-ws-th">Covered until</SortHeader>
                   <th className="hb-ws-th hb-ws-th--num">{party === 'hospital' ? 'Action' : 'Service'}</th>
                 </tr>
               </thead>
               <tbody>
-                {data.warranties.map((w) => (
+                {sort.rows(data.warranties).map((w) => (
                   <WarrantyRow key={w.id} w={w} base={base} party={party} />
                 ))}
               </tbody>
@@ -150,12 +153,13 @@ export function ServiceList({ base, party }) {
   const tickets = party === 'hospital' ? data?.requests.filter(ticket =>
     (!status || ticket.status === status) && [ticket.ticket_number, ticket.item_name, ticket.issue_summary]
       .some(value => value?.toLowerCase().includes(term))) : data?.requests;
+  const sort = useTableSort({ ticket: r => r.ticket_number, supplier: r => r.company_name || "Hospi Bazaar support", priority: r => r.priority, status: r => r.status }, { enabled: party === 'hospital', busy: isPlaceholderData });
   return (
     <div className="hb-ws-page">
       {party === 'hospital' ? <div className="hospital-list-toolbar">
         <h1 className="sr-only">Service Tickets</h1>
         <HospitalPageFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus}
-          statuses={data?.requests.map(ticket => ticket.status) || []} placeholder="Ticket number or equipment" />
+          showStatus={!data?.requests.length} statuses={data?.requests.map(ticket => ticket.status) || []} placeholder="Ticket number or equipment" />
         <Link className="btn btn--quiet btn--small" to={base}>Back</Link>
         <Link className="btn btn--small hb-ws-btn-primary" to={`${base}/service/new`}>New Service Ticket</Link>
       </div> : <div className="hospital-list-toolbar">
@@ -181,21 +185,23 @@ export function ServiceList({ base, party }) {
               <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'ticket' : 'tickets'}</span>
             )}
           </div>
-          <div className="hb-ws-table-scroll">
-            <table className="hb-ws-table">
+          {party === 'hospital' && <PageSortNote />}
+          <div className="hb-ws-table-scroll table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Service tickets table" } : {})}>
+            <table className={"hb-ws-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
               <thead>
                 <tr className="hb-ws-thead-row">
-                  <th className="hb-ws-th">Ticket</th>
+                  <SortHeader sort={sort} column="ticket" className="hb-ws-th">Ticket</SortHeader>
                   {party === 'hospital' && <th className="hb-ws-th">Equipment</th>}
-                  <th className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</th>
-                  <th className="hb-ws-th">{party === 'hospital' ? 'Priority' : 'Item'}</th>
-                  <th className="hb-ws-th">Status</th>
+                  <SortHeader sort={sort} column="supplier" className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</SortHeader>
+                  <SortHeader sort={sort} column="priority" className="hb-ws-th">{party === 'hospital' ? 'Priority' : 'Item'}</SortHeader>
+                  <SortHeader sort={sort} column="status" className="hb-ws-th"
+                    filter={party === "hospital" ? <HospitalPageStatus status={status} setStatus={setStatus} statuses={data.requests.map(ticket => ticket.status)} /> : null}>Status</SortHeader>
                   <th className="hb-ws-th hb-ws-th--num">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {tickets.length === 0 && <tr><td colSpan={6} className="hb-ws-td">No matching tickets on this page.</td></tr>}
-                {tickets.map((r) => (
+                {sort.rows(tickets).map((r) => (
                   <tr key={r.id} className="hb-ws-tr">
                     <td className="hb-ws-td">
                       <Link to={`${base}/service/${r.id}`} className="hb-ws-ticket-link">{r.ticket_number}</Link>

@@ -33,6 +33,7 @@ export default function ProductPage() {
   if (failure && !data) return <ReadError failure={failure} reload={reload} detail back={{ label: "Back to the marketplace", to: "/marketplace" }} />;
   if (!data) return <div className="wrap pdp-stitch__loading"><Loading /></div>;
   const p = data.product;
+  const images = p.images || [];
   const specs = parseSpecs(p.specifications);
   const isBuyer = user?.type === 'hospital_user' && BUYERS.includes(user.hospitalRole);
   const minQty = p.min_order_qty || 1;
@@ -64,13 +65,13 @@ export default function ProductPage() {
   }
 
   return (
-    <main className="wrap pdp pdp-stitch">
+    <div className="wrap pdp pdp-stitch">
       <div className="pdp-stitch__topbar">
         <Link to="/marketplace" className="pdp-stitch__back">← Back to Marketplace</Link>
         {user?.type === 'hospital_user' && (
           <div className="pdp-stitch__fav">
-            {Boolean(p.comparable) && <Link className="btn btn--outline" to={`/hospital/compare?ids=${p.id}`}>Compare</Link>}
-            {isBuyer && !qtyInvalid && <Link className="btn btn--outline" to="/hospital/transport/new"
+            {Boolean(p.comparable) && <Link className="btn btn--quiet" to={`/hospital/compare?ids=${p.id}`}>Compare</Link>}
+            {isBuyer && !qtyInvalid && <Link className="btn btn--quiet" to="/hospital/transport/new"
               state={{ items: [{ product_id: p.id, quantity: q, name: p.name }] }}>Discuss transport</Link>}
             <FavoriteButton key={p.id} id={p.id} name={p.name} saved={favorite.data?.ids.includes(p.id)} />
           </div>
@@ -81,11 +82,11 @@ export default function ProductPage() {
       <section className="pdp-stitch__hero">
         <div className="pdp__gallery pdp-stitch__gallery">
           <div className="pdp__main pdp-stitch__main">
-            {p.images[img] ? <img src={p.images[img]} alt={p.name} /> : <ImageOff size={40} aria-hidden />}
+            {images[img] ? <img src={images[img]} alt={p.name} /> : <ImageOff size={40} aria-hidden />}
           </div>
-          {p.images.length > 1 && (
+          {images.length > 1 && (
             <div className="pdp__thumbs pdp-stitch__thumbs">
-              {p.images.map((src, i) => (
+              {images.map((src, i) => (
                 <button
                   key={src}
                   type="button"
@@ -266,6 +267,6 @@ export default function ProductPage() {
           </div>
         </ValidatedForm>
       </Dialog>
-    </main>
+    </div>
   );
 }

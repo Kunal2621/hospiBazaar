@@ -1,3 +1,4 @@
+import { useTableSort, SortHeader, PageSortNote } from "../../components/TableSort.jsx";
 import '../../styles/hospital-favorites.css';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -40,6 +41,7 @@ export default function Favorites() {
       setAdding(false);
     }
   }
+  const sort = useTableSort({ product: p => p.name, availability: p => p.slug ? "Listed" : "Unavailable" }, { enabled: true, busy: query.isPlaceholderData });
   return (
     <div className="hf-page">
       {!data?.favorites?.length && <PageHead title="Favorites" />}
@@ -75,17 +77,18 @@ export default function Favorites() {
               {canViewCart && <Link className="btn btn--small" to="/hospital/cart">View Cart</Link>}
             </div>
           </div>
-          <div className="hf-table-wrap">
-            <table className="hf-table">
+          <PageSortNote />
+          <div className="hf-table-wrap table-wrap" tabIndex={0} role="region" aria-label="Favorites table">
+            <table className="hf-table table hospital-data-table">
               <thead>
                 <tr>
-                  <th scope="col" className="hf-th hf-th--product">Product</th>
-                  <th scope="col" className="hf-th">Availability</th>
+                  <SortHeader sort={sort} column="product" className="hf-th hf-th--product">Product</SortHeader>
+                  <SortHeader sort={sort} column="availability" className="hf-th">Availability</SortHeader>
                   <th scope="col" className="hf-th hf-th--actions">Actions</th>
                 </tr>
               </thead>
               <tbody>
-                {data?.favorites.map(p => (
+                {sort.rows(data?.favorites || []).map(p => (
                   <tr
                     className={p.slug ? 'hf-row' : 'hf-row hf-row--unavailable'}
                     key={p.id}

@@ -116,12 +116,29 @@ function LandingNavLinks({ onNavigate }) {
   );
 }
 
+
+function PublicNavLinks({ isLanding, user, onNavigate }) {
+  return <>
+    {isLanding ? <LandingNavLinks onNavigate={onNavigate} /> :
+      <Link to="/marketplace" className="site-nav__link" onClick={onNavigate}>Browse products</Link>}
+    {!isLanding && !user &&
+      <Link to="/register/supplier" className="site-nav__link" onClick={onNavigate}>Sell on Hospi Bazaar</Link>}
+    {user ? <Link to={homeFor(user)} className="btn" onClick={onNavigate}>Open your workspace</Link> :
+      <Link to="/login" className="btn btn--quiet" onClick={onNavigate}>Sign in</Link>}
+    {!isLanding && !user && <Link to="/register" className="btn" onClick={onNavigate}>Register</Link>}
+  </>;
+}
+
 export function PublicLayout() {
   const { user } = useAuth();
   const { pathname } = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const toggleRef = useRef(null);
   const drawerRef = useRef(null);
+  const closeMenu = () => {
+    setMenuOpen(false);
+    toggleRef.current?.focus();
+  };
   const isLanding = pathname === '/';
   useRouteTitle(pathname);
   useEffect(() => {
@@ -143,47 +160,29 @@ export function PublicLayout() {
         requestAnimationFrame(() => toggleRef.current?.focus());
       }
     };
+    const desktop = window.matchMedia('(min-width: 801px)');
+    const onDesktop = event => { if (event.matches) setMenuOpen(false); };
+    desktop.addEventListener('change', onDesktop);
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      desktop.removeEventListener('change', onDesktop);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [menuOpen]);
   return (
     <>
       <a className="skip-link" href="#main-content">Skip to main content</a>
-      <header className={isLanding ? 'site-header site-header--landing' : 'site-header'}>
-        <div className={`site-header__inner ${isLanding ? 'hb-home-wrap' : 'wrap'}`}>
+      <header className="site-header">
+        <div className="site-header__inner wrap">
           <Brand />
-          {isLanding && (
-            <nav className="site-nav hb-home-header-links" aria-label="Main">
-              <LandingNavLinks />
-            </nav>
-          )}
-          <nav className={`site-nav${isLanding ? ' hb-home-header-account' : ''}`} aria-label={isLanding ? 'Account' : 'Main'}>
-            {isLanding ? (
-              user
-                ? <Link to={homeFor(user)} className="btn btn--small">Open your workspace</Link>
-                : <Link to="/login" className="btn btn--quiet btn--small">Sign in</Link>
-            ) : user ? (
-              <>
-                <Link to="/marketplace" className="site-nav__link site-nav__link--hide-sm">Browse products</Link>
-                <Link to={homeFor(user)} className="btn btn--small">Open your workspace</Link>
-              </>
-            ) : (
-              <>
-                <Link to="/marketplace" className="site-nav__link site-nav__link--hide-sm">Browse products</Link>
-                <Link to="/register/supplier" className="site-nav__link site-nav__link--hide-sm">Sell on Hospi Bazaar</Link>
-                <Link to="/login" className="site-nav__link">Sign in</Link>
-                <Link to="/register" className="btn btn--small">Register</Link>
-              </>
-            )}
-            <button
-              ref={toggleRef}
-              type="button"
-              className="icon-button site-nav__toggle"
+          <nav className="site-nav" aria-label="Main">
+            <div className="site-nav__desktop">
+              <PublicNavLinks isLanding={isLanding} user={user} />
+            </div>
+            <button ref={toggleRef} type="button" className="icon-button site-nav__toggle"
               aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-              aria-expanded={menuOpen}
-              aria-controls="public-mobile-nav"
-              onClick={() => setMenuOpen((o) => !o)}
-            >
+              aria-expanded={menuOpen} aria-controls={menuOpen ? 'public-mobile-nav' : undefined}
+              onClick={() => setMenuOpen(open => !open)}>
               {menuOpen ? <X size={20} aria-hidden /> : <Menu size={20} aria-hidden />}
             </button>
           </nav>
@@ -191,16 +190,7 @@ export function PublicLayout() {
         {menuOpen && (
           <nav id="public-mobile-nav" ref={drawerRef} className="site-nav__drawer" aria-label="Mobile menu">
             <div className="wrap site-nav__drawer-inner">
-              {isLanding ? (
-                <LandingNavLinks onNavigate={() => setMenuOpen(false)} />
-              ) : (
-                <>
-                  <Link to="/marketplace" className="site-nav__link">Browse products</Link>
-                  {!user && <Link to="/register/supplier" className="site-nav__link">Sell on Hospi Bazaar</Link>}
-                  {!user && <Link to="/login" className="site-nav__link">Sign in</Link>}
-                  {user && <Link to={homeFor(user)} className="site-nav__link">Open your workspace</Link>}
-                </>
-              )}
+              <PublicNavLinks isLanding={isLanding} user={user} onNavigate={closeMenu} />
             </div>
           </nav>
         )}
@@ -242,7 +232,7 @@ export function PublicLayout() {
               </ul>
             </div>
           )}
-          <p className="site-footer__fine">{isLanding ? `© ${new Date().getFullYear()} HospiBazaar` : 'Sample figures on this site are for illustration only.'}</p>
+          <div className="site-footer__fine"><p>© {new Date().getFullYear()} HospiBazaar. All rights reserved.</p><p>Made with ♥ by the HospiBazaar team</p></div>
         </div>
       </footer>
     </>
@@ -302,6 +292,7 @@ const NAV = {
     title: 'My Hospital',
     items: [
       { to: '/hospital', label: 'Overview', icon: LayoutDashboard, end: true },
+      { to: '/marketplace', label: 'Marketplace', icon: Store },
       { to: '/hospital/favorites', label: 'Favorites', icon: Heart },
       { to: '/hospital/cart', label: 'Cart & Checkout', icon: ShoppingCart, hospitalRoles: HOSPITAL_BUYERS },
       { to: '/hospital/rfqs', label: 'RFQs', icon: FileText },
@@ -312,7 +303,6 @@ const NAV = {
       { to: '/hospital/service', label: 'Service requests', icon: Wrench },
       { to: '/hospital/reports', label: 'Reports', icon: BarChart3, hospitalRoles: HOSPITAL_REPORT_ROLES },
       { to: '/hospital/team', label: 'Team', icon: UserPlus, hospitalRoles: ['hospital_admin'] },
-      { to: '/marketplace', label: 'Marketplace', icon: Store },
     ],
   },
   supplier_user: {

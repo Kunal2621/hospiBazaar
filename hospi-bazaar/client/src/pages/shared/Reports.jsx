@@ -1,3 +1,4 @@
+import { numericCell, SortHeader, useTableSort } from '../../components/TableSort.jsx';
 import '../../styles/shared-reports.css';
 import { useState } from 'react';
 import { useAuth } from '../../auth.jsx';
@@ -51,6 +52,7 @@ export default function Reports() {
   const filter = useReportFilter('12m');
   const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/reports/summary?${filter.query}`);
   const t = data?.totals;
+  const partySort = useTableSort({ name: row => row.name, orders: row => numericCell(row.orders), value: row => numericCell(row.value) }, { enabled: hospital });
   const panelReport = hospital || supplier;
 
   return (
@@ -109,13 +111,13 @@ export default function Reports() {
                   <table className="table hb-rpt-table">
                     <thead>
                       <tr>
-                        <th scope="col">Name</th>
-                        <th scope="col" className="is-num">Orders</th>
-                        <th scope="col" className="is-num">Value</th>
+                        <SortHeader sort={partySort} column="name">Name</SortHeader>
+                        <SortHeader sort={partySort} column="orders" className="is-num">Orders</SortHeader>
+                        <SortHeader sort={partySort} column="value" className="is-num">Value</SortHeader>
                       </tr>
                     </thead>
                     <tbody>
-                      {p.rows.map((r) => (
+                      {partySort.rows(p.rows).map((r) => (
                         <tr key={r.name}>
                           <td>{r.name}</td>
                           <td className="is-num">{r.orders}</td>

@@ -1,3 +1,4 @@
+import { useTableSort, SortHeader, PageSortNote, numericCell } from "../../components/TableSort.jsx";
 import '../../styles/hospital-rfqs.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import HospitalPageFilters from '../../components/HospitalPageFilters.jsx';
@@ -28,6 +29,7 @@ export function RfqList() {
   const term = search.trim().toLowerCase();
   const rows = (data?.rfqs || []).filter(r => (!status || r.status === status) &&
     [r.rfq_number, r.title].some(value => value?.toLowerCase().includes(term)));
+  const sort = useTableSort({ id: r => r.rfq_number, title: r => r.title, status: r => r.status }, { enabled: true, busy: isPlaceholderData });
   return (
     <div className="hrfq-page">
       <div className="hospital-list-toolbar">
@@ -50,20 +52,21 @@ export function RfqList() {
               {data.total} {data.total === 1 ? 'RFQ' : 'RFQs'}
             </span>
           </div>
-          <div className="hrfq-table-wrap">
-            <table className="hrfq-table">
+          <PageSortNote />
+          <div className="hrfq-table-wrap table-wrap" tabIndex={0} role="region" aria-label="Rfqs table">
+            <table className="hrfq-table table hospital-data-table">
               <thead>
                 <tr>
-                  <th className="hrfq-th">RFQ No.</th>
-                  <th className="hrfq-th">Requirement</th>
+                  <SortHeader sort={sort} column="id" className="hrfq-th">RFQ No.</SortHeader>
+                  <SortHeader sort={sort} column="title" className="hrfq-th">Requirement</SortHeader>
                   <th className="hrfq-th">Suppliers / Quotes</th>
-                  <th className="hrfq-th">Status</th>
+                  <SortHeader sort={sort} column="status" className="hrfq-th">Status</SortHeader>
                   <th className="hrfq-th hrfq-th--right">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.length === 0 && <tr><td colSpan={5} className="hrfq-td">No matching RFQs on this page.</td></tr>}
-                {rows.map((r) => (
+                {sort.rows(rows).map((r) => (
                   <tr key={r.id} className="hrfq-row">
                     <td className="hrfq-td hrfq-td--nowrap">
                       <Link to={`/hospital/rfqs/${r.id}`} className="hrfq-num-link">{r.rfq_number}</Link>
@@ -211,6 +214,10 @@ export function RfqDetail() {
   const [busy, setBusy] = useState(false);
   const [cancel, setCancel] = useState(false);
   const [manual, setManual] = useState('');
+  const sortQuotes = useTableSort({
+    supplier: q => q.company_name, total: q => numericCell(q.total_amount),
+    delivery: q => numericCell(q.delivery_days), unit: q => numericCell(q.items?.[0]?.unit_price),
+  });
   const navigate = useNavigate();
   if (failure && !data) return <ReadError failure={failure} reload={reload} detail />;
   if (!data) return <Loading />;
@@ -290,16 +297,16 @@ export function RfqDetail() {
             <table className="hrfq-table hospital-quotation-table">
               <thead>
                 <tr>
-                  <th scope="col">Supplier</th>
-                  <th scope="col">Unit price</th>
-                  <th scope="col">Total with GST</th>
+                  <SortHeader sort={sortQuotes} column="supplier">Supplier</SortHeader>
+                  <SortHeader sort={sortQuotes} column={items.length === 1 ? "unit" : undefined}>Unit price</SortHeader>
+                  <SortHeader sort={sortQuotes} column="total">Total with GST</SortHeader>
                   <th scope="col">Warranty</th>
-                  <th scope="col">Delivery</th>
+                  <SortHeader sort={sortQuotes} column="delivery">Delivery</SortHeader>
                   <th scope="col">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {quotations.map((q) => (
+                {sortQuotes.rows(quotations).map((q) => (
                   <tr key={q.id} className={colClass(q)}>
                     <th scope="row">
                       <div className="hrfq-supplier-name">
