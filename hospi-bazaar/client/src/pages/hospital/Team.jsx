@@ -139,7 +139,6 @@ export default function Team() {
             </div>
           </section>
 
-          <div className="hospital-team__layout">
             <section className="hospital-team__main" aria-label="Team members">
               <div className="hospital-team__card">
                 <div className="hospital-team__card-head">
@@ -299,20 +298,6 @@ export default function Team() {
             </div>
           </section>
 
-          <aside className="hospital-team__aside">
-            <section className="hospital-team__card hospital-team__card--padded" aria-label="What each role can do">
-              <h2 className="hospital-team__aside-title">What each role can do</h2>
-              <ul className="hospital-team__role-list">
-                {ROLES.map(([v, t, d]) => (
-                  <li key={v} className="hospital-team__role-item">
-                    <strong className="hospital-team__role-name">{t}</strong>
-                    <span className="hospital-team__role-desc">{d}.</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          </aside>
-          </div>
         </>
       )}
 

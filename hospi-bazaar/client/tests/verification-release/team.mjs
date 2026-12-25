@@ -61,6 +61,8 @@ try {
       page.getByRole('region', { name: 'Team members' }).boundingBox(),
     ]);
     assert.ok(seatsBox.y + seatsBox.height <= membersBox.y, 'seat usage must be above the team list');
+    assert.equal(await page.getByRole('heading', { name: 'What each role can do' }).count(), 0);
+    assert.ok(Math.abs(seatsBox.width - membersBox.width) < 1, 'team list must fill the available width');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     assert.equal(await dialog.isVisible(), false);
 
