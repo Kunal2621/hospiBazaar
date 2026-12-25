@@ -50,7 +50,7 @@ export default function Reports() {
   const hospital = user?.type === 'hospital_user';
   const supplier = user?.type === 'supplier_user';
   const filter = useReportFilter('12m');
-  const { data, error, failure, reload } = useLoad(filter.invalid ? null : `/reports/summary?${filter.query}`);
+  const { data, error, failure, reload, isFetching } = useLoad(filter.invalid ? null : `/reports/summary?${filter.query}`);
   const t = data?.totals;
   const partySort = useTableSort({ name: row => row.name, orders: row => numericCell(row.orders), value: row => numericCell(row.value) }, { enabled: hospital });
   const panelReport = hospital || supplier;
@@ -59,9 +59,9 @@ export default function Reports() {
     <div className="hb-reports">
       {panelReport && <h1 className="sr-only">{supplier ? 'Reports (IST)' : 'Procurement Reports (IST)'}</h1>}
 
-      <section className="hb-rpt-filter-card" aria-label="Report filters">
-        <ReportFilters filter={filter} displayedRange={data?.range} older={['fy', '12m']} />
-        <ReportDownload filter={filter} data={data} />
+      <section className={`hb-rpt-filter-card${hospital ? ' hb-rpt-filter-card--dropdown' : ''}`} aria-label="Report filters">
+        <ReportFilters filter={filter} displayedRange={data?.range} older={['fy', '12m']} dropdown={hospital} />
+        <ReportDownload filter={filter} data={data} loading={hospital && isFetching} />
       </section>
 
       <div className="hb-rpt-feedback">

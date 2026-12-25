@@ -52,7 +52,8 @@ try {
     await page.getByRole('heading', { name: 'Trend over time' }).waitFor();
     for (const [name, preset] of [['This week', 'week'], ['Last week', 'last_week'], ['This month', 'month'], ['Last three months', '3m'], ['Today', 'today']]) {
       const response = page.waitForResponse((res) => new URL(res.url()).searchParams.get('preset') === preset);
-      await page.getByRole('button', { name, exact: true }).click();
+      if (party === 'hospital') await page.getByLabel('Period').selectOption(preset);
+      else await page.getByRole('button', { name, exact: true }).click();
       await response;
       if (preset === 'last_week') await page.getByText('No orders placed in this period.').waitFor();
     }

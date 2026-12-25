@@ -4,7 +4,7 @@ import { Pagination } from '../../components/common.jsx';
 import '../../styles/hospital-team.css';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Ban, Clock, KeyRound, Mail, Phone, RotateCcw } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { dateTimeText, label, useLoad } from '../../lib.js';
@@ -19,10 +19,12 @@ const ROLES = [
 ];
 const initials = (name) => String(name || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
 const STATUS = { active: ['Active', 'badge--ok'], invited: ['Invited', 'badge--wait'], suspended: ['Removed', 'badge--bad'] };
+const SEATED_STATUSES = new Set(['active', 'invited']);
 const PAGE_SIZE = 8;
 
 export default function Team() {
   const toast = useToast();
+  const capacityReasonId = useId();
   const { data, error, failure, reload } = useLoad('/team');
   const [inviting, setInviting] = useState(false);
   const [roleFilter, setRoleFilter] = useState("");
@@ -54,9 +56,13 @@ export default function Team() {
   const sent = (o) => (o.emailed ? 'Invitation emailed' : 'Link created, but email is not set up (see server console)');
 
   const members = data?.members || [];
-  const counted = data ? members.filter((m) => m.status !== 'suspended').length : 0;
+  const counted = data ? members.filter((m) => SEATED_STATUSES.has(m.status)).length : 0;
   const limit = Number(data?.limit) || 0;
   const seatPercent = limit > 0 ? Math.min(100, Math.round((counted / limit) * 100)) : 0;
+  const atCapacity = counted >= limit;
+  const capacityReason = limit > 0
+    ? `All ${limit} seats are in use. Remove a member or cancel a pending invite to invite someone new.`
+    : 'No team seats are available to send invitations right now.';
   const matches = members.filter(m => (!roleFilter || m.role === roleFilter) && (!statusFilter || m.status === statusFilter));
   const totalPages = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -70,20 +76,62 @@ export default function Team() {
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
       {data && (
-        <div className="hospital-team__layout">
-          <section className="hospital-team__main" aria-label="Team members">
-            <div className="hospital-team__card">
-              <div className="hospital-team__card-head">
-                <div className="hospital-team__card-title-group">
-                  <h2 className="hospital-team__card-title">Team &amp; Roles</h2>
-                  <p className="hospital-team__card-sub">{counted} of {data.limit} places used.</p>
-                </div>
-                <span className="hospital-team__count-pill">
-                  {members.length} {members.length === 1 ? 'member' : 'members'}
-                </span>
-                <Link to="/hospital" className="btn btn--quiet btn--small">Back</Link>
-                <button type="button" className="btn" onClick={() => setInviting(true)}>Add staff</button>
+        <>
+          <section className="hospital-team__card hospital-team__top" aria-label="Seat usage and invitations">
+            <div className="hospital-team__top-seats">
+              <div className="hospital-team__seat-head">
+                <h2 className="hospital-team__seat-title">Seat usage</h2>
+                <span className="hospital-team__seat-value">{counted} of {limit} seats used</span>
               </div>
+              <div
+                className="hospital-team__meter"
+                role="progressbar"
+                aria-label="Seat usage"
+                aria-valuemin={0}
+                aria-valuemax={limit || counted || 1}
+                aria-valuenow={counted}
+              >
+                <div
+                  className={`hospital-team__meter-fill${atCapacity ? ' is-full' : ''}`}
+                  style={{ width: `${seatPercent}%` }}
+                />
+              </div>
+              <p className="hospital-team__aside-note">
+                Active and invited members use seats. Removed or suspended members do not.
+              </p>
+              {atCapacity && (
+                <p id={capacityReasonId} className="hospital-team__capacity-note" role="status">
+                  {capacityReason}
+                </p>
+              )}
+            </div>
+            <div className="hospital-team__top-actions">
+              <button
+                type="button"
+                className="btn"
+                disabled={atCapacity}
+                aria-describedby={atCapacity ? capacityReasonId : undefined}
+                onClick={() => setInviting(true)}
+              >
+                Invite team member
+              </button>
+            </div>
+          </section>
+
+          <div className="hospital-team__layout">
+            <section className="hospital-team__main" aria-label="Team members">
+              <div className="hospital-team__card">
+                <div className="hospital-team__card-head">
+                  <div className="hospital-team__card-title-group">
+                    <h2 className="hospital-team__card-title">Team &amp; Roles</h2>
+                  </div>
+                  <div className="hospital-team__card-meta">
+                    <span className="hospital-team__count-pill">
+                      {members.length} {members.length === 1 ? 'member' : 'members'}
+                    </span>
+                    <Link to="/hospital" className="btn btn--quiet btn--small">Back</Link>
+                  </div>
+                </div>
 
 
               {members.length > 0 && <div className="team-list-controls">
@@ -231,31 +279,6 @@ export default function Team() {
           </section>
 
           <aside className="hospital-team__aside">
-
-            <div className="hospital-team__card hospital-team__card--padded">
-              <h2 className="hospital-team__aside-title">Seat usage</h2>
-              <div className="hospital-team__seat-row">
-                <span className="hospital-team__seat-value">{counted} of {data.limit}</span>
-                <span className="hospital-team__seat-label">places used</span>
-              </div>
-              <div
-                className="hospital-team__meter"
-                role="progressbar"
-                aria-label="Team places used"
-                aria-valuemin={0}
-                aria-valuemax={limit || counted || 1}
-                aria-valuenow={counted}
-              >
-                <div
-                  className={`hospital-team__meter-fill${limit > 0 && counted >= limit ? ' is-full' : ''}`}
-                  style={{ width: `${seatPercent}%` }}
-                />
-              </div>
-              <p className="hospital-team__aside-note">
-                Each person has their own login and role. Removed members do not use a place.
-              </p>
-            </div>
-
             <section className="hospital-team__card hospital-team__card--padded" aria-label="What each role can do">
               <h2 className="hospital-team__aside-title">What each role can do</h2>
               <ul className="hospital-team__role-list">
@@ -268,11 +291,12 @@ export default function Team() {
               </ul>
             </section>
           </aside>
-        </div>
+          </div>
+        </>
       )}
 
-      <Dialog open={inviting} onClose={() => setInviting(false)} title="Invite staff member">
-        {inviting && <Invite onDone={out => { setInviting(false); toast(sent(out)); reload(); }} />}
+      <Dialog open={inviting} onClose={() => setInviting(false)} title="Invite team member" showClose>
+        {inviting && <Invite onCancel={() => setInviting(false)} onDone={out => { setInviting(false); toast(sent(out)); reload(); }} />}
       </Dialog>
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} title={confirm?.status === 'invited' ? 'Cancel this invitation?' : `Remove ${confirm?.full_name || ''}?`}>
         <div className="dialog__body" style={{ padding: 0 }}>
@@ -297,7 +321,7 @@ export default function Team() {
   );
 }
 
-function Invite({ onDone }) {
+function Invite({ onCancel, onDone }) {
   const empty = { full_name: '', email: '', mobile: '', role: 'purchase_executive' };
   const { values, setValues, bind } = useFields(empty);
   const [errors, setErrors] = useState({});
@@ -334,7 +358,8 @@ function Invite({ onDone }) {
           {ROLES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </SelectField>
         <div className="dialog__actions">
-          <button className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
+          <button type="button" className="btn btn--quiet" onClick={onCancel}>Cancel</button>
+          <button type="submit" className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
         </div>
       </ValidatedForm>
     </div>

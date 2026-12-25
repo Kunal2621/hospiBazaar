@@ -293,7 +293,7 @@ try {
     await page.getByText('Incorrect email or password').waitFor();
     reply('/auth/login',session(hospital));
   });
-  for(const [route,who,button,path] of [['/hospital/team',hospital,'Invite someone','/team/invite'],['/admin/users',admin,'Add admin','/admin/users']]){
+  for(const [route,who,button,path] of [['/hospital/team',hospital,'Invite team member','/team/invite'],['/admin/users',admin,'Add admin','/admin/users']]){
     test('V3 '+route,async()=>{
       reply('/team',{members:[],limit:10});
       reply('/admin/users',{users:[],counts:{}});
@@ -483,6 +483,7 @@ try {
       await go('/'+path+'/reports',who);
       const allowed=['hospital_admin','purchase_manager','owner','operations','super_admin','support'].includes(who[path+'Role']);
       if(allowed){
+        if(path==='hospital')await page.getByLabel('Period').selectOption('custom');
         await show('[data-field=from]');
         await set({from:'2030-01-01',to:'2028-02-29'});
         await show('[aria-invalid=true]');
@@ -817,7 +818,9 @@ try {
   test('E12 report range and export',async()=>{
     reply('/reports/summary',{totals:{orders:0},months:[],party:'hospital'});
     await go('/hospital/reports',hospital);
-    for(const period of ['Today','This week','Last week','This month','Last three months','This financial year','Last 12 months'])await click(period);
+    const periodSelect=page.getByLabel('Period');
+    for(const period of ['Today','This week','Last week','This month','Last three months','This financial year','Last 12 months'])await periodSelect.selectOption({label:period});
+    await periodSelect.selectOption('custom');
     await set({from:'2028-02-29',to:'2028-03-01'});
     let query;
     mock.set('/reports/orders.xlsx',r=>{

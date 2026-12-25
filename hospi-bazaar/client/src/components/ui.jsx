@@ -73,7 +73,7 @@ function restoreDialogFocus(opener, dialog) {
   if (fallback instanceof HTMLElement) fallback.focus();
 }
 
-export function Dialog({ open, onClose, title, children, className = "" }) {
+export function Dialog({ open, onClose, title, children, className = "", showClose = false }) {
   const ref = useRef(null);
   const openerRef = useRef(null);
   const lastOpenerRef = useRef(null);
@@ -131,7 +131,16 @@ export function Dialog({ open, onClose, title, children, className = "" }) {
     <dialog ref={ref} className={className ? "dialog " + className : "dialog"} aria-labelledby={titleId} onCancel={handleCancel} onClose={handleClose}>
       {open && (
         <div className="dialog__body">
-          <h3 id={titleId}>{title}</h3>
+          {showClose ? (
+            <div className="dialog__head">
+              <h3 id={titleId}>{title}</h3>
+              <button type="button" className="icon-button dialog__close" aria-label="Close" onClick={onClose}>
+                <X size={18} aria-hidden />
+              </button>
+            </div>
+          ) : (
+            <h3 id={titleId}>{title}</h3>
+          )}
           {children}
         </div>
       )}
