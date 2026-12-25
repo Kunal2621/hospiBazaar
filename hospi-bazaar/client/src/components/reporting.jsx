@@ -5,7 +5,7 @@ import { downloadFile } from '../api.js';
 import { inr } from '../lib.js';
 import { validate } from '../validation.js';
 import { Stat, StateBadge } from './common.jsx';
-import { TextField, useToast } from './ui.jsx';
+import { SelectField, TextField, useToast } from './ui.jsx';
 
 const PERIODS = [
   ['today', 'Today'], ['week', 'This week'], ['last_week', 'Last week'],
@@ -18,14 +18,66 @@ export function useReportFilter(initial) {
   const [preset, pick] = useState(initial);
   const [custom, setCustom] = useState(null);
   const range = custom || { from: todayInIndia(), to: todayInIndia() };
-  const invalid = preset === 'custom' && (validate('from', range.from) || validate('to', range.to) ||
-    (range.from > range.to ? 'Choose an end date on or after the start date.' : ''));
+  const fromError = preset === 'custom' ? validate('from', range.from) : '';
+  const toError = preset === 'custom'
+    ? (validate('to', range.to) || (!fromError && range.from > range.to ? 'Choose an end date on or after the start date.' : ''))
+    : '';
+  const invalid = fromError || toError || '';
   const query = preset === 'custom' ? new URLSearchParams(range).toString() : `preset=${preset}`;
-  return { preset, pick, range, invalid, query, setCustom };
+  return { preset, pick, range, invalid, fromError, toError, query, setCustom, hasCustom: custom !== null };
 }
 
-export function ReportFilters({ filter, displayedRange, older }) {
-  const { preset, pick, range, setCustom, invalid } = filter;
+export function ReportFilters({ filter, displayedRange, older, dropdown = false }) {
+  const { preset, pick, range, setCustom, invalid, fromError, toError, hasCustom } = filter;
+  if (dropdown) {
+    const options = [...PERIODS, ...older.map((key) => [key, OLDER[key]]), ['custom', 'Custom']];
+    const selectPreset = (e) => {
+      const next = e.target.value;
+      if (next === 'custom' && !hasCustom && displayedRange?.from && displayedRange?.to) {
+        setCustom({ from: displayedRange.from, to: displayedRange.to });
+      }
+      pick(next);
+    };
+    const changeCustom = (key) => (e) => {
+      setCustom({ ...range, [key]: e.target.value });
+      pick('custom');
+    };
+    return (
+      <div className="report-filters report-filters--dropdown">
+        <div className="report-filters__period">
+          <SelectField label="Period" field="period" value={preset} onChange={selectPreset}>
+            {options.map(([key, label]) => (
+              <option key={key} value={key}>{label}</option>
+            ))}
+          </SelectField>
+        </div>
+        {preset === 'custom' && (
+          <div className="report-filters__dates">
+            <TextField
+              rule="from"
+              field="from"
+              error={fromError || undefined}
+              label="From (IST)"
+              type="date"
+              value={range.from}
+              max={range.to || undefined}
+              onChange={changeCustom('from')}
+            />
+            <TextField
+              rule="to"
+              field="to"
+              error={toError || undefined}
+              label="To (IST)"
+              type="date"
+              value={range.to}
+              min={range.from || undefined}
+              onChange={changeCustom('to')}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
   const dates = preset === 'custom' ? range : displayedRange || range;
   const change = (key) => (e) => {
     setCustom({ ...dates, [key]: e.target.value });
@@ -44,7 +96,7 @@ export function ReportFilters({ filter, displayedRange, older }) {
   );
 }
 
-export function ReportDownload({ filter, data }) {
+export function ReportDownload({ filter, data, loading = false }) {
   const [busy, setBusy] = useState(false);
   const toast = useToast();
   async function download() {
@@ -56,7 +108,7 @@ export function ReportDownload({ filter, data }) {
     catch (error) { toast(error.message, 'bad'); }
     finally { setBusy(false); }
   }
-  return <button type="button" className="btn btn--small" onClick={download} disabled={busy || !data || Boolean(filter.invalid)}>
+  return <button type="button" className="btn btn--small" onClick={download} disabled={busy || loading || !data || Boolean(filter.invalid)}>
     <Download size={16} aria-hidden /> {busy ? 'Preparing…' : 'Download Excel'}
   </button>;
 }
