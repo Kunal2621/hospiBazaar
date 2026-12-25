@@ -134,7 +134,7 @@ export function Dialog({ open, onClose, title, children, className = "", showClo
           {showClose ? (
             <div className="dialog__head">
               <h3 id={titleId}>{title}</h3>
-              <button type="button" className="icon-button dialog__close" aria-label="Close" onClick={onClose}>
+              <button type="button" className="icon-button dialog__close" aria-label="Close" onClick={onClose} disabled={!onClose}>
                 <X size={18} aria-hidden />
               </button>
             </div>

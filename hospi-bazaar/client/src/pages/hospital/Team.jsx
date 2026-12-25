@@ -4,7 +4,7 @@ import { Pagination } from '../../components/common.jsx';
 import '../../styles/hospital-team.css';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Ban, Clock, KeyRound, Mail, Phone, RotateCcw } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { dateTimeText, label, useLoad } from '../../lib.js';
@@ -27,6 +27,8 @@ export default function Team() {
   const capacityReasonId = useId();
   const { data, error, failure, reload } = useLoad('/team');
   const [inviting, setInviting] = useState(false);
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const invitePending = useRef(false);
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const sort = useTableSort({ name: m => m.full_name, role: m => m.role, status: m => STATUS[m.status]?.[0] });
@@ -54,6 +56,25 @@ export default function Team() {
   }
 
   const sent = (o) => (o.emailed ? 'Invitation emailed' : 'Link created, but email is not set up (see server console)');
+
+  function closeInvite() {
+    if (!invitePending.current) setInviting(false);
+  }
+
+  async function sendInvite(values) {
+    if (invitePending.current) return;
+    invitePending.current = true;
+    setInviteBusy(true);
+    try {
+      const out = await api('/team/invite', { method: 'POST', body: values });
+      setInviting(false);
+      toast(sent(out));
+      reload();
+    } finally {
+      invitePending.current = false;
+      setInviteBusy(false);
+    }
+  }
 
   const members = data?.members || [];
   const counted = data ? members.filter((m) => SEATED_STATUSES.has(m.status)).length : 0;
@@ -295,8 +316,8 @@ export default function Team() {
         </>
       )}
 
-      <Dialog open={inviting} onClose={() => setInviting(false)} title="Invite team member" showClose>
-        {inviting && <Invite onCancel={() => setInviting(false)} onDone={out => { setInviting(false); toast(sent(out)); reload(); }} />}
+      <Dialog open={inviting} onClose={inviteBusy ? undefined : closeInvite} title="Invite team member" showClose>
+        {inviting && <Invite busy={inviteBusy} onCancel={closeInvite} onSend={sendInvite} />}
       </Dialog>
       <Dialog open={Boolean(confirm)} onClose={() => setConfirm(null)} title={confirm?.status === 'invited' ? 'Cancel this invitation?' : `Remove ${confirm?.full_name || ''}?`}>
         <div className="dialog__body" style={{ padding: 0 }}>
@@ -321,28 +342,22 @@ export default function Team() {
   );
 }
 
-function Invite({ onCancel, onDone }) {
+function Invite({ busy, onCancel, onSend }) {
   const empty = { full_name: '', email: '', mobile: '', role: 'purchase_executive' };
-  const { values, setValues, bind } = useFields(empty);
+  const { values, bind } = useFields(empty);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
   const about = ROLES.find((r) => r[0] === values.role)?.[2];
 
   async function submit(e) {
     e.preventDefault();
-    setBusy(true);
     setErrors({});
     setError('');
     try {
-      const out = await api('/team/invite', { method: 'POST', body: values });
-      setValues(empty);
-      onDone(out);
+      await onSend(values);
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fields).length) setErrors(err.fields);
       else setError(err.message);
-    } finally {
-      setBusy(false);
     }
   }
 
@@ -358,7 +373,7 @@ function Invite({ onCancel, onDone }) {
           {ROLES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
         </SelectField>
         <div className="dialog__actions">
-          <button type="button" className="btn btn--quiet" onClick={onCancel}>Cancel</button>
+          <button type="button" className="btn btn--quiet" onClick={onCancel} disabled={busy}>Cancel</button>
           <button type="submit" className="btn" disabled={busy}>{busy ? 'Sending…' : 'Send invitation'}</button>
         </div>
       </ValidatedForm>
