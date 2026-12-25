@@ -1,7 +1,6 @@
-import { useTableSort, SortHeader, PageSortNote, numericCell } from "../../components/TableSort.jsx";
+import { useTableSort, SortHeader, numericCell } from "../../components/TableSort.jsx";
 import '../../styles/hospital-rfqs.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
-import HospitalPageFilters from '../../components/HospitalPageFilters.jsx';
 import { HOSPITAL_BUYERS } from '../../components/layouts.jsx';
 import { useAuth } from '../../auth.jsx';
 import { useOutcome } from '../../components/errors/useOutcome.jsx';
@@ -9,12 +8,17 @@ import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Search, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
 import { dateText, inr, label, useLoad, usePageClamp } from '../../lib.js';
 import { withPageParams } from '../../query.js';
 import { Alert, AreaField, CheckField, Loading, SelectField, TextField, focusFirstError, useToast } from '../../components/ui.jsx';
 import { Empty, Facts, PageHead, Pagination, ReasonDialog, StateBadge } from '../../components/common.jsx';
+
+const LIST_COLUMNS = [
+  ['id', 'RFQ No.'], ['title', 'Requirement'], ['items', 'Items'],
+  ['suppliers', 'Suppliers'], ['quotes', 'Quotes'], ['status', 'Status'],
+];
 
 export function RfqList() {
   const { user } = useAuth();
@@ -29,16 +33,46 @@ export function RfqList() {
   const term = search.trim().toLowerCase();
   const rows = (data?.rfqs || []).filter(r => (!status || r.status === status) &&
     [r.rfq_number, r.title].some(value => value?.toLowerCase().includes(term)));
-  const sort = useTableSort({ id: r => r.rfq_number, title: r => r.title, status: r => r.status }, { enabled: true, busy: isPlaceholderData });
+  const statuses = [...new Set([status, ...(data?.rfqs || []).map(r => r.status)].filter(Boolean))];
+  const sort = useTableSort({
+    id: r => r.rfq_number, title: r => r.title, status: r => r.status,
+    items: r => numericCell(r.item_count), suppliers: r => numericCell(r.recipient_count),
+    quotes: r => numericCell(r.quotation_count),
+  }, { busy: isPlaceholderData });
   return (
-    <div className="hrfq-page">
-      <div className="hospital-list-toolbar">
-        <h1 className="sr-only">Hospital RFQs</h1>
-        <HospitalPageFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus}
-          statuses={data?.rfqs.map(r => r.status) || []} placeholder="RFQ number or requirement" />
-        <Link className="btn btn--quiet btn--small" to="/hospital">Back</Link>
-        {HOSPITAL_BUYERS.includes(user?.hospitalRole) &&
-          <Link className="btn btn--small hrfq-btn-primary" to="/hospital/rfqs/new">New RFQ</Link>}
+    <div className="hrfq-page hrfq-list">
+      <h1 className="sr-only">Hospital RFQs</h1>
+      <div className="hrfq-list__toolbar">
+        <span className="hrfq-card__count">
+          {data && <>{data.total} {data.total === 1 ? 'RFQ' : 'RFQs'}</>}
+        </span>
+        <label className="hrfq-list__search">
+          <Search size={16} aria-hidden />
+          <input className="input" type="search" aria-label="Search this page"
+            placeholder="RFQ number or requirement" value={search} onChange={e => setSearch(e.target.value)} />
+        </label>
+        <select className="input" aria-label="Status on this page" value={status} onChange={e => setStatus(e.target.value)}>
+          <option value="">All statuses</option>
+          {statuses.map(value => <option key={value} value={value}>{label(value)}</option>)}
+        </select>
+        <span className="hrfq-list__scope small muted">Filter and sort this page</span>
+        <select className="input hrfq-list__sort" aria-label="Sort this page" disabled={isPlaceholderData}
+          value={sort.order ? sort.order.key + (sort.order.descending ? '-desc' : '-asc') : ''}
+          onChange={e => {
+            const [key, direction] = e.target.value.split('-');
+            sort.setOrder(key ? { key, descending: direction === 'desc' } : null);
+          }}>
+          <option value="">Sort this page</option>
+          {LIST_COLUMNS.flatMap(([key, name]) => [
+            <option key={key + '-asc'} value={key + '-asc'}>{name} ↑</option>,
+            <option key={key + '-desc'} value={key + '-desc'}>{name} ↓</option>,
+          ])}
+        </select>
+        <div className="hrfq-list__actions">
+          <Link className="btn btn--quiet btn--small" to="/hospital">Back</Link>
+          {HOSPITAL_BUYERS.includes(user?.hospitalRole) &&
+            <Link className="btn btn--small hrfq-btn-primary" to="/hospital/rfqs/new"><Plus size={16} aria-hidden /> New RFQ</Link>}
+        </div>
       </div>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -46,51 +80,46 @@ export function RfqList() {
         <Empty title="No RFQs yet">Use an RFQ for bulk or custom needs. For a single catalogue item, the marketplace is quicker.</Empty>
       )}
       {data && data.rfqs.length > 0 && (
-        <div className="hrfq-card">
-          <div className="hrfq-card__bar">
-            <span className="hrfq-card__count">
-              {data.total} {data.total === 1 ? 'RFQ' : 'RFQs'}
-            </span>
-          </div>
-          <PageSortNote />
+        <>
           <div className="hrfq-table-wrap table-wrap" tabIndex={0} role="region" aria-label="Rfqs table">
             <table className="hrfq-table table hospital-data-table">
               <thead>
                 <tr>
-                  <SortHeader sort={sort} column="id" className="hrfq-th">RFQ No.</SortHeader>
-                  <SortHeader sort={sort} column="title" className="hrfq-th">Requirement</SortHeader>
-                  <th className="hrfq-th">Suppliers / Quotes</th>
-                  <SortHeader sort={sort} column="status" className="hrfq-th">Status</SortHeader>
+                  {LIST_COLUMNS.map(([key, name]) => (
+                    <SortHeader key={key} sort={sort} column={key}
+                      className={['items', 'suppliers', 'quotes'].includes(key) ? 'hrfq-th hrfq-list__number' : 'hrfq-th'}>
+                      {name}
+                    </SortHeader>
+                  ))}
                   <th className="hrfq-th hrfq-th--right">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {rows.length === 0 && <tr><td colSpan={5} className="hrfq-td">No matching RFQs on this page.</td></tr>}
+                {rows.length === 0 && <tr><td colSpan={7} className="hrfq-td">No matching RFQs on this page.</td></tr>}
                 {sort.rows(rows).map((r) => (
                   <tr key={r.id} className="hrfq-row">
                     <td className="hrfq-td hrfq-td--nowrap">
                       <Link to={`/hospital/rfqs/${r.id}`} className="hrfq-num-link">{r.rfq_number}</Link>
                     </td>
-                    <td className="hrfq-td">
-                      <div className="hrfq-req-title">{r.title}</div>
-                      <div className="hrfq-req-sub">{r.item_count} {r.item_count === 1 ? 'item' : 'items'}</div>
-                    </td>
-                    <td className="hrfq-td hrfq-muted-cell">
-                      sent to {r.recipient_count} {r.recipient_count === 1 ? 'supplier' : 'suppliers'} · {r.quotation_count} {r.quotation_count === 1 ? 'quotation' : 'quotations'}
-                    </td>
-                    <td className="hrfq-td hrfq-td--nowrap">
+                    <td className="hrfq-td hrfq-req-title">{r.title}</td>
+                    <td className="hrfq-td hrfq-list__number">{r.item_count}<span> {r.item_count === 1 ? 'item' : 'items'}</span></td>
+                    <td className="hrfq-td hrfq-list__number">{r.recipient_count}<span> {r.recipient_count === 1 ? 'supplier' : 'suppliers'}</span></td>
+                    <td className="hrfq-td hrfq-list__number">{r.quotation_count}<span> {r.quotation_count === 1 ? 'quote' : 'quotes'}</span></td>
+                    <td className="hrfq-td hrfq-list__status" data-status={r.status}>
                       <StateBadge status={r.status} />
                     </td>
                     <td className="hrfq-td hrfq-td--right hrfq-td--nowrap">
-                      <Link to={`/hospital/rfqs/${r.id}`} className="hrfq-action-link">Open detail</Link>
+                      <Link to={`/hospital/rfqs/${r.id}`} className="hrfq-action-link">
+                        Open detail<span className="sr-only"> for {r.rfq_number}</span>
+                      </Link>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} />
-        </div>
+          <Pagination page={data.page} pages={data.pages} total={data.total} limit={data.limit} busy={isPlaceholderData || isFetching} onPage={setPage} itemLabel={['RFQ', 'RFQs']} />
+        </>
       )}
     </div>
   );

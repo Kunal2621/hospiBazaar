@@ -56,7 +56,7 @@ export default function Reports() {
   const panelReport = hospital || supplier;
 
   return (
-    <div className="hb-reports">
+    <div className={hospital ? 'hb-reports hb-reports--hospital' : 'hb-reports'}>
       {panelReport && <h1 className="sr-only">{supplier ? 'Reports (IST)' : 'Procurement Reports (IST)'}</h1>}
 
       <section className={`hb-rpt-filter-card${hospital ? ' hb-rpt-filter-card--dropdown' : ''}`} aria-label="Report filters">

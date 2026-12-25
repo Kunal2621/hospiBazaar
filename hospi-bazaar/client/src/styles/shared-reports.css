@@ -297,19 +297,6 @@
 }
 
 
-.shell--hospital-panel .hb-rpt-charts .rgrid { align-items: start; }
-.shell--hospital-panel .hb-rpt-charts .report-line { width: min(100%, 45rem); }
-.shell--hospital-panel .hb-rpt-charts .report-status .table :is(th, td) {
-  padding: .625rem clamp(.375rem, 1vw, .75rem);
-  vertical-align: middle;
-  overflow-wrap: normal;
-}
-.shell--hospital-panel .hb-rpt-charts .report-status .is-num { white-space: nowrap; }
-.shell--hospital-panel .hb-rpt-charts .report-status .badge { white-space: normal; }
-
-.shell--hospital-panel .hb-rpt-filter-card .report-filters .segmented { flex-basis: 100%; }
-.shell--hospital-panel .hb-rpt-filter-card .segmented__item { font-size: .875rem; padding-inline: .625rem; }
-
 .hb-reports .hb-rpt-filter-card--dropdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -375,4 +362,99 @@
     width: 100%;
     justify-self: stretch;
   }
+}
+
+/* Procurement Reports only. Keep the other roles' chart and filter layouts intact. */
+.hb-reports--hospital {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  min-width: 0;
+}
+.hb-reports--hospital .hb-rpt-filter-card {
+  padding: .625rem .875rem;
+  gap: .625rem;
+  align-items: center;
+  box-shadow: none;
+}
+.hb-reports--hospital .report-filters__period .field,
+.hb-reports--hospital .report-trend label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: .625rem;
+  white-space: nowrap;
+}
+.hb-reports--hospital .hb-rpt-charts > .stack { gap: .625rem; grid-template-columns: minmax(0, 1fr); }
+.hb-reports--hospital .hb-rpt-charts p { max-width: none; }
+.hb-reports--hospital .stats { gap: .625rem; }
+.hb-reports--hospital .stat { padding: .625rem .875rem; align-content: start; }
+.hb-reports--hospital .hb-rpt-charts .panel { padding: .75rem .875rem; gap: .5rem; box-shadow: none; }
+.hb-reports--hospital .hb-rpt-charts .panel__head { gap: .5rem; align-items: center; }
+.hb-reports--hospital .report-trend select { min-width: 0; min-height: 2.25rem; width: auto; padding-block: .25rem; }
+.hb-reports--hospital .report-line { width: min(100%, 34rem); }
+.hb-reports--hospital .report-line text { font-size: 9px; }
+.hb-reports--hospital .report-trend summary { padding-block: .375rem; }
+.hb-reports--hospital .report-status { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.hb-reports--hospital .report-donut { width: 3.5rem; margin: 0; }
+.hb-reports--hospital .report-donut strong { min-width: fit-content; }
+.hb-reports--hospital .report-status :is(.table-wrap, p) { grid-column: 1 / -1; }
+.hb-reports--hospital .table :is(th, td) {
+  vertical-align: middle;
+  padding: .375rem .625rem;
+  overflow-wrap: normal;
+}
+.hb-reports--hospital .table .is-num { white-space: nowrap; }
+.hb-reports--hospital .table .table-sort { min-height: 2rem; }
+.hb-reports--hospital .table thead th { padding-block: .25rem; }
+.hb-reports--hospital .report-status .badge { white-space: normal; }
+.hb-reports--hospital .report-rank { gap: .625rem; }
+.hb-reports--hospital .report-rank .row { flex-wrap: nowrap; }
+.hb-reports--hospital .report-rank-bar { height: .3125rem; margin-top: .1875rem; }
+.hb-reports--hospital .hb-rpt-card { box-shadow: none; gap: 0; }
+.hb-reports--hospital .hb-rpt-card-head { padding: .75rem .875rem; }
+.hb-reports--hospital .hb-rpt-table tbody td:first-child { overflow-wrap: anywhere; }
+
+/* Pair trend with status, then product rankings with the supplier table. */
+@media (min-width: 1024px), (min-width: 800px) and (max-width: 900px) {
+  .hb-reports--hospital { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hb-reports--hospital .stats:has(> .stat:nth-child(4)) {
+    grid-template-columns: minmax(0, 1.2fr) repeat(3, minmax(0, 1fr));
+  }
+  .hb-reports--hospital :is(.hb-rpt-charts, .hb-rpt-charts > .stack, .hb-rpt-body, .rgrid) {
+    display: contents;
+  }
+  .hb-reports--hospital :is(.hb-rpt-filter-card, .hb-rpt-feedback, .hb-rpt-loading, .stats, .hb-rpt-note-bar),
+  .hb-reports--hospital .hb-rpt-charts > .stack > p {
+    grid-column: 1 / -1;
+  }
+  .hb-reports--hospital .report-trend .report-line { align-self: center; }
+  .hb-reports--hospital .report-trend { grid-template-rows: auto 1fr auto; }
+  .hb-reports--hospital .report-trend details[open] .table-wrap { max-height: 20rem; }
+  .hb-reports--hospital .report-trend:has(details[open]) + .rgrid .report-status { align-self: start; }
+}
+@media (max-width: 799px), (min-width: 901px) and (max-width: 1023px) {
+  .hb-reports--hospital .hb-rpt-charts .rgrid { grid-template-columns: minmax(0, 1fr); gap: .75rem; }
+  .hb-reports--hospital .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .hb-reports--hospital .hb-rpt-filter-card { padding: .625rem; }
+  .hb-reports--hospital .hb-rpt-filter-card .report-filters__period { width: 100%; }
+  .hb-reports--hospital .hb-rpt-filter-card .report-filters__dates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .5rem; }
+  .hb-reports--hospital .hb-rpt-filter-card--dropdown :is(input[type='date'], select, .btn),
+  .hb-reports--hospital .report-trend select { min-height: 2.75rem; }
+  .hb-reports--hospital .stats { gap: .5rem; }
+  .hb-reports--hospital .stat { padding: .5rem; }
+  .hb-reports--hospital .hb-rpt-charts .panel { padding: .625rem; }
+  .hb-reports--hospital .report-trend label { width: 100%; white-space: normal; }
+  .hb-reports--hospital .report-trend select { flex: 1 1 auto; }
+  .hb-reports--hospital .table :is(th, td) { padding-inline: .375rem; }
+  .hb-reports--hospital .report-status .badge { padding-inline: .375rem; }
+}
+@media (max-width: 374px) {
+  .hb-reports--hospital .stats { grid-template-columns: minmax(0, 1fr); }
+  .hb-reports--hospital .stat { display: flex; flex-direction: row-reverse; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+  .hb-reports--hospital .report-trend label { flex-direction: column; align-items: stretch; gap: .25rem; }
+  .hb-reports--hospital .report-status .table :is(th, td) { padding-inline: .125rem; }
+  .hb-reports--hospital .report-status .badge { padding-inline: .125rem; }
 }
