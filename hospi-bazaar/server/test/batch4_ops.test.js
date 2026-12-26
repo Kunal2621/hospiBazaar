@@ -13,6 +13,7 @@ process.env.NODE_ENV = 'test';
 const app = require('../src/app');
 const { pool } = require('../src/db');
 const { priceLines, gstSplit } = require('../src/services/money');
+const { reportPeriod } = require('../src/services/reporting');
 const { invoiceForOrder } = require('../src/services/invoiceData');
 
 const run = Date.now().toString().slice(-8);
@@ -143,7 +144,7 @@ test('Batch 4: GST split, invoice PDF, and Excel Service/Total columns reconcile
   const inv = await invoiceForOrder(pool, orderRow);
   assert.ok(inv.pdf.subarray(0, 4).toString('ascii') === '%PDF');
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = reportPeriod({ preset: 'today' }).range.to;
   const xlsxRes = await api('get', `/api/reports/orders.xlsx?from=${today}&to=${today}`, adminToken).buffer(true).parse((res, cb) => {
     const chunks = [];
     res.on('data', (c) => chunks.push(c));

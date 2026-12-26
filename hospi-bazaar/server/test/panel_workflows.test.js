@@ -10,6 +10,7 @@ const ExcelJS = require('exceljs');
 process.env.NODE_ENV = 'test';
 const app = require('../src/app');
 const { pool } = require('../src/db');
+const { reportPeriod } = require('../src/services/reporting');
 const { normalizeSpecs } = require('../src/utils/specs');
 
 const run = Date.now().toString().slice(-8);
@@ -670,7 +671,7 @@ test('HB-07: dashboard RFQ and quotation counts follow actionable status and quo
 
 test('HB-09: platform_fee earned excludes held/disputed and reversed/refunded orders and reconciles UI/API/Excel', async () => {
   // Isolate a clean hospital for this reconciliation test or snapshot existing report totals first
-  const today = new Date().toISOString().slice(0, 10);
+  const today = reportPeriod({ preset: 'today' }).range.to;
   const baseSummary = (await api('get', `/api/reports/summary?from=${today}&to=${today}`, adminToken)).body;
   const baseEarned = baseSummary.money.platform_fee;
   const basePending = baseSummary.money.platform_fee_pending;
