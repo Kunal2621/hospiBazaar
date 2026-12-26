@@ -231,7 +231,9 @@
 
 .hb-record-label { display: none; }
 .shell[data-ui="portal"] .hb-record-table { font-size: var(--hb-cell-size); line-height: var(--hb-cell-line); }
-.shell[data-ui="portal"] .hb-record-table :is(th, td) { padding: var(--hb-space-4) var(--hb-space-12); overflow-wrap: anywhere; }
+.shell[data-ui="portal"] .hb-record-table :is(th, td) { padding: var(--hb-space-4) var(--hb-space-12); }
+.shell[data-ui="portal"] .hb-record-table thead th { overflow-wrap: normal; }
+.shell[data-ui="portal"] .hb-record-table tbody :is(th, td) { overflow-wrap: anywhere; }
 .shell[data-ui="portal"] .hb-record-table tbody tr { height: var(--hb-row-min); }
 @media (max-width: 760px) {
   .shell[data-ui="portal"] .hb-record-table thead { display: none; }

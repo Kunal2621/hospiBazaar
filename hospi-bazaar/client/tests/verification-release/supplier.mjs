@@ -33,19 +33,23 @@ try {
     }
   });
   await page.goto('/supplier/orders');
-  await page.getByRole('region', { name: 'Verification status' }).waitFor();
-  await page.getByText(/Review usually takes around 48 hours/).waitFor();
+  const verification = page.getByRole('region', { name: 'Verification status' });
+  await verification.getByText('We have received your application.', { exact: false }).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Products', exact: true }).count(), 0);
   assert.equal(sent, false);
   status = 'verified';
   assert.ok(stream, 'supplier stream should be open');
   await stream.fulfill({ contentType: 'text/event-stream',
     body: 'event: invalidate\ndata: {"prefixes":["/suppliers/me"]}\n\n' });
-  await page.getByRole('img', { name: 'Verified supplier' }).waitFor();
-  await page.goto('/supplier/products');
-  await page.waitForFunction(() => location.pathname === '/supplier/products' && !document.querySelector('.skeleton'));
+  await verification.getByText('You are verified.', { exact: false }).waitFor();
+  const products = page.getByRole('link', { name: 'Products', exact: true });
+  await products.waitFor();
+  const productsLoaded = page.waitForResponse(response => new URL(response.url()).pathname === '/api/supplier/products' && response.ok());
+  await products.click();
+  await productsLoaded;
+  await page.waitForURL('**/supplier/products');
   assert.equal(sent, true);
-  console.log('PASS supplier restricted shell, 48-hour copy, live approval unlock, and verified badge');
+  console.log('PASS supplier restricted shell, pending and verified guidance, and live approval unlock');
 } finally {
   await browser?.close();
   await server.close();

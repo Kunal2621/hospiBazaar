@@ -290,21 +290,21 @@
   }
 }
 
-.shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status :is(th, td) {
+.shell[data-ui="portal"]:is(.shell--supplier-panel, .shell--admin-panel) .hb-reports .hb-rpt-charts .report-status :is(th, td) {
   padding-inline: var(--hb-space-8);
   overflow-wrap: normal;
 }
-.shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status .is-num {
+.shell[data-ui="portal"]:is(.shell--supplier-panel, .shell--admin-panel) .hb-reports .hb-rpt-charts .report-status .is-num {
   white-space: nowrap;
   overflow-wrap: normal;
 }
-.shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status .badge {
+.shell[data-ui="portal"]:is(.shell--supplier-panel, .shell--admin-panel) .hb-reports .hb-rpt-charts .report-status .badge {
   white-space: normal;
   overflow-wrap: normal;
 }
 
 @media (max-width: 639px) {
-  .shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status :is(th, td) {
+  .shell[data-ui="portal"]:is(.shell--supplier-panel, .shell--admin-panel) .hb-reports .hb-rpt-charts .report-status :is(th, td) {
     padding-inline: var(--hb-space-4);
     vertical-align: middle;
   }

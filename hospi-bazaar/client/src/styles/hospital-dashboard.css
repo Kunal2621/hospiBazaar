@@ -133,8 +133,8 @@
 .hospital-overview .overview-links a { padding: var(--hb-space-4) var(--hb-space-8); }
 .hospital-overview .overview-table :is(th, td) {
   padding: var(--hb-space-4) var(--hb-space-12);
-  overflow-wrap: anywhere;
 }
+.hospital-overview .overview-table tbody :is(th, td) { overflow-wrap: anywhere; }
 .hospital-overview .overview-table td:nth-child(2) { font-variant-numeric: tabular-nums; }
 @media (max-width: 720px) {
   .hospital-overview :is(.overview-links a, .overview-table a) {
