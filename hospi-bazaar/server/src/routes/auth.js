@@ -16,6 +16,10 @@ const { attachPrivate } = require('../services/fileAccess');
 const { signToken, loadContext, loadContextWithMeta, authenticate } = require('../middleware/auth');
 
 const router = express.Router();
+router.use((_req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
 
 const termsTrue = z.boolean().refine((v) => v === true, { message: 'You must accept the Terms & Conditions' });
 

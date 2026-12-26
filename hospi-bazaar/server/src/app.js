@@ -163,6 +163,7 @@ app.use((err, _req, res, _next) => {
     return res.status(err.status).json({ error: err.message, ...(err.details ? { details: err.details } : {}) });
   }
   if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Invalid JSON' });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'The request body is too large' });
   if (err.code === 'ER_DUP_ENTRY') {
     const m = String(err.sqlMessage || '');
     let what = 'record';
