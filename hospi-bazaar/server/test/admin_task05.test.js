@@ -344,7 +344,7 @@ test('bounded bulk product, supplier and hospital workflows record per-record ou
 });
 
 test('measurable analytics, supplier performance, Excel export, audit redaction & orders scoping', async () => {
-  const today = utcDay(0);
+  const today = reportPeriod({ preset: 'today' }).range.to;
 
   // Create an RFQ, S1 quotes, S2 declines, H1 accepts S1, pays, completes
   const rfq = await api('post', '/api/rfqs', h1.token).send({

@@ -274,6 +274,11 @@ const quoteSchema = z.object({
 });
 
 async function recipientOr404(conn, rfqId, supplierId, { lock = false } = {}) {
+  if (lock) {
+    // Match the parent-first lock order used by hospital award and cancellation.
+    const [[parent]] = await conn.query('SELECT id FROM rfqs WHERE id = ? FOR UPDATE', [rfqId]);
+    if (!parent) throw new ApiError(404, 'RFQ not found');
+  }
   const [[row]] = await conn.query(
     `SELECT rr.status AS my_status, r.*,
             (r.status IN ('open','quotes_received') AND (r.quotes_due_by IS NULL OR r.quotes_due_by >= NOW())) AS quote_open,
@@ -283,6 +288,15 @@ async function recipientOr404(conn, rfqId, supplierId, { lock = false } = {}) {
   row.quote_open = Boolean(row.quote_open);
   row.deadline_open = Boolean(row.deadline_open);
   return row;
+}
+
+async function lockSupplierQuotation(conn, rfqId, supplierId) {
+  // The RFQ lock precedes the consistent reads and serializes submissions for this pair.
+  // Lock an existing quote by ID to read its current status without locking an empty index range.
+  const [[ref]] = await conn.query('SELECT id FROM quotations WHERE rfq_id = ? AND supplier_id = ?', [rfqId, supplierId]);
+  if (!ref) return null;
+  const [[quote]] = await conn.query('SELECT id, status FROM quotations WHERE id = ? FOR UPDATE', [ref.id]);
+  return quote;
 }
 
 const ymdOf = (v) => (v instanceof Date ? v.toISOString().slice(0, 10) : String(v || '').slice(0, 10));
@@ -336,7 +350,7 @@ supplier.post('/:id/quote', asyncHandler(async (req, res) => {
     if (priced.size !== d.items.length || d.items.some((i) => !byId.has(i.rfq_item_id)) || priced.size !== rfqItems.length) {
       throw new ApiError(400, 'Give a price for every item in the RFQ');
     }
-    const [[existing]] = await conn.query('SELECT id, status FROM quotations WHERE rfq_id = ? AND supplier_id = ? FOR UPDATE', [rfqId, req.user.supplierId]);
+    const existing = await lockSupplierQuotation(conn, rfqId, req.user.supplierId);
     if (existing && ['accepted', 'rejected'].includes(existing.status)) throw new ApiError(409, 'This quotation has already been decided');
 
     const previousLinks = new Map();
@@ -416,14 +430,14 @@ supplier.post('/:id/decline', asyncHandler(async (req, res) => {
 supplier.post('/:id/withdraw', asyncHandler(async (req, res) => {
   const hospitalId = await withTransaction(async (conn) => {
     const rfqId = idParam(req);
-    const [[q]] = await conn.query(`SELECT id, status FROM quotations WHERE rfq_id = ? AND supplier_id = ? FOR UPDATE`, [rfqId, req.user.supplierId]);
+    const rfq = await recipientOr404(conn, rfqId, req.user.supplierId, { lock: true });
+    const q = await lockSupplierQuotation(conn, rfqId, req.user.supplierId);
     if (!q || q.status !== 'submitted') throw new ApiError(409, 'There is no open quotation to withdraw');
     const [[man]] = await conn.query(`SELECT id FROM manual_order_requests WHERE quotation_id = ? AND status IN ('new','contacted') LIMIT 1 FOR UPDATE`, [q.id]);
     if (man) throw new ApiError(409, 'Our team is arranging a manual order from this quotation. Contact support to withdraw it.');
-    const [[rfq]] = await conn.query('SELECT hospital_id FROM rfqs WHERE id = ?', [rfqId]);
     await conn.query(`UPDATE quotations SET status = 'withdrawn' WHERE id = ?`, [q.id]);
     await conn.query(`UPDATE rfq_recipients SET status = 'viewed' WHERE rfq_id = ? AND supplier_id = ?`, [rfqId, req.user.supplierId]);
-    return rfq?.hospital_id || null;
+    return rfq.hospital_id;
   });
   realtime.rfqChanged({ hospitalId, supplierIds: [req.user.supplierId] });
   res.json({ status: 'withdrawn' });
