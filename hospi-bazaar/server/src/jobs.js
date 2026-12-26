@@ -18,7 +18,8 @@ async function expireQuotations() {
     `SELECT q.id, q.supplier_id, r.hospital_id FROM quotations q JOIN rfqs r ON r.id = q.rfq_id WHERE q.status = 'submitted' AND q.valid_until < CURDATE()`
   );
   for (const q of rows) {
-    const [upd] = await pool.query(`UPDATE quotations SET status = 'expired' WHERE id = ? AND status = 'submitted'`, [q.id]);
+    const [upd] = await pool.query(
+      `UPDATE quotations SET status = 'expired' WHERE id = ? AND status = 'submitted' AND valid_until < CURDATE()`, [q.id]);
     if (upd.affectedRows > 0) realtime.rfqChanged({ hospitalId: q.hospital_id, supplierIds: [q.supplier_id] });
   }
   return rows.length;
