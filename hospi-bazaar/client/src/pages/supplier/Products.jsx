@@ -27,13 +27,13 @@ export function ProductList() {
 
   return (
     <div className="sup-prod-page">
-      <div className="hospital-list-toolbar">
+      <div className="hospital-list-toolbar sup-prod-list-toolbar">
         <h1 className="sr-only">Products</h1>
         <div className="hospital-page-filters"><label>Search this page
           <input className="input" type="search" placeholder={hasSku ? 'Product, model or SKU' : 'Product or model'} value={search}
             onChange={event => setSearch(event.target.value)} />
         </label></div>
-        <Link className="btn btn--quiet btn--small" to="/supplier">Back</Link>
+        {typeof data?.total === 'number' && <span className="sup-prod-count">{data.total} total</span>}
         <Link className="btn btn--small sup-prod-add-btn" to="/supplier/products/new"><Plus size={16} aria-hidden /> Add Product</Link>
       </div>
       <ReadError compact failure={failure} reload={reload} />
@@ -45,11 +45,8 @@ export function ProductList() {
       )}
       {data && data.products.length > 0 && (
         <div className="sup-prod-card">
-          <div className="sup-prod-toolbar">
-            <span className="sup-prod-count">{data.total} total</span>
-          </div>
-          <div className="sup-prod-table-wrap">
-            <table className="sup-prod-table">
+          <div className="sup-prod-table-wrap" role="region" aria-label="Products table" tabIndex={0}>
+            <table role="table" className="sup-prod-table hb-record-table">
               <thead>
                 <tr>
                   <th>Product Name</th>
@@ -60,11 +57,11 @@ export function ProductList() {
                   <th className="sup-prod-th-right">Action</th>
                 </tr>
               </thead>
-              <tbody>
-                {rows.length === 0 && <tr><td colSpan={6}>No matching products on this page.</td></tr>}
+              <tbody role="rowgroup">
+                {rows.length === 0 && <tr role="row"><td role="cell" colSpan={6}>No matching products on this page.</td></tr>}
                 {rows.map((p) => (
-                  <tr key={p.id}>
-                    <td className="sup-prod-td-name">
+                  <tr role="row" key={p.id}>
+                    <td role="cell" className="sup-prod-td-name hb-record-wide">
                       <div className="sup-prod-product-cell">
                         <div className="cart-line__img sup-prod-thumb">
                           {p.image_url ? <img src={p.image_url} alt="" /> : <ImageOff size={18} aria-hidden />}
@@ -78,15 +75,15 @@ export function ProductList() {
                         </div>
                       </div>
                     </td>
-                    <td className="sup-prod-td-sku">{(hasSku ? p.sku : p.model_number) || '—'}</td>
-                    <td className="sup-prod-td-price">{inr(p.unit_price)}</td>
-                    <td className={`sup-prod-td-stock${p.stock_status === 'out_of_stock' ? ' sup-prod-td-stock--out' : p.stock_status === 'made_to_order' ? ' sup-prod-td-stock--mto' : ''}`}>
-                      {label(p.available_units === 0 ? 'out_of_stock' : p.stock_status)}{p.available_units != null && <div className="small">{p.available_units} available</div>}
+                    <td role="cell" className="sup-prod-td-sku"><span className="hb-record-label">{hasSku ? 'SKU' : 'Model'}</span>{(hasSku ? p.sku : p.model_number) || '—'}</td>
+                    <td role="cell" className="sup-prod-td-price"><span className="hb-record-label">Price</span>{inr(p.unit_price)}</td>
+                    <td role="cell" className={`sup-prod-td-stock${p.stock_status === 'out_of_stock' ? ' sup-prod-td-stock--out' : p.stock_status === 'made_to_order' ? ' sup-prod-td-stock--mto' : ''}`}>
+                      <span className="hb-record-label">Stock</span>{label(p.available_units === 0 ? 'out_of_stock' : p.stock_status)}{p.available_units != null && <div className="small">{p.available_units} available</div>}
                     </td>
-                    <td className="sup-prod-td-status">
+                    <td role="cell" className="sup-prod-td-status">
                       <StateBadge status={p.status} />
                     </td>
-                    <td className="sup-prod-td-action">
+                    <td role="cell" className="sup-prod-td-action hb-record-wide hb-record-action">
                       <div className="sup-prod-row-actions">
                         {['draft', 'rejected'].includes(p.status) && (
                           <button type="button" className="btn btn--small" onClick={() => act(p.id, '/submit', 'Sent for approval')}>Send for approval</button>
@@ -170,32 +167,24 @@ export function ProductForm() {
   return (
     <div className="sup-prod-page">
       <h1 className="sr-only">{editing ? 'Edit Product' : 'Add Product'}</h1>
-      <div className="sup-prod-back-row">
-        <Link to="/supplier/products" className="small sup-prod-back-link">Return to Products</Link>
-        {status && <StateBadge status={status} />}
-      </div>
+      {editing && <header className="sup-prod-record"><h2>{detail.data?.product?.name}</h2><StateBadge status={status} /></header>}
       <div className="sup-prod-form-stack">
         {editing && status === 'approved' && (
-          <Alert kind="warn">This product is live. Editing the details sends it back for approval and it leaves the marketplace until approved. For a price or stock change only, use the quick update below.</Alert>
+          <Alert kind="warn">This product is live. Editing the details sends it back for approval and it leaves the marketplace until approved. For a price or stock change only, use Quick update.</Alert>
         )}
         {reviewDefaults && <Alert kind="warn">Review the suggested stock, transport, dispatch and warranty values and complete the required fields before this product can join a new checkout.</Alert>}
         {locked && (
           <Alert kind="info">This product is being reviewed and cannot be edited until the decision.</Alert>
         )}
+        <div className="sup-prod-editor">
         {editing && !reviewDefaults && ['approved', 'inactive'].includes(status) && (
           <QuickUpdate id={id} price={f.unit_price} stock={f.stock_status} quantity={f.stock_quantity} capacity={f.production_capacity}
             onSaved={(values) => setF({ ...f, ...values })} />
         )}
         <div className="sup-prod-form-card">
-          <div className="sup-prod-form-head">
-            {editing && detail.data?.product?.name && (
-              <h2 className="sup-prod-form-title">{detail.data.product.name}</h2>
-            )}
-            <Link to="/supplier/products" className="sup-prod-cancel-btn">Cancel</Link>
-          </div>
           <ValidatedForm serverErrors={errs} className="sup-prod-form" onSubmit={save} noValidate>
             <Alert>{errs.form}</Alert>
-            <fieldset disabled={locked} className="sup-prod-fieldset">
+            <fieldset disabled={locked} className="sup-prod-fieldset"><div className="sup-prod-main-fields">
               <section className="sup-prod-section">
                 <h2 className="sup-prod-section-title">Basics</h2>
                 <div className="sup-prod-grid-3">
@@ -256,8 +245,11 @@ export function ProductForm() {
                 </div>
               </section>
 
+              </div>
               <section className="sup-prod-section">
-                <h2 className="sup-prod-section-title">Specifications</h2>
+                <div className="sup-prod-section-bar"><h2 className="sup-prod-section-title">Specifications</h2>
+                  <button type="button" className="btn btn--quiet btn--small" onClick={() => setSpecs([...specs, { key: Math.random(), k: '', v: '' }])}><Plus size={16} aria-hidden /> Add a row</button>
+                </div>
                 <div className="sup-prod-spec-list">
                   {specs.map((s, i) => (
                     <div key={s.key} className="sup-prod-spec-row">
@@ -266,9 +258,6 @@ export function ProductForm() {
                       <button type="button" className="btn btn--quiet btn--small sup-prod-spec-remove" aria-label="Remove this row" onClick={() => setSpecs(specs.length > 1 ? specs.filter((_, j) => j !== i) : [{ key: Math.random(), k: '', v: '' }])}><Trash2 size={16} aria-hidden /></button>
                     </div>
                   ))}
-                </div>
-                <div>
-                  <button type="button" className="btn btn--quiet btn--small" onClick={() => setSpecs([...specs, { key: Math.random(), k: '', v: '' }])}><Plus size={16} aria-hidden /> Add a row</button>
                 </div>
               </section>
 
@@ -301,8 +290,10 @@ export function ProductForm() {
                 {docs.length < 10 ? <DocAdder onAdd={(d) => setDocs((old) => [...old, d])} /> : <p className="sup-prod-limit-note">Maximum 10 documents.</p>}
               </section>
             </fieldset>
+            {locked && <div className="sup-prod-submit-bar"><Link to="/supplier/products" className="btn btn--quiet">Cancel</Link></div>}
             {!locked && (
               <div className="sup-prod-submit-bar">
+                <Link to="/supplier/products" className="btn btn--quiet">Cancel</Link>
                 <button className="btn sup-prod-submit-btn" disabled={busy}>{busy ? 'Saving…' : 'Save product'}</button>
                 <span className="muted small">
                   {editing && !reviewDefaults && ['approved', 'inactive'].includes(status)
@@ -314,6 +305,7 @@ export function ProductForm() {
               </div>
             )}
           </ValidatedForm>
+        </div>
         </div>
       </div>
     </div>

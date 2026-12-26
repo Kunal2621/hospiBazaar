@@ -81,7 +81,7 @@ function routeTree(pathname) {
         <Route path="/hospital/compare" element={<CompareProducts />} />
         <Route path="/hospital/transport" element={<TransportInbox base="/hospital" />} />
         <Route path="/hospital/transport/new" element={<TransportNew />} />
-        <Route path="/hospital/transport/:id" element={<TransportDetail key={pathname} base="/hospital" />} />
+        <Route path="/hospital/transport/:id" element={<TransportDetail key={pathname} />} />
         <Route path="/hospital/cart" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><Cart /></RequireRole>} />
         <Route path="/hospital/rfqs" element={<RfqList />} />
         <Route path="/hospital/rfqs/new" element={<RequireRole hospitalRoles={['hospital_admin', 'purchase_manager', 'purchase_executive']}><RfqNew /></RequireRole>} />
@@ -95,7 +95,7 @@ function routeTree(pathname) {
         <Route path="/hospital/warranty" element={<WarrantyList base="/hospital" party="hospital" />} />
         <Route path="/hospital/service" element={<ServiceList base="/hospital" party="hospital" />} />
         <Route path="/hospital/service/new" element={<ServiceNew base="/hospital" />} />
-        <Route path="/hospital/service/:id" element={<ServiceDetail key={pathname} base="/hospital" party="hospital" />} />
+        <Route path="/hospital/service/:id" element={<ServiceDetail key={pathname} party="hospital" />} />
       </Route>
 
       <Route element={<RequireType type="supplier_user" />}>
@@ -109,19 +109,19 @@ function routeTree(pathname) {
         <Route path="/supplier/rfqs/:id" element={<SupplierRfqDetail key={pathname} />} />
         <Route path="/supplier/negotiations" element={<NegotiationsList base="/supplier" party="supplier" />} />
         <Route path="/supplier/transport" element={<TransportInbox base="/supplier" />} />
-        <Route path="/supplier/transport/:id" element={<TransportDetail key={pathname} base="/supplier" />} />
+        <Route path="/supplier/transport/:id" element={<TransportDetail key={pathname} />} />
         <Route path="/supplier/negotiations/:id" element={<NegotiationDetail key={pathname} base="/supplier" />} />
         <Route path="/supplier/reports" element={<RequireRole supplierRoles={['owner', 'operations']}><Reports /></RequireRole>} />
         <Route path="/supplier/orders" element={<OrdersList base="/supplier" party="supplier" />} />
         <Route path="/supplier/orders/:id" element={<OrderDetail key={pathname} base="/supplier" />} />
         <Route path="/supplier/warranty" element={<WarrantyList base="/supplier" party="supplier" />} />
         <Route path="/supplier/service" element={<ServiceList base="/supplier" party="supplier" />} />
-        <Route path="/supplier/service/:id" element={<ServiceDetail key={pathname} base="/supplier" party="supplier" />} />
+        <Route path="/supplier/service/:id" element={<ServiceDetail key={pathname} party="supplier" />} />
       </Route>
 
       <Route element={<RequireType type="admin" />}>
         <Route path="/admin/service" element={<RequireRole adminRoles={['super_admin', 'support']}><ServiceList base="/admin" party="admin" /></RequireRole>} />
-        <Route path="/admin/service/:id" element={<RequireRole adminRoles={['super_admin', 'support']}><ServiceDetail key={pathname} base="/admin" party="admin" /></RequireRole>} />
+        <Route path="/admin/service/:id" element={<RequireRole adminRoles={['super_admin', 'support']}><ServiceDetail key={pathname} party="admin" /></RequireRole>} />
         <Route path="/admin" element={<AdminHome />} />
         <Route path="/admin/products" element={<RequireRole adminRoles={['super_admin', 'catalog_manager']}><ProductApproval /></RequireRole>} />
         <Route path="/admin/categories" element={<RequireRole adminRoles={['super_admin', 'catalog_manager']}><Categories /></RequireRole>} />

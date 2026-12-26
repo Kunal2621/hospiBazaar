@@ -58,9 +58,9 @@ export default function HospitalDashboard() {
           <table className="overview-table">
             <thead><tr><th>Activity</th><th>Count</th><th>Action</th></tr></thead>
             <tbody>
-              <tr><th>Quotations to compare</th><td>{summary?.new_quotations ?? '—'}</td><td><Link to="/hospital/rfqs">Review RFQs</Link></td></tr>
-              <tr><th>Orders needing you</th><td>{summary?.orders_need_action ?? '—'}</td><td><Link to="/hospital/orders">View orders</Link></td></tr>
-              {isBuyer && <tr><th>Offers awaiting reply</th><td>{summary?.negotiations_awaiting_you ?? '—'}</td><td><Link to="/hospital/negotiations">View offers</Link></td></tr>}
+              <tr><th scope="row">Quotations to compare</th><td>{summary?.new_quotations ?? '—'}</td><td><Link to="/hospital/rfqs">Review RFQs</Link></td></tr>
+              <tr><th scope="row">Orders needing you</th><td>{summary?.orders_need_action ?? '—'}</td><td><Link to="/hospital/orders">View orders</Link></td></tr>
+              {isBuyer && <tr><th scope="row">Offers awaiting reply</th><td>{summary?.negotiations_awaiting_you ?? '—'}</td><td><Link to="/hospital/negotiations">View offers</Link></td></tr>}
             </tbody>
           </table>
         </section>

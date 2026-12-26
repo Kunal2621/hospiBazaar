@@ -46,16 +46,16 @@ export default function CompareProducts() {
       </Empty>}
       {valid && <details className="hb-ws-card">
         <summary className="hospital-comparison__disclosure">Compare delivered prices</summary>
-        <form className="hb-ws-card__body stack" onSubmit={(event) => { event.preventDefault(); setDelivery({ ...deliveryDraft }); }}>
-          <div className="hb-ws-form-grid">
+        <form className="hb-ws-card__body hospital-comparison__freight" onSubmit={(event) => { event.preventDefault(); setDelivery({ ...deliveryDraft }); }}>
             {Object.entries({ quantity: 'Quantity per product', address: 'Delivery address', city: 'City', state: 'State', pincode: 'Pincode' }).map(([field, name]) => (
-              <TextField key={field} label={name} required value={deliveryDraft[field]}
+              <div className={field === 'address' ? 'hospital-comparison__address' : undefined} key={field}>
+                <TextField label={name} required value={deliveryDraft[field]}
                 type={field === 'quantity' ? 'number' : 'text'} min={field === 'quantity' ? 1 : undefined} max={field === 'quantity' ? 100000 : undefined}
                 pattern={field === 'pincode' ? '[0-9]{6}' : undefined}
-                onChange={(event) => setDeliveryDraft({ ...deliveryDraft, [field]: event.target.value })} />
+                  onChange={(event) => setDeliveryDraft({ ...deliveryDraft, [field]: event.target.value })} />
+              </div>
             ))}
-          </div>
-          <div><button className="btn btn--small" type="submit">Check accepted freight</button></div>
+          <button className="btn btn--small" type="submit">Check accepted freight</button>
         </form>
       </details>}
       <ReadError {...result} />

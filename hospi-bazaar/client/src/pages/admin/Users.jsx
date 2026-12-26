@@ -85,22 +85,18 @@ export default function Users() {
             <span id="search-hint" role="status" className="field__hint au-search__hint">Only the first 100 characters are searched.</span>
           )}
         </div>
-        <button type="button" className="btn btn--small" onClick={() => setAdding(true)}>
-          <Plus size={16} aria-hidden /> Add admin
-        </button>
+        <div className="au-toolbar__actions">
+          {data && <span className="au-card__meta">{data.total} {data.total === 1 ? 'user' : 'users'}</span>}
+          <button type="button" className="btn btn--small" onClick={() => setAdding(true)}>
+            <Plus size={16} aria-hidden /> Add admin
+          </button>
+        </div>
       </div>
 
       <ReadError compact failure={failure} reload={reload} />
 
       {(data || !error) && (
         <section className="au-card" aria-label="Platform users">
-          <div className="au-card__head">
-            <h2 className="au-card__title">Platform Users &amp; Roles (Admin Only)</h2>
-            {data && (
-              <span className="au-card__meta">{data.total} {data.total === 1 ? 'user' : 'users'}</span>
-            )}
-          </div>
-
           {!data && !error && (
             <div className="au-state"><Loading /></div>
           )}
@@ -110,8 +106,8 @@ export default function Users() {
           )}
 
           {data && data.users.length > 0 && (
-            <div className="au-table-wrap">
-              <table className="au-table">
+            <div className="au-table-wrap" role="region" aria-label="Platform users table" tabIndex={0}>
+              <table role="table" className="au-table hb-record-table">
                 <thead>
                   <tr>
                     <th scope="col" className="au-col-user">User</th>
@@ -121,14 +117,14 @@ export default function Users() {
                     <th scope="col" className="au-col-actions">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {data.users.map((u) => {
                     const self = u.id === me.id;
                     const suspended = u.status === 'suspended';
                     const role = u.admin_role || u.org_role;
                     return (
-                      <tr key={u.id} className={`au-row${suspended ? ' is-suspended' : ''}`}>
-                        <td className="au-col-user">
+                      <tr role="row" key={u.id} className={`au-row${suspended ? ' is-suspended' : ''}`}>
+                        <td role="cell" className="au-col-user hb-record-wide">
                           <div className="au-user">
                             <span className={`au-avatar au-avatar--${TONE[u.user_type]}`} aria-hidden>{initials(u.full_name)}</span>
                             <div className="au-user__body">
@@ -144,10 +140,10 @@ export default function Users() {
                             </div>
                           </div>
                         </td>
-                        <td className="au-col-org">
+                        <td role="cell" className="au-col-org hb-record-wide"><span className="hb-record-label">Organization</span>
                           {u.organisation ? <span className="au-org">{u.organisation}</span> : <span className="muted">—</span>}
                         </td>
-                        <td className="au-col-role">
+                        <td role="cell" className="au-col-role"><span className="hb-record-label">Role</span>
                           <div className="au-role-cell">
                             <div className="au-tags">
                               <span className="badge">{TYPE_TEXT[u.user_type]}</span>
@@ -165,12 +161,12 @@ export default function Users() {
                             )}
                           </div>
                         </td>
-                        <td className="au-col-status">
+                        <td role="cell" className="au-col-status">
                           <span className={`au-status${suspended ? ' au-status--bad' : ' au-status--ok'}`}>
                             {suspended ? 'Suspended' : 'Active'}
                           </span>
                         </td>
-                        <td className="au-col-actions">
+                        <td role="cell" className="au-col-actions hb-record-wide hb-record-action">
                           {!self && (
                             <div className="au-actions">
                               {suspended ? (

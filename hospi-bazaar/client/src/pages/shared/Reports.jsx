@@ -59,8 +59,8 @@ export default function Reports() {
     <div className={hospital ? 'hb-reports hb-reports--hospital' : 'hb-reports'}>
       {panelReport && <h1 className="sr-only">{supplier ? 'Reports (IST)' : 'Procurement Reports (IST)'}</h1>}
 
-      <section className={`hb-rpt-filter-card${hospital ? ' hb-rpt-filter-card--dropdown' : ''}`} aria-label="Report filters">
-        <ReportFilters filter={filter} displayedRange={data?.range} older={['fy', '12m']} dropdown={hospital} />
+      <section className="hb-rpt-filter-card hb-rpt-filter-card--dropdown" aria-label="Report filters">
+        <ReportFilters filter={filter} displayedRange={data?.range} older={['fy', '12m']} dropdown />
         <ReportDownload filter={filter} data={data} loading={hospital && isFetching} />
       </section>
 

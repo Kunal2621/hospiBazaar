@@ -267,3 +267,30 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Keep Analytics on the shared period layout with room for its related links. */
+.admin-analytics__filter-actions { justify-content: flex-end; }
+.shell[data-ui="portal"].shell--admin-panel .admin-analytics__charts .report-status :is(th, td) {
+  padding-inline: var(--hb-space-8);
+  overflow-wrap: normal;
+}
+.shell[data-ui="portal"].shell--admin-panel .admin-analytics__charts .report-status .is-num { white-space: nowrap; }
+.shell[data-ui="portal"].shell--admin-panel .admin-analytics__charts .report-status .badge { white-space: normal; }
+@media (min-width: 1120px) {
+  .shell[data-ui="portal"].shell--admin-panel .admin-analytics__charts > .stack {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .shell[data-ui="portal"].shell--admin-panel .admin-analytics__charts .rgrid > .report-breakdown:not(.report-status) { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .shell[data-ui="portal"] .admin-analytics .hb-rpt-filter-card--dropdown { grid-template-columns: minmax(0, 1fr); }
+  .shell[data-ui="portal"] .admin-analytics .hb-rpt-filter-card--dropdown :is(.report-filters__period, .report-filters__dates, .admin-analytics__filter-actions) {
+    grid-column: 1;
+    grid-row: auto;
+    width: 100%;
+    justify-self: stretch;
+  }
+  .admin-analytics__filter-actions { justify-content: start; }
+  .admin-analytics__filters :is(select, input[type='date'], .btn) { min-height: var(--hb-touch-min); }
+}

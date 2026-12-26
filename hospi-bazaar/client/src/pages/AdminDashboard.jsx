@@ -38,15 +38,20 @@ function Queue({ kind }) {
   const [checked, setChecked] = useState([]);
   const queueView = useRef(null);
   const reviewView = useRef(null);
+  const reviewTrigger = useRef(null);
 
-  function openReview(id) {
+  function openReview(id, event) {
+    reviewTrigger.current = event.currentTarget;
     setSelected(id);
     requestAnimationFrame(() => reviewView.current?.focus());
   }
 
   function closeReview() {
     setSelected(null);
-    requestAnimationFrame(() => queueView.current?.focus());
+    requestAnimationFrame(() => {
+      if (reviewTrigger.current?.isConnected) reviewTrigger.current.focus();
+      else queueView.current?.focus();
+    });
   }
 
   function finishReview() {
@@ -89,8 +94,8 @@ function Queue({ kind }) {
   }
 
   return (
-    <section className="aq">
-      {selected === null && <div className="aq__queue-card" ref={queueView} tabIndex={-1}>
+    <section className={`aq${selected !== null ? ' aq--reviewing' : ''}`}>
+      <div className="aq__queue-card" ref={queueView} tabIndex={-1}>
         <div className="aq__toolbar">
           <div className="toolbar">
             <div className="segmented" role="group" aria-label="Filter by status">
@@ -159,7 +164,7 @@ function Queue({ kind }) {
                       type="button"
                       className="aq__item"
                       aria-current={selected === r.id ? 'true' : undefined}
-                      onClick={() => openReview(r.id)}
+                      onClick={event => openReview(r.id, event)}
                     >
                       <span className="aq__item-top">
                         <span className="aq__name">{isSupplier ? r.company_name : r.hospital_name}</span>
@@ -167,12 +172,13 @@ function Queue({ kind }) {
                         {!isSupplier && Boolean(r.evidence_follow_up) && <span className="badge aq__badge--warn">Evidence follow-up</span>}
                       </span>
                       <span className="aq__meta">
-                        {label(isSupplier ? r.supplier_type : r.hospital_type)} in {r.city}
+                        {label(isSupplier ? r.supplier_type : r.hospital_type)} in {[r.city, r.state].filter(Boolean).join(', ')}
+                        {!isSupplier && r.registration_number && ` · Reg. ${r.registration_number}`}
                         {typeof r.age_days === 'number' && !['verified', 'rejected'].includes(status)
                           ? ` · ${r.age_days === 0 ? 'today' : `${r.age_days}d waiting`}`
                           : ''}
                       </span>
-                      <span className="aq__meta aq__gstin">GSTIN {r.gstin}</span>
+                      {r.gstin && <span className="aq__meta aq__gstin">GSTIN {r.gstin}</span>}
                     </button>
                   </li>
                 ))}
@@ -181,10 +187,10 @@ function Queue({ kind }) {
             </>
           )}
         </div>
-      </div>}
+      </div>
 
       {selected !== null && <div className="aq__selected" ref={reviewView} tabIndex={-1}>
-        <button type="button" className="btn btn--quiet btn--small" onClick={closeReview}>Back to queue</button>
+        <button type="button" className="btn btn--quiet btn--small aq__return" onClick={closeReview}>Back to queue</button>
         {isSupplier
           ? <SupplierReview key={selected} id={selected} onDone={finishReview} />
           : <HospitalReview key={selected} id={selected} onDone={finishReview} />}

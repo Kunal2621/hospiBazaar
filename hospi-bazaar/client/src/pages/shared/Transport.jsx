@@ -10,17 +10,19 @@ export function TransportInbox({ base }) {
   const [page, setPage] = useState(1);
   const result = useLoad(`/transport?page=${page}`, { keepPrevious: true });
   const data = result.data;
-  return <section className="stack">
+  return <section className="hb-transport">
     <h1 className="sr-only">Transport conversations</h1>
     <ReadError {...result} />
     {data && <>
-      {data.threads.length === 0 && <p>No transport conversations yet.</p>}
-      {data.threads.map((thread) => <div className="card stack" key={thread.id}>
-        <Link to={`${base}/transport/${thread.id}`}>
-          {base === '/supplier' ? thread.hospital_name : thread.company_name} · {thread.destination.city}
-        </Link>
-        <p>{thread.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</p>
-      </div>)}
+      {data.threads.length === 0 && <div className="hb-transport__panel hb-transport__padded"><p>No transport conversations yet.</p></div>}
+      {data.threads.length > 0 && <ul className="hb-transport__panel hb-transport__list">
+        {data.threads.map((thread) => <li className="hb-transport__thread" key={thread.id}>
+          <Link to={`${base}/transport/${thread.id}`}>
+            {base === '/supplier' ? thread.hospital_name : thread.company_name} · {thread.destination.city}
+          </Link>
+          <p>{thread.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</p>
+        </li>)}
+      </ul>}
       <Pagination {...data} onPage={setPage} busy={result.isFetching} />
     </>}
     {!data && !result.failure && <Loading />}
@@ -33,7 +35,10 @@ export function TransportNew() {
   const [destination, setDestination] = useState(state?.destination ?? { address: '', city: '', state: '', pincode: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  if (!state?.items?.length) return <p>Open a product or your cart to discuss transport.</p>;
+  if (!state?.items?.length) return <section className="hb-transport__panel hb-transport__padded">
+    <h1 className="sr-only">Discuss transport</h1>
+    <p>Open a product or your cart to discuss transport.</p>
+  </section>;
 
   async function start(event) {
     event.preventDefault();
@@ -48,19 +53,21 @@ export function TransportNew() {
       setBusy(false);
     }
   }
-  return <form className="card stack" onSubmit={start}>
+  return <form className="hb-transport__panel hb-transport__padded hb-transport__start" onSubmit={start}>
     <h1 className="sr-only">Discuss transport</h1>
     <p>{state.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</p>
     <Alert>{error}</Alert>
-    {Object.entries({ address: 'Delivery address', city: 'City', state: 'State', pincode: 'Pincode' }).map(([field, name]) => (
-      <TextField key={field} label={name} required value={destination[field]}
-        onChange={(event) => setDestination({ ...destination, [field]: event.target.value })} />
-    ))}
-    <div><button type="submit" className="btn" disabled={busy}>Start conversation</button></div>
+    <div className="hb-transport__address">
+      {Object.entries({ address: 'Delivery address', city: 'City', state: 'State', pincode: 'Pincode' }).map(([field, name]) => (
+        <TextField key={field} label={name} required value={destination[field]}
+          onChange={(event) => setDestination({ ...destination, [field]: event.target.value })} />
+      ))}
+    </div>
+    <div className="hb-transport__footer"><button type="submit" className="btn" disabled={busy}>Start conversation</button></div>
   </form>;
 }
 
-export function TransportDetail({ base }) {
+export function TransportDetail() {
   const { id } = useParams();
   const path = `/transport/${id}`;
   const result = useLoad(path);
@@ -102,44 +109,48 @@ export function TransportDetail({ base }) {
     });
   };
 
-  return <div className="stack">
-    <div><Link to={`${base}/transport`}>Back to transport conversations</Link></div>
+  return <div className="hb-transport">
     <h1 className="sr-only">Transport conversation</h1>
     <ReadError compact {...result} />
     <Alert>{problem}</Alert>
-    <section className="card stack">
-      <h2>Delivery and freight</h2>
-      <p>{thread.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</p>
-      <p>{Object.values(thread.destination).join(', ')}</p>
-      <p>{quote ? <><strong>{Number(quote.amount_paise) ? inr(quote.amount_paise / 100) : 'Free transport'}</strong> · {quote.accepted_at ? 'Accepted' : 'Awaiting hospital approval'}</> : 'Awaiting transport quote'}</p>
-      {side === 'supplier' && <form className="stack" onSubmit={quoteFreight}>
-        <TextField label="Freight amount in INR" hint="Enter 0 for free transport" inputMode="decimal"
-          value={amount} onChange={(event) => setAmount(event.target.value)} required />
-        <div><button type="submit" className="btn" disabled={busy}>Send freight quote</button></div>
-      </form>}
-      {side === 'hospital' && quote && (quote.accepted_at
-        ? <div><Link className="btn" to={`/hospital/cart?transport=${id}`}>Use quote in cart</Link></div>
-        : <div><button type="button" className="btn" disabled={busy} onClick={() => run(async () => {
-          await api(`${path}/quotes/${quote.id}/accept`, { method: 'POST' });
-          await result.reload();
-        })}>Accept transport quote</button></div>)}
-    </section>
-    <section className="card stack">
-      <h2>Messages</h2>
-      {before && <div><button type="button" className="btn btn--quiet" disabled={busy} onClick={() => run(async () => {
-        const older = await api(`${path}?before=${before}`);
-        setHistory({ messages: [...older.messages, ...history.messages], before: older.before });
-      })}>Load earlier messages</button></div>}
-      {messages.size === 0 && <p>No messages yet.</p>}
-      {[...messages.values()].sort((a, b) => Number(a.id) - Number(b.id)).map((message) => <div key={message.id}>
-        <strong>{message.full_name}</strong> <span className="muted small">{dateTimeText(message.created_at)}</span>
-        <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{message.body}</p>
-      </div>)}
-      <form className="stack" onSubmit={send}>
-        <label>Message <textarea className="input" rows={3} value={draft} maxLength={3000}
-          onChange={(event) => { setDraft(event.target.value); draftId.current = null; }} /></label>
-        <div><button type="submit" className="btn" disabled={busy || !draft.trim()}>Send message</button></div>
-      </form>
-    </section>
+    <div className="hb-transport__detail">
+      <section className="hb-transport__panel hb-transport__padded">
+        <h2>Delivery and freight</h2>
+        <p>{thread.items.map((item) => `${item.quantity} × ${item.name}`).join(', ')}</p>
+        <p>{Object.values(thread.destination).join(', ')}</p>
+        <p>{quote ? <><strong>{Number(quote.amount_paise) ? inr(quote.amount_paise / 100) : 'Free transport'}</strong> · {quote.accepted_at ? 'Accepted' : 'Awaiting hospital approval'}</> : 'Awaiting transport quote'}</p>
+        {side === 'supplier' && <form className="hb-transport__quote" onSubmit={quoteFreight}>
+          <TextField label="Freight amount in INR" hint="Enter 0 for free transport" inputMode="decimal"
+            value={amount} onChange={(event) => setAmount(event.target.value)} required />
+          <div><button type="submit" className="btn" disabled={busy}>Send freight quote</button></div>
+        </form>}
+        {side === 'hospital' && quote && (quote.accepted_at
+          ? <div><Link className="btn" to={`/hospital/cart?transport=${id}`}>Use quote in cart</Link></div>
+          : <div><button type="button" className="btn" disabled={busy} onClick={() => run(async () => {
+            await api(`${path}/quotes/${quote.id}/accept`, { method: 'POST' });
+            await result.reload();
+          })}>Accept transport quote</button></div>)}
+      </section>
+      <section className="hb-transport__panel hb-transport__padded">
+        <h2>Messages</h2>
+        {before && <div><button type="button" className="btn btn--quiet" disabled={busy} onClick={() => run(async () => {
+          const older = await api(`${path}?before=${before}`);
+          setHistory({ messages: [...older.messages, ...history.messages], before: older.before });
+        })}>Load earlier messages</button></div>}
+        {messages.size === 0 && <p>No messages yet.</p>}
+        {[...messages.values()].sort((a, b) => Number(a.id) - Number(b.id)).map((message) => <div className="hb-transport__message" key={message.id}>
+          <strong>{message.full_name}</strong> <span className="muted small">{dateTimeText(message.created_at)}</span>
+          <p>{message.body}</p>
+        </div>)}
+        <form className="hb-transport__composer" onSubmit={send}>
+          <div className="hb-transport__message-field">
+            <label htmlFor="transport-message">Message</label>
+            <textarea id="transport-message" className="input" rows={3} value={draft} maxLength={3000}
+              onChange={(event) => { setDraft(event.target.value); draftId.current = null; }} />
+          </div>
+          <div><button type="submit" className="btn" disabled={busy || !draft.trim()}>Send message</button></div>
+        </form>
+      </section>
+    </div>
   </div>;
 }

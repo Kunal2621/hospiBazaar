@@ -33,7 +33,7 @@ try {
     }
   });
   await page.goto('/supplier/orders');
-  await page.getByRole('heading', { name: 'Verification status' }).waitFor();
+  await page.getByRole('region', { name: 'Verification status' }).waitFor();
   await page.getByText(/Review usually takes around 48 hours/).waitFor();
   assert.equal(await page.getByRole('link', { name: 'Products', exact: true }).count(), 0);
   assert.equal(sent, false);

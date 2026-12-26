@@ -93,6 +93,7 @@ export function SupplierVerification() {
         <p>{suspended ? 'Your supplier account is suspended.' : STATUS_COPY[status]}</p>
       </section>
       <div className="sd-split">
+        <div className="sd-evidence">
           <section className="sd-card" aria-labelledby="docs">
             <div className="sd-card__title-row">
               <h2 id="docs" className="sd-section-title">Private Compliance Evidence</h2>
@@ -153,18 +154,21 @@ export function SupplierVerification() {
                 {busy ? 'Submitting…' : 'Selecting a file submits it for review.'}
               </p>
               <div className="row">
-                <Link className="btn btn--quiet" to="/account">Security &amp; Account</Link>
                 {status === 'rejected' && !suspended &&
                   <button className="btn" type="button" onClick={reapply} disabled={busy}>Resubmit for Review</button>}
               </div>
             </div>
           </section>
 
-      </div>
-      {checks.length > 0 && <section className="sd-card">
+        </div>
+        <aside className="sd-card sd-verifier">
+      {checks.length > 0 && <>
         <h2 className="sd-section-title">What the verifier checks</h2>
         <ul className="sd-checklist">{checks.map(check => <li key={check.key}>{check.label}</li>)}</ul>
-      </section>}
+      </>}
+          <Link className="btn btn--quiet" to="/account">Security &amp; Account</Link>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -237,12 +241,12 @@ function SupplierOverview() {
         {streams.map((query, index) => <ReadError key={index} compact {...query} />)}
         {streams.some(query => query.isFetching && !query.data) && <Loading />}
         {matches.length > 0 && <>
-          <div className="table-wrap"><table className="overview-table">
+          <div className="table-wrap" role="region" aria-label="Recent hospital activity" tabIndex={0}><table role="table" className="overview-table hb-record-table">
             <thead><tr><th>Ref</th><th>Hospital / Requirement</th><th>Value</th><th>Status</th><th>Action</th></tr></thead>
-            <tbody>{matches.slice((current - 1) * 3, current * 3).map(row => <tr key={row.to}>
-              <th scope="row">{row.ref}</th><td>{[row.hospital, row.title].filter(Boolean).join(' · ')}</td>
-              <td>{row.value == null ? '—' : inr(row.value)}</td><td><StateBadge status={row.status} /></td>
-              <td><Link to={row.to}>{row.action}</Link></td>
+            <tbody role="rowgroup">{matches.slice((current - 1) * 3, current * 3).map(row => <tr role="row" key={row.to}>
+              <th className="hb-record-id" scope="row">{row.ref}</th><td role="cell" className="hb-record-wide">{[row.hospital, row.title].filter(Boolean).join(' · ')}</td>
+              <td role="cell"><span className="hb-record-label">Value</span>{row.value == null ? '—' : inr(row.value)}</td><td role="cell" className="hb-record-status"><StateBadge status={row.status} /></td>
+              <td role="cell" className="hb-record-action"><Link to={row.to}>{row.action}</Link></td>
             </tr>)}</tbody>
           </table></div>
           <Pagination page={current} pages={pages} total={matches.length} limit={3} onPage={setPage} />

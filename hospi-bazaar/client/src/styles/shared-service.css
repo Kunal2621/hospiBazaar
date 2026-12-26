@@ -374,3 +374,119 @@
     flex: 1 1 auto;
   }
 }
+
+.hb-ws--compact :is(.hb-ws-phone-sort, .hb-ws-phone-label) { display: none; }
+.shell[data-ui="portal"] .hb-ws--compact { gap: var(--hb-space-12); min-width: 0; }
+.shell[data-ui="portal"] .hb-ws-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--hb-space-8);
+  padding: var(--hb-space-8) var(--hb-space-12);
+  border: 1px solid var(--hb-line);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.hb-ws-toolbar > label,
+.hb-ws-toolbar .hospital-page-filters > label {
+  display: grid;
+  gap: var(--hb-space-4);
+  font-size: var(--hb-meta-size);
+  color: var(--hb-muted);
+}
+.hb-ws-toolbar .hospital-page-filters { flex: 0 1 auto; gap: var(--hb-space-8); }
+.hb-ws-toolbar :is(.hb-ws-meta-pill, .table-sort-note) { align-self: center; }
+.hb-ws-toolbar .table-sort-note { padding: 0; margin: 0; }
+.hb-ws-toolbar__action { margin-inline-start: auto; }
+.shell[data-ui="portal"] .hb-ws--compact :is(.hb-ws-card__head, .hb-ws-card__body, .hb-ws-card__foot) {
+  padding: var(--hb-space-8) var(--hb-space-12);
+}
+.shell[data-ui="portal"] .hb-ws--compact .hb-ws-table :is(th, td) {
+  padding: var(--hb-space-4) var(--hb-space-12);
+}
+.hb-ws--compact .hb-ws-table { font-size: var(--hb-cell-size); line-height: var(--hb-cell-line); }
+.hb-ws--compact .hb-ws-table tbody tr { height: var(--hb-row-min); }
+.hb-ws--compact :is(.hb-ws-td, .hb-ws-card__body, .page-head) { overflow-wrap: anywhere; }
+.hb-ws--compact .hb-ws-cell-sub { line-height: var(--hb-meta-line); }
+.hb-ws--compact .hb-ws-edit-stack { min-width: min(12rem, 100%); }
+.hb-ws--compact .hb-ws-form-stack,
+.hb-ws--compact .hb-ws-form-grid { gap: var(--hb-space-12); }
+.hb-ws--new :is(.hb-ws-toolbar, .hb-ws-card) { max-width: 780px; }
+.hb-ws--new .hb-ws-toolbar .field { width: min(100%, 24rem); }
+.hb-ws-equipment-age { margin: 0; align-self: end; color: var(--hb-muted); }
+.hb-ws--compact .hb-ws-detail-layout,
+.hb-ws--compact .hb-ws-detail-thread { display: grid; gap: var(--hb-space-12); min-width: 0; }
+.hb-ws-detail-layout .hb-ws-card--narrow { max-width: none; }
+.shell[data-ui="portal"] .hb-ws--detail .page-head { margin: 0; }
+.shell[data-ui="portal"] .hb-ws--detail .page-head h1 { font-size: var(--hb-title-size) !important; }
+.hb-ws--detail .hb-ws-history,
+.hb-ws--detail .hb-ws-history__item { gap: var(--hb-space-4); }
+.hb-ws--detail .hb-ws-history__item:not(:last-child) { padding-bottom: var(--hb-space-8); }
+.hb-ws-detail-facts .facts {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
+  gap: var(--hb-space-8) var(--hb-space-12);
+  margin: 0;
+  font-size: var(--hb-body-size);
+  line-height: var(--hb-body-line);
+}
+.hb-ws-detail-facts .facts dt { font-size: var(--hb-cell-size); }
+.hb-ws-detail-facts .facts dd { margin: 0; }
+.hb-ws-detail-facts dd ul { margin: 0; padding-inline-start: 1rem; }
+@media (min-width: 721px) {
+  .shell[data-ui="portal"] :is(.hb-ws--queue, .hb-ws--warranty) { gap: var(--hb-space-8); }
+  .shell[data-ui="portal"] .hb-ws-toolbar .input {
+    min-height: var(--hb-control-min);
+    padding-block: var(--hb-space-4);
+  }
+  .hb-ws-toolbar .hospital-page-filters input[type="search"] { width: 14rem; }
+}
+@media (min-width: 1024px) {
+  .hb-ws--compact .hb-ws-detail-layout {
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .hb-ws-detail-layout .hb-ws-detail-thread { grid-area: 1 / 1; }
+  .hb-ws-detail-layout .hb-ws-detail-facts { grid-area: 1 / 2; }
+}
+@media (max-width: 720px) {
+  .shell[data-ui="portal"] .hb-ws--compact :is(.input, .btn, .hb-ws-btn-secondary, .hb-ws-action-link, .hb-ws-ticket-link) {
+    min-height: var(--hb-touch-min);
+  }
+  .hb-ws--compact :is(.hb-ws-action-link, .hb-ws-ticket-link) { display: inline-flex; align-items: center; }
+  .hb-ws--compact .hb-ws-phone-sort { display: block; width: auto; max-width: 100%; }
+  .hb-ws--compact :is(thead, .table-sort-note) { display: none; }
+  .shell[data-ui="portal"] .hb-ws--compact :is(.hb-ws-table, tbody) { display: block; min-width: 0; width: 100%; }
+  .hb-ws--compact .hb-ws-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--hb-space-4) var(--hb-space-12);
+    height: auto;
+    padding: var(--hb-space-8) var(--hb-space-12);
+  }
+  .shell[data-ui="portal"] .hb-ws--compact .hb-ws-table tbody td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    text-align: start;
+    white-space: normal;
+  }
+  .hb-ws--compact .hb-ws-phone-label {
+    display: block;
+    font-size: var(--hb-meta-size);
+    line-height: var(--hb-meta-line);
+    color: var(--hb-muted);
+  }
+  .hb-ws--compact .hb-ws-cell--identity { grid-area: 1 / 1; }
+  .hb-ws--compact .hb-ws-cell--status { grid-area: 1 / 2; align-self: center; }
+  .hb-ws--compact :is(.hb-ws-cell--coverage, .hb-ws-cell--action, td[colspan]) { grid-column: 1 / -1; }
+  .hb-ws--compact .hb-ws-cell--action { margin-top: var(--hb-space-4); }
+  .shell--hospital-panel .hb-ws--queue .hb-ws-cell--action {
+    grid-column: 2;
+    justify-self: end;
+    align-self: end;
+    margin-top: 0;
+  }
+  .hb-ws-toolbar .hospital-page-filters { flex-basis: 100%; }
+  .hb-ws-toolbar .hospital-page-filters > label { flex: 1 1 9rem; min-width: 0; }
+  .hb-ws--compact .hb-ws-card__foot .btn { white-space: normal; text-align: center; }
+}

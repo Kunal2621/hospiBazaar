@@ -431,3 +431,49 @@
     padding: 0.75rem;
   }
 }
+
+.shell[data-ui="portal"] .hc-cart { gap: var(--hb-space-12); }
+.hc-cart__alerts:empty { display: none; }
+.hc-cart .hospital-cart-items { container-type: inline-size; }
+.hc-cart__items-head { flex-wrap: wrap; }
+.hc-cart__tools {
+  display: flex;
+  flex-wrap: wrap;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--hb-space-8);
+  min-width: 0;
+}
+.hc-cart__tools label { display: grid; gap: var(--hb-space-4); min-width: 0; width: min(100%, 15rem); font-size: var(--hb-meta-size); }
+.hc-cart__card-head, .hc-cart__card-body { padding: var(--hb-space-8) var(--hb-space-12); }
+.hc-cart__table { min-width: 0; }
+.hc-cart__table :is(th, td) { padding: var(--hb-space-4) var(--hb-space-8); }
+.hc-cart__table :is(td, a) { overflow-wrap: anywhere; }
+.hc-cart__summary { position: static; }
+.hc-cart__summary-body, .hc-cart__form-grid { gap: var(--hb-space-8); }
+.hc-cart__phone-label { display: none; }
+@container (max-width: 36rem) {
+  .hc-cart__table thead { display: none; }
+  .hc-cart__table, .hc-cart__table tbody { display: block; width: 100%; }
+  .hc-cart__table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--hb-space-8);
+    align-items: start;
+    border-bottom: 1px solid var(--hb-line);
+    padding: var(--hb-space-8) var(--hb-space-12);
+  }
+  .hc-cart__table tbody td { padding: 0; min-width: 0; border: 0; white-space: normal; text-align: start; }
+  .hc-cart__td--item { grid-column: 1 / -1; }
+  .hc-cart__td--action { place-self: end; }
+  .hc-cart__phone-label { display: block; color: var(--hb-muted); font-size: var(--hb-meta-size); }
+  .hc-cart__qty-fixed { white-space: normal; }
+  .hc-cart :is(.hc-cart__remove, .hc-cart__qty-input) { min-height: var(--hb-touch-min); }
+}
+@media (max-width: 720px) {
+  .hc-cart__tools { justify-content: start; }
+  .hc-cart__tools label { width: 100%; }
+  .hc-cart :is(.input, .btn, .hc-cart__browse-link) { min-height: var(--hb-touch-min); }
+  .hc-cart__browse-link { display: inline-flex; align-items: center; }
+}

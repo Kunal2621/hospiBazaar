@@ -1,7 +1,7 @@
-import { useTableSort, SortHeader, PageSortNote } from "../../components/TableSort.jsx";
+import { useTableSort, SortHeader, PageSortNote, PageSortSelect } from "../../components/TableSort.jsx";
 import '../../styles/shared-service.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
-import HospitalPageFilters, { HospitalPageStatus } from '../../components/HospitalPageFilters.jsx';
+import HospitalPageFilters from '../../components/HospitalPageFilters.jsx';
 import { validate } from '../../validation.js';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
@@ -13,6 +13,16 @@ import { withPageParams } from '../../query.js';
 import { Alert, AreaField, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
 import { Empty, Facts, FileLink, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
 
+const WARRANTY_SORT_COLUMNS = [['item', 'Item'], ['supplier', 'Supplier'], ['until', 'Covered until']];
+const SERVICE_SORT_COLUMNS = [['ticket', 'Ticket'], ['supplier', 'Supplier'], ['priority', 'Priority'], ['status', 'Status']];
+
+function ServiceSort({ sort, columns }) {
+  return <>
+    <PageSortNote />
+    <PageSortSelect sort={sort} columns={columns} className="hb-ws-phone-sort" />
+  </>;
+}
+
 export function WarrantyList({ base, party }) {
   const [page, setPage] = useState(1);
   const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
@@ -22,23 +32,23 @@ export function WarrantyList({ base, party }) {
   usePageClamp(data, page, setPage, isPlaceholderData);
   const sort = useTableSort({ item: w => w.item_name, supplier: w => w.company_name, until: w => w.expires_on && Date.parse(w.expires_on) }, { enabled: party === 'hospital', busy: isPlaceholderData });
   return (
-    <div className="hb-ws-page">
+    <div className="hb-ws-page hb-ws--compact hb-ws--warranty">
       {party === 'supplier' ? <h1 className="sr-only">Warranty Claims</h1> :
         <h1 className="sr-only">Warranty</h1>}
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
+      {(party === 'hospital' || data?.total > 0) && <div className="hb-ws-toolbar">
+        {typeof data?.total === 'number' && <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'record' : 'records'}</span>}
+        {party === 'hospital' && <>
+          {data?.warranties.length > 0 && <ServiceSort sort={sort} columns={WARRANTY_SORT_COLUMNS} />}
+          <Link className="btn btn--small hb-ws-btn-primary hb-ws-toolbar__action" to={`${base}/service/new`}>New Service Ticket</Link>
+        </>}
+      </div>}
       {data && data.warranties.length === 0 && <Empty title="No warranties yet">Warranty details appear here once an order is completed.</Empty>}
       {data && data.warranties.length > 0 && (
         <section className="hb-ws-card">
-          <div className="hb-ws-card__head">
-            <h2 className="hb-ws-card__title">{party === 'supplier' ? 'Active Warranty Obligations' : 'Active Equipment Warranties'}</h2>
-            {typeof data.total === 'number' && (
-              <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'record' : 'records'}</span>
-            )}
-          </div>
-          {party === 'hospital' && <PageSortNote />}
-          <div className="hb-ws-table-scroll table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Warranty table" } : {})}>
-            <table className={"hb-ws-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
+          <div className="hb-ws-table-scroll table-wrap" tabIndex={0} role="region" aria-label="Warranty table">
+            <table role="table" className={"hb-ws-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
               <thead>
                 <tr className="hb-ws-thead-row">
                   {party === 'supplier' && <th className="hb-ws-th">Order</th>}
@@ -49,7 +59,7 @@ export function WarrantyList({ base, party }) {
                   <th className="hb-ws-th hb-ws-th--num">{party === 'hospital' ? 'Action' : 'Service'}</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {sort.rows(data.warranties).map((w) => (
                   <WarrantyRow key={w.id} w={w} base={base} party={party} />
                 ))}
@@ -88,21 +98,23 @@ function WarrantyRow({ w, base, party }) {
     }
   }
   return (
-    <tr className="hb-ws-tr">
-      {party === 'supplier' && <td className="hb-ws-td">{w.order_id ? <Link to={`${base}/orders/${w.order_id}`}>{w.order_number}</Link> : w.order_number}</td>}
-      <td className="hb-ws-td">
+    <tr role="row" className="hb-ws-tr">
+      {party === 'supplier' && <td role="cell" className="hb-ws-td"><span className="hb-ws-phone-label">Order</span>{w.order_id ? <Link to={`${base}/orders/${w.order_id}`}>{w.order_number}</Link> : w.order_number}</td>}
+      <td role="cell" className="hb-ws-td hb-ws-cell--identity">
         <div className="hb-ws-cell-strong">{w.item_name}</div>
         {party !== 'supplier' && <div className="hb-ws-cell-sub">{party === 'hospital' && w.order_id
           ? <Link to={`${base}/orders/${w.order_id}`}>{w.order_number}</Link> : w.order_number}{w.model_number ? ` · ${w.model_number}` : ''}</div>}
       </td>
-      <td className="hb-ws-td">
+      <td role="cell" className="hb-ws-td">
+        <span className="hb-ws-phone-label">{party === 'hospital' ? 'Supplier' : 'Hospital'}</span>
         {party === 'hospital' ? (
           <span className="hb-ws-inline-group">{w.company_name} {Boolean(w.supplier_verified) && <VerifiedSupplierBadge />}</span>
         ) : (
           w.hospital_name
         )}
       </td>
-      {party !== 'supplier' && <td className="hb-ws-td">
+      {party !== 'supplier' && <td role="cell" className="hb-ws-td hb-ws-cell--coverage">
+        <span className="hb-ws-phone-label">Coverage / serial number</span>
         {party === 'hospital' && w.warranty_months != null && <div>{w.warranty_months} months</div>}
         {edit ? (
           <div className="hb-ws-edit-stack">
@@ -114,13 +126,14 @@ function WarrantyRow({ w, base, party }) {
           row.serial_number || <span className="hb-ws-muted">Not added</span>
         )}
       </td>}
-      <td className="hb-ws-td">
+      <td role="cell" className="hb-ws-td hb-ws-cell--status">
+        <span className="hb-ws-phone-label">Covered until</span>
         <div className="hb-ws-badges">
           <span>{w.expires_on ? dateText(w.expires_on) : '—'}</span>
           {w.expired ? <span className="badge badge--bad">Expired</span> : null}
         </div>
       </td>
-      <td className="hb-ws-td hb-ws-td--num">
+      <td role="cell" className="hb-ws-td hb-ws-td--num hb-ws-cell--action">
         {party === 'supplier' && w.open_tickets != null && <span>{w.open_tickets} open</span>}
         {party === 'hospital' && (
           edit ? (
@@ -154,21 +167,23 @@ export function ServiceList({ base, party }) {
     (!status || ticket.status === status) && [ticket.ticket_number, ticket.item_name, ticket.issue_summary]
       .some(value => value?.toLowerCase().includes(term))) : data?.requests;
   const sort = useTableSort({ ticket: r => r.ticket_number, supplier: r => r.company_name || "Hospi Bazaar support", priority: r => r.priority, status: r => r.status }, { enabled: party === 'hospital', busy: isPlaceholderData });
+  const count = typeof data?.total === 'number' && <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'ticket' : 'tickets'}</span>;
   return (
-    <div className="hb-ws-page">
-      {party === 'hospital' ? <div className="hospital-list-toolbar">
+    <div className="hb-ws-page hb-ws--compact hb-ws--queue">
+      {party === 'hospital' ? <div className="hb-ws-toolbar">
         <h1 className="sr-only">Service Tickets</h1>
         <HospitalPageFilters search={search} setSearch={setSearch} status={status} setStatus={setStatus}
-          showStatus={!data?.requests.length} statuses={data?.requests.map(ticket => ticket.status) || []} placeholder="Ticket number or equipment" />
-        <Link className="btn btn--quiet btn--small" to={base}>Back</Link>
-        <Link className="btn btn--small hb-ws-btn-primary" to={`${base}/service/new`}>New Service Ticket</Link>
-      </div> : <div className="hospital-list-toolbar">
-        <h1 className="sr-only">Service &amp; Calibration Queue</h1>
+          statuses={data?.requests.map(ticket => ticket.status) || []} placeholder="Ticket number or equipment" />
+        {count}
+        {data?.requests.length > 0 && <ServiceSort sort={sort} columns={SERVICE_SORT_COLUMNS} />}
+        <Link className="btn btn--small hb-ws-btn-primary hb-ws-toolbar__action" to={`${base}/service/new`}>New Service Ticket</Link>
+      </div> : <div className="hb-ws-toolbar">
+        <h1 className="sr-only">{party === 'admin' ? 'External Equipment Service' : 'Service & Calibration Queue'}</h1>
         <label>Ticket status <select className="input" value={status} onChange={event => { setStatus(event.target.value); setPage(1); }}>
           <option value="">All tickets</option>
           {['open', 'acknowledged', 'in_progress', 'resolved', 'closed'].map(value => <option key={value} value={value}>{label(value)}</option>)}
         </select></label>
-        <Link className="btn btn--small btn--quiet" to={base}>Back</Link>
+        {count}
       </div>}
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -179,59 +194,54 @@ export function ServiceList({ base, party }) {
       )}
       {data && data.requests.length > 0 && (
         <section className="hb-ws-card">
-          <div className="hb-ws-card__head">
-            <h2 className="hb-ws-card__title">{party === 'admin' ? 'Outside equipment service' : party === 'supplier' ? 'Service & Calibration Queue' : 'Service requests'}</h2>
-            {typeof data.total === 'number' && (
-              <span className="hb-ws-meta-pill">{data.total} {data.total === 1 ? 'ticket' : 'tickets'}</span>
-            )}
-          </div>
-          {party === 'hospital' && <PageSortNote />}
-          <div className="hb-ws-table-scroll table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Service tickets table" } : {})}>
-            <table className={"hb-ws-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
+          <div className="hb-ws-table-scroll table-wrap" tabIndex={0} role="region" aria-label="Service tickets table">
+            <table role="table" className={"hb-ws-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
               <thead>
                 <tr className="hb-ws-thead-row">
                   <SortHeader sort={sort} column="ticket" className="hb-ws-th">Ticket</SortHeader>
                   {party === 'hospital' && <th className="hb-ws-th">Equipment</th>}
                   <SortHeader sort={sort} column="supplier" className="hb-ws-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</SortHeader>
                   <SortHeader sort={sort} column="priority" className="hb-ws-th">{party === 'hospital' ? 'Priority' : 'Item'}</SortHeader>
-                  <SortHeader sort={sort} column="status" className="hb-ws-th"
-                    filter={party === "hospital" ? <HospitalPageStatus status={status} setStatus={setStatus} statuses={data.requests.map(ticket => ticket.status)} /> : null}>Status</SortHeader>
+                  <SortHeader sort={sort} column="status" className="hb-ws-th">Status</SortHeader>
                   <th className="hb-ws-th hb-ws-th--num">Action</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {tickets.length === 0 && <tr><td colSpan={6} className="hb-ws-td">No matching tickets on this page.</td></tr>}
                 {sort.rows(tickets).map((r) => (
-                  <tr key={r.id} className="hb-ws-tr">
-                    <td className="hb-ws-td">
+                  <tr key={r.id} role="row" className="hb-ws-tr">
+                    <td role="cell" className="hb-ws-td hb-ws-cell--identity">
                       <Link to={`${base}/service/${r.id}`} className="hb-ws-ticket-link">{r.ticket_number}</Link>
                       {party !== 'hospital' && <div className="hb-ws-cell-sub">{r.issue_summary}</div>}
                     </td>
-                    {party === 'hospital' && <td className="hb-ws-td">
+                    {party === 'hospital' && <td role="cell" className="hb-ws-td">
+                      <span className="hb-ws-phone-label">Equipment</span>
                       <div className="hb-ws-cell-main">{r.item_name}</div>
                       <div className="hb-ws-cell-sub">{r.issue_summary}</div>
                     </td>}
-                    <td className="hb-ws-td">
+                    <td role="cell" className="hb-ws-td">
+                      <span className="hb-ws-phone-label">{party === 'hospital' ? 'Supplier' : 'Hospital'}</span>
                       {party === 'hospital' ? (
                         <span className="hb-ws-inline-group">{r.company_name || 'Hospi Bazaar support'} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
                       ) : (
                         r.hospital_name
                       )}
                     </td>
-                    <td className="hb-ws-td">
+                    <td role="cell" className="hb-ws-td">
+                      <span className="hb-ws-phone-label">{party === 'hospital' ? 'Priority' : 'Equipment'}</span>
                       {party === 'hospital' ? label(r.priority) || '—' : <>
                         <div className="hb-ws-cell-main">{r.item_name}</div>
                         {party === 'admin' && <div className="hb-ws-cell-sub">Not purchased on HospiBazaar{r.visit_fee_paise === 250000 && ' · ₹2,500 collect on site'}</div>}
                         <div className="hb-ws-cell-sub">{dateText(r.created_at)}</div>
                       </>}
                     </td>
-                    <td className="hb-ws-td">
+                    <td role="cell" className="hb-ws-td hb-ws-cell--status">
                       <div className="hb-ws-badges">
                         <StateBadge status={r.status} />
                         {party !== 'hospital' && ['high', 'critical'].includes(r.priority) && <span className="badge badge--bad">{label(r.priority)}</span>}
                       </div>
                     </td>
-                    <td className="hb-ws-td hb-ws-td--num">
+                    <td role="cell" className="hb-ws-td hb-ws-td--num hb-ws-cell--action">
                       <Link to={`${base}/service/${r.id}`} className="hb-ws-action-link">{party === 'supplier' ? 'Manage' : 'View'}</Link>
                     </td>
                   </tr>
@@ -327,13 +337,15 @@ export function ServiceNew({ base }) {
     }
   }
   return (
-    <div className="hb-ws-page">
-      <PageHead title="Raise New Service / Calibration Ticket" />
-      <SelectField label="Equipment source" disabled={busy} value={external ? 'external' : 'platform'}
-        onChange={(e) => { setExternal(e.target.value === 'external'); setConfirmed(false); setErrs({}); }}>
-        <option value="platform">Equipment purchased on HospiBazaar</option>
-        <option value="external">Other equipment or furniture</option>
-      </SelectField>
+    <div className="hb-ws-page hb-ws--compact hb-ws--new">
+      <h1 className="sr-only">New Service Ticket</h1>
+      <div className="hb-ws-toolbar">
+        <SelectField label="Equipment source" disabled={busy} value={external ? 'external' : 'platform'}
+          onChange={(e) => { setExternal(e.target.value === 'external'); setConfirmed(false); setErrs({}); }}>
+          <option value="platform">Bought on HospiBazaar</option>
+          <option value="external">Other equipment or furniture</option>
+        </SelectField>
+      </div>
       {!external && failure && !data && <ReadError failure={failure} reload={reload} />}
       {!external && !data && !failure && <Loading />}
       {!external && !data ? null : !external && data.warranties.length === 0 ? <Empty title="No linked equipment available"
@@ -346,13 +358,14 @@ export function ServiceNew({ base }) {
             <h2 className="hb-ws-card__title">Request details</h2>
             <p className="hb-ws-card__sub">{external ? 'Hospi Bazaar support will review this request.' : 'Report an issue on an item covered by warranty.'}</p>
           </div>
-          <Link to={`${base}/service`} className="hb-ws-btn-secondary">Back to service requests</Link>
         </div>
         <div className="hb-ws-card__body hb-ws-form-stack">
           <Alert>{errs.form}</Alert>
           <div className="hb-ws-form-grid">
             {external ? <>
-              <TextField label="Equipment name" required maxLength={250} value={equipment} onChange={(e) => setEquipment(e.target.value)} />
+              <div className="hb-ws-form-grid__full">
+                <TextField label="Equipment name" required maxLength={250} value={equipment} onChange={(e) => setEquipment(e.target.value)} />
+              </div>
               <SelectField label="Purchase month" required value={purchase.month} onChange={(e) => setPurchase({ ...purchase, month: e.target.value })}>
                 <option value="">Choose month</option>
                 {months.map((month, index) => <option key={month} value={index + 1}>{month}</option>)}
@@ -361,7 +374,6 @@ export function ServiceNew({ base }) {
                 <option value="">Choose year</option>
                 {Array.from({ length: currentYear - 1899 }, (_, i) => currentYear - i).map((year) => <option key={year} value={year}>{year}</option>)}
               </SelectField>
-              {equipmentAge(purchase.year, purchase.month) && <p>Equipment age {equipmentAge(purchase.year, purchase.month)}</p>}
             </> : <div>
               <SelectField rule="id" field="warranty_id" label="Product" value={f.warranty_id} onChange={set('warranty_id')} error={errs.warranty_id}>
                 <option value="">Choose an item</option>
@@ -378,6 +390,7 @@ export function ServiceNew({ base }) {
               <option value="high">High</option>
               <option value="critical">Critical, equipment is down</option>
             </SelectField>
+            {external && equipmentAge(purchase.year, purchase.month) && <p className="hb-ws-equipment-age">Equipment age {equipmentAge(purchase.year, purchase.month)}</p>}
             <div className="hb-ws-form-grid__full">
               <TextField rule="issue_summary" field="issue_summary" label="What is wrong?" value={f.issue_summary} onChange={set('issue_summary')} error={errs.issue_summary} />
             </div>
@@ -403,7 +416,7 @@ export function ServiceNew({ base }) {
   );
 }
 
-export function ServiceDetail({ base, party }) {
+export function ServiceDetail({ party }) {
   const { id } = useParams();
   const { data, error, failure, reload } = useLoad(`/service-requests/${id}`);
   const toast = useToast();
@@ -448,47 +461,32 @@ export function ServiceDetail({ base, party }) {
         ['Item', r.item_name],
         ['Serial number', r.serial_number],
         ['Warranty until', dateText(r.expires_on)],
-        [party === 'hospital' ? 'Supplier' : 'Hospital', party === 'hospital' ? <>{r.company_name} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name],
-        ['Priority', label(r.priority)],
+        [party === 'hospital' ? 'Supplier' : 'Hospital', party === 'hospital' ? <>{r.company_name || 'Hospi Bazaar support'} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</> : r.hospital_name],
         ['Raised', dateTimeText(r.created_at)],
         ['Details', r.description],
         ['Equipment source', r.external_equipment_name && 'Not purchased on HospiBazaar'],
         ['Purchased', r.purchased_month && r.purchased_year && `${months[r.purchased_month - 1]} ${r.purchased_year}`],
-        ['Visit fee', r.visit_fee_paise === 250000 && '₹2,500 · Collect on site'],
-        ['Attachments', data.media?.length > 0 && <ul>{data.media.map((file) => <li key={file.stored_name}><FileLink url={`/files/${file.stored_name}`}>{file.original_name}</FileLink></li>)}</ul>],
+        ['Visit fee', r.visit_fee_paise === 250000 ? '₹2,500 · Collect on site' : null],
+        ['Attachments', data.media?.length ? <ul>{data.media.map((file) => <li key={file.stored_name}><FileLink url={`/files/${file.stored_name}`}>{file.original_name}</FileLink></li>)}</ul> : null],
         ['Photo', r.equipment_photo_name && <FileLink url={`/files/${r.equipment_photo_name}`}>View equipment photo</FileLink>],
       ]}
     />
   );
 
   return (
-    <div className="hb-ws-page">
+    <div className="hb-ws-page hb-ws--compact hb-ws--detail">
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
       <PageHead title={r.ticket_number} sub={r.issue_summary}>
         <StateBadge status={r.status} />
+        {r.priority && <span className="hb-ws-meta-pill">{label(r.priority)} priority</span>}
       </PageHead>
       <Alert>{problem}</Alert>
-      <section className="hb-ws-card hb-ws-card--narrow">
-        <div className="hb-ws-card__head">
-          <div className="hb-ws-card__heading">
-            <h2 className="hb-ws-card__title">
-              Ticket {r.ticket_number} •{' '}
-              {party === 'hospital' ? (
-                <span className="hb-ws-inline-group">{r.company_name || 'Hospi Bazaar support'} {Boolean(r.supplier_verified) && <VerifiedSupplierBadge />}</span>
-              ) : (
-                r.hospital_name
-              )}
-            </h2>
-            <p className="hb-ws-card__sub">
-              {r.item_name}{r.serial_number ? ` • ${r.serial_number}` : ''} • {r.issue_summary}
-            </p>
-          </div>
-          <Link to={`${base}/service`} className="hb-ws-btn-secondary">Back to service requests</Link>
-        </div>
-        {party !== 'hospital' && <div className="hb-ws-card__body">{assetFacts}</div>}
-      </section>
-      <div className={party === 'hospital' ? 'hospital-service-layout' : undefined} style={party === 'hospital' ? undefined : { display: 'contents' }}>
-        <div className={party === 'hospital' ? 'hospital-service-thread' : 'service-detail-thread'}>
+      <div className="hb-ws-detail-layout">
+        <aside className="hb-ws-card hb-ws-detail-facts" aria-labelledby="service-asset-heading">
+          <div className="hb-ws-card__head"><h2 id="service-asset-heading" className="hb-ws-card__title">{party === 'admin' ? 'External Equipment & Attachments' : 'Asset & Warranty Info'}</h2></div>
+          <div className="hb-ws-card__body">{assetFacts}</div>
+        </aside>
+        <div className="hb-ws-detail-thread">
           <section className="hb-ws-card hb-ws-card--narrow">
             <div className="hb-ws-card__head">
               <h2 className="hb-ws-card__title">{party === 'hospital' ? 'Service Log & Engineer Notes' : 'Updates'}</h2>
@@ -541,12 +539,6 @@ export function ServiceDetail({ base, party }) {
             </ValidatedForm>
           )}
         </div>
-        {party === 'hospital' && (
-          <aside className="hb-ws-card" aria-labelledby="service-asset-heading">
-            <div className="hb-ws-card__head"><h2 id="service-asset-heading" className="hb-ws-card__title">Asset &amp; Warranty Info</h2></div>
-            <div className="hb-ws-card__body">{assetFacts}</div>
-          </aside>
-        )}
       </div>
     </div>
   );

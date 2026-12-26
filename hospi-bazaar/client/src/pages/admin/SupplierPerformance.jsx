@@ -64,18 +64,19 @@ export default function SupplierPerformance() {
 
   return (
     <div className="sp-page">
-      <details className="panel sp-filters">
-        <summary>Performance filters and export</summary>
-        <div className="toolbar sp-toolbar">
-          <div className="segmented" role="group" aria-label="Period">
-            {list.map((p) => (
-              <button key={p.key} type="button" className="segmented__item" aria-pressed={preset === p.key} onClick={() => pick(p)}>{p.text}</button>
-            ))}
+      <div className="panel sp-controls">
+        <details className="sp-filters">
+          <summary>Reporting period (UTC)</summary>
+          <div className="toolbar sp-toolbar">
+            <div className="segmented" role="group" aria-label="Period">
+              {list.map((p) => (
+                <button key={p.key} type="button" className="segmented__item" aria-pressed={preset === p.key} onClick={() => pick(p)}>{p.text}</button>
+              ))}
+            </div>
+            <TextField rule="from" field="from" error={!range.from ? invalid : undefined} label="From (UTC)" type="date" value={range.from} max={range.to} onChange={custom('from')} />
+            <TextField rule="to" field="to" error={range.from ? invalid : undefined} label="To (UTC)" type="date" value={range.to} min={range.from} onChange={custom('to')} />
           </div>
-          <TextField rule="from" field="from" error={!range.from ? invalid : undefined} label="From (UTC)" type="date" value={range.from} max={range.to} onChange={custom('from')} />
-          <TextField rule="to" field="to" error={range.from ? invalid : undefined} label="To (UTC)" type="date" value={range.to} min={range.from} onChange={custom('to')} />
-        </div>
-
+        </details>
         <div className="toolbar sp-toolbar sp-toolbar--filters">
           <div className="usearch sp-search">
             <Search size={18} aria-hidden />
@@ -91,11 +92,11 @@ export default function SupplierPerformance() {
           <SelectField label="Sort by" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
             {SORTS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
           </SelectField>
+          <button type="button" className="btn btn--small" disabled={busyExport || !data || Boolean(invalid)} onClick={exportXlsx}>
+            <Download size={16} aria-hidden /> {busyExport ? 'Preparing…' : 'Export Excel'}
+          </button>
         </div>
-        <button type="button" className="btn btn--small" disabled={busyExport || !data || Boolean(invalid)} onClick={exportXlsx}>
-          <Download size={16} aria-hidden /> {busyExport ? 'Preparing…' : 'Export Excel'}
-        </button>
-      </details>
+      </div>
 
       <ReadError compact failure={failure} reload={reload} />
       {!invalid && !data && !error && <Loading />}
@@ -109,8 +110,8 @@ export default function SupplierPerformance() {
                 {data.total} {data.total === 1 ? 'supplier' : 'suppliers'} · {range.from} to {range.to} UTC
               </span>
             </div>
-            <div className="table-wrap sp-table-wrap">
-              <table className="table sp-table">
+            <div className="table-wrap sp-table-wrap" role="region" aria-label="Supplier performance table" tabIndex={0}>
+              <table role="table" className="table sp-table hb-record-table">
                 <thead>
                   <tr>
                     <th>Supplier</th>
@@ -119,10 +120,10 @@ export default function SupplierPerformance() {
                     <th>Details</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {data.suppliers.map((s) => (
-                    <tr key={s.supplier_id}>
-                      <td>
+                    <tr role="row" key={s.supplier_id}>
+                      <td role="cell">
                         <strong className="sp-supplier-name">{s.company_name}</strong>
                         <div className="muted small">{label(s.supplier_type)} · {s.city}, {s.state}</div>
                         <div className="small sp-supplier-links">
@@ -130,15 +131,15 @@ export default function SupplierPerformance() {
                           <Link to="/admin/suppliers">Verification</Link>
                         </div>
                       </td>
-                      <td className="is-num">
+                      <td role="cell" className="is-num"><span className="hb-record-label">Dispatch</span>
                         {s.avg_dispatch_hours == null ? '—' : `${s.avg_dispatch_hours}h avg`}
                         {s.avg_delivery_days != null && <div className="muted small">{s.avg_delivery_days}d transit</div>}
                       </td>
-                      <td className="is-num">
+                      <td role="cell" className="is-num"><span className="hb-record-label">Active tickets</span>
                         {s.service_tickets_open ?? '—'}
                         {s.avg_ticket_resolution_hours != null && <div className="muted small">{s.avg_ticket_resolution_hours}h avg resolution</div>}
                       </td>
-                      <td>
+                      <td role="cell">
                         <details className="sp-metrics">
                           <summary>Performance metrics</summary>
                           <Facts rows={[

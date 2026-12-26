@@ -155,3 +155,18 @@
     width: 100%;
   }
 }
+
+.shell[data-ui="portal"] .hb-account { max-width: 64rem; margin: 0; gap: var(--hb-space-12); }
+.hb-account__head h1 { font-size: var(--hb-title-size) !important; }
+.hb-account__sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22.5rem), 1fr));
+  gap: var(--hb-space-12);
+  align-items: start;
+}
+.hb-account .hb-account__card { padding: var(--hb-space-12); gap: var(--hb-space-8); min-width: 0; }
+.hb-account .hb-account__form { gap: var(--hb-space-8); }
+.hb-account .hb-account__footer { padding-top: var(--hb-space-8); }
+@media (max-width: 760px) {
+  .shell[data-ui="portal"] .hb-account :is(.input, .btn) { min-height: var(--hb-touch-min); }
+}

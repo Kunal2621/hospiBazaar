@@ -49,3 +49,31 @@
   font-size: 0.875rem;
   overflow-wrap: anywhere;
 }
+
+.hospital-comparison { gap: var(--hb-space-12); }
+.hospital-comparison :is(.hb-ws-card__head, .hb-ws-card__body, .hospital-comparison__disclosure) {
+  padding: var(--hb-space-8) var(--hb-space-12);
+}
+.hospital-comparison__freight {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: var(--hb-space-8);
+}
+.hospital-comparison__freight > * { min-width: 0; }
+.hospital-comparison__address { grid-column: span 3; }
+.hospital-comparison__freight .btn { white-space: normal; }
+.hospital-comparison .hospital-comparison__matrix :is(th, td) {
+  padding: var(--hb-space-4) var(--hb-space-12);
+  font-size: var(--hb-cell-size);
+  line-height: var(--hb-cell-line);
+  overflow-wrap: anywhere;
+}
+.hospital-comparison .hospital-comparison__candidate { padding-block: var(--hb-space-8); }
+@media (max-width: 720px) {
+  .hospital-comparison__freight { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hospital-comparison__address, .hospital-comparison__freight > .btn { grid-column: 1 / -1; }
+  .hospital-comparison :is(.input, .btn) { min-height: var(--hb-touch-min); }
+  .hospital-comparison .hb-ws-action-link { min-height: var(--hb-touch-min); }
+  .hospital-comparison__search .field { flex-basis: 100%; }
+}

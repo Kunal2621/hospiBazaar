@@ -3,7 +3,7 @@ import { useOutcome } from '../../components/errors/useOutcome.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { settingRule, validate } from '../../validation.js';
 import { ValidatedForm } from '../../components/ValidatedForm.jsx';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus, Search, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../../api.js';
@@ -80,16 +80,16 @@ export function AdminHome() {
         </div>
         {queues.length ? <>
           <div className="admin-home__table-wrap" tabIndex={0} aria-label="Priority queues table" role="region">
-            <table className="admin-home__table">
+            <table role="table" className="admin-home__table hb-record-table">
               <thead><tr><th>Queue / Ref</th><th>Count</th><th>Detail</th><th>Status</th><th className="admin-home__th-right">Action</th></tr></thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {queues.slice(first, first + OVERVIEW_PAGE_SIZE).map(({ name, to, count, detail, status, action }) => (
-                  <tr key={to}>
-                    <td className="admin-home__cell-strong">{name}</td>
-                    <td className="admin-home__cell-num">{count}</td>
-                    <td>{detail}</td>
-                    <td><span className={`admin-home__badge admin-home__badge--${Number(count) === 0 ? 'green' : status === 'Review' ? 'amber' : 'open'}`}>{Number(count) === 0 ? 'Clear' : status}</span></td>
-                    <td className="admin-home__cell-right"><Link to={to} className="admin-home__action">{action || 'Inspect Queue'}</Link></td>
+                  <tr role="row" key={to}>
+                    <td role="cell" className="admin-home__cell-strong hb-record-id">{name}</td>
+                    <td role="cell" className="admin-home__cell-num"><span className="hb-record-label">Count</span>{count}</td>
+                    <td role="cell" className="hb-record-wide">{detail}</td>
+                    <td role="cell" className="hb-record-status"><span className={`admin-home__badge admin-home__badge--${Number(count) === 0 ? 'green' : status === 'Review' ? 'amber' : 'open'}`}>{Number(count) === 0 ? 'Clear' : status}</span></td>
+                    <td role="cell" className="admin-home__cell-right hb-record-action"><Link to={to} className="admin-home__action">{action || 'Inspect Queue'}</Link></td>
                   </tr>
                 ))}
               </tbody>
@@ -111,6 +111,19 @@ export function ProductApproval() {
   const [q, setQ] = useState('');
   const [checked, setChecked] = useState([]);
   const [sel, setSel] = useState(null);
+  const reviewPane = useRef(null);
+  const reviewTrigger = useRef(null);
+
+  function openProductReview(id, event) {
+    reviewTrigger.current = event.currentTarget;
+    setSel(id);
+    requestAnimationFrame(() => reviewPane.current?.focus());
+  }
+
+  function closeProductReview() {
+    setSel(null);
+    requestAnimationFrame(() => reviewTrigger.current?.focus());
+  }
 
   useEffect(() => {
     const t = setTimeout(() => { setQ(search.trim()); setPage(1); }, 300);
@@ -139,12 +152,8 @@ export function ProductApproval() {
 
   return (
     <>
-      <div className="pa-shell">
+      <div className={`pa-shell${sel ? ' pa-shell--reviewing' : ''}`}>
         <section className="pa-card" aria-label="Product Approval Queue">
-          <div className="pa-card__head">
-            <h2 className="pa-card__title">Product Approval Queue</h2>
-            <span className="pa-card__count">{data ? `${data.total} total` : ''}</span>
-          </div>
           <div className="pa-toolbar">
             <div className="pa-toolbar__row">
               <div className="segmented" role="group" aria-label="Filter">
@@ -160,6 +169,7 @@ export function ProductApproval() {
                   </button>
                 ))}
               </div>
+              {data && <span className="pa-card__count">{data.total} total</span>}
               <div className="usearch pa-search">
                 <Search size={18} aria-hidden />
                 <input
@@ -196,8 +206,8 @@ export function ProductApproval() {
           {data && data.products.length === 0 && <div className="pa-state"><Empty title="Nothing here" /></div>}
           {data && data.products.length > 0 && (
             <>
-              <div className="pa-table-wrap">
-                <table className="pa-table">
+              <div className="pa-table-wrap" role="region" aria-label="Product approvals table" tabIndex={0}>
+                <table role="table" className="pa-table hb-record-table">
                   <thead>
                     <tr>
                       {bulkAllowed && <th className="pa-col-check" aria-label="Select" />}
@@ -208,11 +218,11 @@ export function ProductApproval() {
                       <th className="pa-col-action">Decision</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {data.products.map((p) => (
-                      <tr key={p.id} className={sel === p.id ? 'pa-row--selected' : undefined}>
+                      <tr role="row" key={p.id} className={sel === p.id ? 'pa-row--selected' : undefined}>
                         {bulkAllowed && (
-                          <td className="pa-col-check">
+                          <td role="cell" className="pa-col-check hb-record-id">
                             <input
                               type="checkbox"
                               className="pa-check"
@@ -222,12 +232,12 @@ export function ProductApproval() {
                             />
                           </td>
                         )}
-                        <td>
+                        <td role="cell" className="hb-record-wide">
                           <button
                             type="button"
                             className="pa-product-btn"
                             aria-current={sel === p.id}
-                            onClick={() => setSel(p.id)}
+                            onClick={(event) => openProductReview(p.id, event)}
                           >
                             <span className="pa-product__name">{p.name}</span>
                             <span className="pa-product__meta">
@@ -238,15 +248,15 @@ export function ProductApproval() {
                             </span>
                           </button>
                         </td>
-                        <td>{p.company_name}</td>
-                        <td className="pa-price">{p.unit_price == null ? '—' : inr(p.unit_price)}</td>
-                        <td><StateBadge status={p.status || status} /></td>
-                        <td className="pa-col-action">
+                        <td role="cell"><span className="hb-record-label">Supplier</span>{p.company_name}</td>
+                        <td role="cell" className="pa-price"><span className="hb-record-label">Price</span>{p.unit_price == null ? '—' : inr(p.unit_price)}</td>
+                        <td role="cell" className="hb-record-status"><StateBadge status={p.status || status} /></td>
+                        <td role="cell" className="pa-col-action hb-record-action">
                           <button
                             type="button"
                             className="pa-action-btn"
                             aria-current={sel === p.id}
-                            onClick={() => setSel(p.id)}
+                            onClick={(event) => openProductReview(p.id, event)}
                           >
                             {status === 'pending_approval' ? 'Review' : 'View'}
                           </button>
@@ -267,7 +277,10 @@ export function ProductApproval() {
             </>
           )}
         </section>
-        {sel && <ProductReview key={sel} id={sel} onDone={() => { setSel(null); reload(); }} />}
+        {sel && <div ref={reviewPane} className="pa-review-pane" tabIndex={-1}>
+          <button type="button" className="btn btn--quiet btn--small" onClick={closeProductReview}>Back to queue</button>
+          <ProductReview key={sel} id={sel} onDone={() => { closeProductReview(); reload(); }} />
+        </div>}
       </div>
     </>
   );
@@ -374,8 +387,8 @@ export function ManualOrders() {
       {data && data.requests.length > 0 && (
         <>
           <div className="mo-card">
-            <div className="mo-table-wrap">
-              <table className="mo-table">
+            <div className="mo-table-wrap" role="region" aria-label="Manual order requests" tabIndex={0}>
+              <table role="table" className="mo-table hb-record-table">
                 <thead>
                   <tr>
                     <th>Request ID</th>
@@ -386,20 +399,20 @@ export function ManualOrders() {
                     <th className="mo-th-actions">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {data.requests.map((r) => (
-                    <tr key={r.id} className="mo-row">
-                      <td className="num">{r.id}</td>
-                      <td className="mo-cell-source">
+                    <tr role="row" key={r.id} className="mo-row">
+                      <td role="cell" className="num hb-record-id"><span className="hb-record-label">Request</span>{r.id}</td>
+                      <td role="cell" className="mo-cell-source">
                         <span className={r.source === 'rfq' ? 'mo-source mo-source--rfq' : 'mo-source'}>{r.source === 'rfq' ? `RFQ ${r.rfq_number}` : 'Cart'}</span>
                       </td>
-                      <td className="mo-cell-hospital">
+                      <td role="cell" className="mo-cell-hospital hb-record-wide">
                         <div className="mo-hospital-name">{r.hospital_name}</div>
                         <div className="mo-meta">asked by {r.requested_by_name} · {dateText(r.created_at)}{r.admin_notes ? ` · ${r.admin_notes}` : ''}</div>
                       </td>
-                      <td className="mo-cell-amount">{inr(r.total_amount)}</td>
-                      <td className="mo-cell-status"><StateBadge status={r.status} /></td>
-                      <td className="mo-cell-actions">
+                      <td role="cell" className="mo-cell-amount"><span className="hb-record-label">Estimated value</span>{inr(r.total_amount)}</td>
+                      <td role="cell" className="mo-cell-status hb-record-status"><StateBadge status={r.status} /></td>
+                      <td role="cell" className="mo-cell-actions hb-record-wide hb-record-action">
                         <div className="mo-actions">
                           {['new', 'contacted'].includes(r.status) && (
                             <>
@@ -591,8 +604,8 @@ export function Payouts() {
         </div>
         {data && data.payouts.length > 0 && (
           <>
-            <div className="table-wrap payouts-queue__table-wrap">
-              <table className="table payouts-queue__table">
+            <div className="table-wrap payouts-queue__table-wrap" role="region" aria-label="Supplier payout records" tabIndex={0}>
+              <table role="table" className="table payouts-queue__table hb-record-table">
                 <thead>
                   <tr>
                     <th>Order</th>
@@ -602,27 +615,27 @@ export function Payouts() {
                     <th className="is-num">Action</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {data.payouts.map((p) => (
-                    <tr key={p.id}>
-                      <td className="payouts-queue__order">
+                    <tr role="row" key={p.id}>
+                      <td role="cell" className="payouts-queue__order hb-record-id">
                         <Link to={`/admin/orders/${p.order_id}`}>{p.order_number}</Link>
                       </td>
-                      <td className="payouts-queue__supplier">
+                      <td role="cell" className="payouts-queue__supplier hb-record-wide">
                         <span className="payouts-queue__company">{p.company_name}</span>
                         <span className="muted small payouts-queue__bank">{p.account_holder_name}, {p.account_number}, {p.ifsc}</span>
                       </td>
-                      <td className="is-num payouts-queue__amount payouts-queue__amount--net">
+                      <td role="cell" className="is-num payouts-queue__amount payouts-queue__amount--net"><span className="hb-record-label">Amount</span>
                         <strong>{p.net_amount == null ? '—' : inr(p.net_amount)}</strong>
                         {p.gross_amount != null && <div className="muted small">Order {inr(p.gross_amount)}</div>}
                         {p.platform_fee != null && <div className="muted small">Fee {inr(p.platform_fee)}</div>}
                       </td>
-                      <td><StateBadge status={p.status} />
+                      <td role="cell"><StateBadge status={p.status} />
                         {p.bank_credit_target_on && <div className="muted small">Target {dateText(p.bank_credit_target_on)}</div>}
                         {p.bank_credit_target_on && p.status !== 'released' && p.status !== 'reversed' && new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Kolkata' }) > p.bank_credit_target_on &&
                           <span className="badge badge--bad">Overdue</span>}
                       </td>
-                      <td className="is-num payouts-queue__action">
+                      <td role="cell" className="is-num payouts-queue__action hb-record-action">
                         {p.dispatch_payout_policy
                           ? <button type="button" className="btn btn--small" onClick={() => setManageId(p.id)}>Instalments</button>
                           : p.status === 'eligible'
@@ -770,7 +783,7 @@ export function Disputes() {
   return (
     <>
       <div className="disputes-page">
-        <PageHead sub="A dispute holds the supplier payout until you decide." />
+        <Alert kind="warn">A dispute holds the supplier payout until you decide.</Alert>
         <div className="segmented" role="group" aria-label="Filter">
           {[['open', 'Open'], ['resolved_release', 'Released'], ['resolved_refund', 'Refunded'], ['closed', 'Closed']].map(([v, t]) => (
             <button
@@ -793,8 +806,8 @@ export function Disputes() {
               <h2 className="disputes-card__title">Dispute Queue</h2>
               <span className="disputes-card__count num">{data.total} {data.total === 1 ? 'dispute' : 'disputes'}</span>
             </div>
-            <div className="disputes-table-wrap">
-              <table className="disputes-table">
+            <div className="disputes-table-wrap" role="region" aria-label="Dispute records" tabIndex={0}>
+              <table role="table" className="disputes-table hb-record-table">
                 <thead>
                   <tr>
                     <th>Order</th>
@@ -804,25 +817,25 @@ export function Disputes() {
                     <th className="is-right">Action</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {data.disputes.map((d) => {
                     const refunds = d.refunds || [];
                     const refundPending = refunds.some((refund) => refund.status === 'requested');
                     const refunded = refunds.reduce((sum, r) => sum + (r.status === 'processed' ? Number(r.amount) : 0), 0);
                     return (
-                      <tr key={d.id}>
-                        <td>
+                      <tr role="row" key={d.id}>
+                        <td role="cell">
                           <Link className="disputes-order-link" to={`/admin/orders/${d.order_id}`}>{d.order_number}</Link>
                           <div className="disputes-meta num">{inr(d.total_amount)} · {dateText(d.created_at)}</div>
                         </td>
-                        <td>
+                        <td role="cell">
                           <div className="disputes-parties">
                             <span>{d.hospital_name}</span>
                             <span className="disputes-parties__sep" aria-hidden="true">↔</span>
                             <span>{d.company_name}</span>
                           </div>
                         </td>
-                        <td>
+                        <td role="cell">
                           <div className="disputes-details">
                             <p className="disputes-reason">“{d.reason}”</p>
                             {d.resolution_note && <p className="disputes-decision">Decision: {d.resolution_note}</p>}
@@ -844,10 +857,10 @@ export function Disputes() {
                             )}
                           </div>
                         </td>
-                        <td>
+                        <td role="cell">
                           <StateBadge status={d.status} />
                         </td>
-                        <td className="is-right">
+                        <td role="cell" className="is-right hb-record-wide hb-record-action">
                           {d.status === 'open' && (
                             <div className="disputes-actions">
                               <button type="button" className="btn btn--quiet btn--small" onClick={() => reconcile(d)}>Check refund status</button>

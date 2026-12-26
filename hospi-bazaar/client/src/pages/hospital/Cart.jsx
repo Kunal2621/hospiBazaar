@@ -137,10 +137,6 @@ export default function Cart() {
     <div className="hc-cart">
       {failure && <ReadError compact failure={failure} reload={reload} />}
       <h1 className="sr-only">Cart</h1>
-      <label>Supplier for this order <select className="input" value={supplierId} onChange={(event) => setSelected(event.target.value)}>
-        {[...supplierNames].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
-      </select></label>
-
       <div className="hc-cart__alerts">
         {gate && <Alert kind="warn">Your hospital needs to be verified before the first order. <Link to="/hospital">Request verification</Link>. You can keep this cart.</Alert>}
         {data.items.some((i) => i.price_reverted) && <Alert kind="warn">The price hold on a negotiated item ended, so it is back at the listed price.</Alert>}
@@ -150,15 +146,20 @@ export default function Cart() {
 
       <div className="hospital-cart-layout">
       <section className="hc-cart__card hospital-cart-items" aria-labelledby="cart-items-heading">
-        <div className="hc-cart__card-head">
+        <div className="hc-cart__card-head hc-cart__items-head">
           <div className="hc-cart__card-title-group">
             <h2 id="cart-items-heading" className="hc-cart__card-title">Procurement Cart</h2>
             <span className="hc-cart__count">{items.length} {items.length === 1 ? 'item' : 'items'}</span>
           </div>
-          <Link className="hc-cart__browse-link" to="/hospital/favorites">Add from Favorites</Link>
+          <div className="hc-cart__tools">
+            <label>Supplier for this order <select className="input" value={supplierId} onChange={(event) => setSelected(event.target.value)}>
+              {[...supplierNames].map(([id, name]) => <option value={id} key={id}>{name}</option>)}
+            </select></label>
+            <Link className="hc-cart__browse-link" to="/hospital/favorites">Add from Favorites</Link>
+          </div>
         </div>
-        <div className="hc-cart__table-wrap">
-          <table className="hc-cart__table">
+        <div className="hc-cart__table-wrap" role="region" aria-label="Cart items" tabIndex={0}>
+          <table role="table" className="hc-cart__table">
             <thead>
               <tr>
                 <th scope="col" className="hc-cart__th hc-cart__th--item">Item &amp; Supplier</th>
@@ -168,12 +169,12 @@ export default function Cart() {
                 <th scope="col" className="hc-cart__th hc-cart__th--right hc-cart__th--action">Action</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {items.map((i) => {
                 const hasIssue = !i.available || i.out_of_stock;
                 return (
-                  <tr key={i.id} className={`hc-cart__row${hasIssue ? ' hc-cart__row--issue' : ''}`}>
-                    <td className="hc-cart__td hc-cart__td--item">
+                  <tr role="row" key={i.id} className={`hc-cart__row${hasIssue ? ' hc-cart__row--issue' : ''}`}>
+                    <td role="cell" className="hc-cart__td hc-cart__td--item">
                       <div className="hc-cart__item">
                         <div className="hc-cart__thumb">
                           {i.image_url ? <img src={i.image_url} alt="" /> : <ImageOff size={20} aria-hidden />}
@@ -194,11 +195,13 @@ export default function Cart() {
                         </div>
                       </div>
                     </td>
-                    <td className="hc-cart__td hc-cart__td--price num">
+                    <td role="cell" className="hc-cart__td hc-cart__td--price num">
+                      <span className="hc-cart__phone-label">Unit price</span>
                       <div className="hc-cart__price">{inr(i.unit_price)}</div>
                       <div className="hc-cart__gst">+{i.gst_rate}% GST</div>
                     </td>
-                    <td className="hc-cart__td hc-cart__td--qty">
+                    <td role="cell" className="hc-cart__td hc-cart__td--qty">
+                      <span className="hc-cart__phone-label">Quantity</span>
                       {i.negotiation_id ? (
                         <span className="hc-cart__qty-fixed">Quantity {i.quantity}, fixed</span>
                       ) : (
@@ -229,10 +232,11 @@ export default function Cart() {
                         </div>
                       )}
                     </td>
-                    <td className="hc-cart__td hc-cart__td--right hc-cart__td--total num">
+                    <td role="cell" className="hc-cart__td hc-cart__td--right hc-cart__td--total num">
+                      <span className="hc-cart__phone-label">Goods</span>
                       <strong className="hc-cart__line-total">{inr(i.line_subtotal)}</strong>
                     </td>
-                    <td className="hc-cart__td hc-cart__td--right hc-cart__td--action">
+                    <td role="cell" className="hc-cart__td hc-cart__td--right hc-cart__td--action">
                       <button type="button" className="text-button small hc-cart__remove" onClick={() => remove(i)}>
                         <Trash2 size={14} aria-hidden />
                         <span>Remove</span>

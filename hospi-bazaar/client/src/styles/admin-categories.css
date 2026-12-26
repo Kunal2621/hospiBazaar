@@ -70,3 +70,17 @@
 @media (min-width: 1024px) {
   .adm-cats { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 }
+
+.adm-cats { gap: var(--hb-space-12); }
+.adm-cats__card-head, .adm-cats__create { padding: var(--hb-space-12); }
+.adm-cats__form { gap: var(--hb-space-8); }
+.adm-cats__options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--hb-space-8); }
+.adm-cats__options > :is(:first-child, :last-child) { grid-column: 1 / -1; }
+.adm-cats__main .adm-cats__table td { overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .adm-cats__table tbody td:nth-child(3) { grid-area: 1 / 2; }
+  .adm-cats :is(.btn, .input), .adm-cats__form :is(.btn, .input) { min-height: var(--hb-touch-min); }
+}
+@media (max-width: 420px) {
+  .adm-cats__options { grid-template-columns: minmax(0, 1fr); }
+}

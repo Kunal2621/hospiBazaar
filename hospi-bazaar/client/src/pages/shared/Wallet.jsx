@@ -2,17 +2,23 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api.js';
 import { dateTimeText, inr, label, useLoad } from '../../lib.js';
-import { Alert, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
-import { Empty, PageHead, Pagination } from '../../components/common.jsx';
+import { Alert, Dialog, Loading, SelectField, TextField, useToast } from '../../components/ui.jsx';
+import { Empty, Pagination } from '../../components/common.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 
 const rupees = (paise) => inr(Number(paise ?? 0) / 100);
 
 function Rows({ headings, rows }) {
   if (!rows.length) return <Empty title="No records" />;
-  return <div className="table-wrap"><table>
+  return <div className="table-wrap hb-wallet__table" role="region" aria-label="Wallet records" tabIndex={0}><table role="table">
     <thead><tr>{headings.map((title) => <th key={title} scope="col">{title}</th>)}</tr></thead>
-    <tbody>{rows.map(({ key, cells }) => <tr key={key}>{cells.map((content, i) => <td key={i}>{content}</td>)}</tr>)}</tbody>
+    <tbody role="rowgroup">{rows.map(({ key, cells }) => (
+      <tr role="row" key={key}>{cells.map((content, i) => (
+        <td role="cell" key={headings[i]}>
+          <span className="hb-wallet__field-label">{headings[i]}</span>{content}
+        </td>
+      ))}</tr>
+    ))}</tbody>
   </table></div>;
 }
 
@@ -48,19 +54,23 @@ export function SupplierWallet() {
 
   if (!summary.data) return summary.failure ? <ReadError failure={summary.failure} reload={summary.reload} /> : <Loading />;
   const totals = summary.data;
-  return <section>
-    <PageHead title="Supplier wallet" sub="Net earnings are credited at dispatch. HospiBazaar reviews withdrawal requests." />
-    <div className="card">
-      <p><strong>Available to withdraw {rupees(totals.withdrawable_paise)}</strong></p>
-      <p>Pending dispatch {rupees(totals.pending_paise)} · Reserved for requests {rupees(totals.reserved_paise)}</p>
+  return <section className="hb-wallet">
+    <h1 className="sr-only">Supplier Wallet</h1>
+    <div className="card hb-wallet__panel">
+      <dl className="hb-wallet__balances">
+        <div><dt>Available to withdraw</dt><dd>{rupees(totals.withdrawable_paise)}</dd></div>
+        <div><dt>Pending dispatch</dt><dd>{rupees(totals.pending_paise)}</dd></div>
+        <div><dt>Reserved for requests</dt><dd>{rupees(totals.reserved_paise)}</dd></div>
+      </dl>
+      <p className="muted small">Net earnings are credited at dispatch. HospiBazaar reviews withdrawal requests.</p>
       {Number(totals.outstanding_paise) > 0 && <Alert kind="warn">Outstanding balance {rupees(totals.outstanding_paise)}. Future earnings will be applied to it.</Alert>}
-      <form onSubmit={submit}>
+      <form className="hb-wallet__withdrawal" onSubmit={submit}>
         <Alert>{error}</Alert>
         <TextField label="Withdrawal amount (₹)" required inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <button className="btn" disabled={busy || !Number(totals.withdrawable_paise)}>{busy ? 'Submitting…' : 'Request withdrawal'}</button>
       </form>
     </div>
-    <section className="card">
+    <section className="card hb-wallet__panel">
       <h2>Wallet transactions</h2>
       <ReadError compact failure={entries.failure} reload={entries.reload} />
       <Rows headings={['Transaction','Order','Amount','Date']} rows={(entries.data?.rows || []).map((r) => ({
@@ -68,7 +78,7 @@ export function SupplierWallet() {
       }))} />
       {entries.data && <Pagination {...entries.data} onPage={setEntryPage} />}
     </section>
-    <section className="card">
+    <section className="card hb-wallet__panel">
       <h2>Withdrawal requests</h2>
       <ReadError compact failure={withdrawals.failure} reload={withdrawals.reload} />
       <Rows headings={['Amount','Status','Bank reference','Date']} rows={(withdrawals.data?.rows || []).map((r) => ({
@@ -165,31 +175,33 @@ export function AdminWallet() {
           </div>)] })),
     },
   };
-  return <section>
-    <PageHead title="Order and wallet operations" />
-    <SelectField label="Queue" value={section} onChange={(e) => { setSection(e.target.value); setPage(1); setBankDetails(null); setError(''); }}>
+  return <section className="hb-wallet">
+    <h2 className="sr-only">Wallet queues</h2>
+    <div className="card hb-wallet__panel">
+      <SelectField label="Queue" value={section} onChange={(e) => { setSection(e.target.value); setPage(1); setBankDetails(null); setError(''); }}>
       {Object.entries(sections).map(([id, title]) => <option key={id} value={id}>{title}</option>)}
-    </SelectField>
-    <ReadError compact failure={data.failure} reload={data.reload} />
-    {!data.data && !data.failure ? <Loading /> : <Rows {...lists[section]} />}
-    {data.data?.pages > 1 && <Pagination {...data.data} onPage={setPage} />}
+      </SelectField>
+      <ReadError compact failure={data.failure} reload={data.reload} />
+      {!data.data && !data.failure ? <Loading /> : <Rows {...lists[section]} />}
+      {data.data?.pages > 1 && <Pagination {...data.data} onPage={setPage} />}
+    </div>
     {!dialog && <Alert>{error}</Alert>}
-    {bankDetails && <div className="card">
-      <h2>Verified transfer details</h2>
-      <p>{bankDetails.account_holder_name}</p>
-      <p>Account {bankDetails.account_number} · IFSC {bankDetails.ifsc}</p>
-      <button type="button" className="btn btn--quiet" onClick={() => setBankDetails(null)}>Hide bank details</button>
-    </div>}
-    {dialog && <div className="card">
-      <h2>{dialog.title}</h2>
-      <form onSubmit={save}>
+    <Dialog open={Boolean(bankDetails)} title="Verified transfer details" onClose={() => setBankDetails(null)}>
+      {bankDetails && <>
+        <p>{bankDetails.account_holder_name}</p>
+        <p>Account {bankDetails.account_number} · IFSC {bankDetails.ifsc}</p>
+        <button type="button" className="btn btn--quiet" onClick={() => setBankDetails(null)}>Hide bank details</button>
+      </>}
+    </Dialog>
+    <Dialog open={Boolean(dialog)} title={dialog?.title} onClose={() => { if (!working) setDialog(null); }}>
+      {dialog && <form className="stack" onSubmit={save}>
         <Alert>{error}</Alert>
         {dialog.action === 'approve' && <p>Verify the supplier bank account before making the transfer. Record the reference once the transfer is confirmed.</p>}
         {section === 'debts' && <TextField label="Amount received (₹)" inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} />}
         {dialog.prompt && <TextField label={dialog.prompt} required maxLength={500} value={value} onChange={(e) => setValue(e.target.value)} />}
         <div className="row"><button type="button" className="btn btn--quiet" disabled={working} onClick={() => setDialog(null)}>Back</button>
           <button className="btn" disabled={working}>{working ? 'Saving…' : 'Confirm'}</button></div>
-      </form>
-    </div>}
+      </form>}
+    </Dialog>
   </section>;
 }

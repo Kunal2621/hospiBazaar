@@ -77,12 +77,12 @@ export default function Categories() {
   }
 
   const categoryForm = (
-    <form className="stack" onSubmit={submit}>
+    <form className="stack adm-cats__form" onSubmit={submit}>
       <Alert>{errs.form}</Alert>
       <TextField label="Category name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} error={errs.name} required maxLength={150} />
       <details open={editing || Boolean(errs.slug || errs.parent_id || errs.sort_order)}>
         <summary>Category options</summary>
-        <div className="stack">
+        <div className="adm-cats__options">
           <TextField label="Slug" optional value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} error={errs.slug} hint="Leave blank to generate from name. Lowercase letters, numbers and hyphens." />
           <SelectField label="Parent group" value={form.parent_id} onChange={(e) => setForm({ ...form, parent_id: e.target.value })} error={errs.parent_id}>
             <option value="">None (top-level group)</option>
@@ -115,8 +115,8 @@ export default function Categories() {
         {!data && !error && <Loading />}
         {data && cats.length === 0 && <Empty title="No categories yet">Create a category group to get started.</Empty>}
         {cats.length > 0 && <>
-          <div className="table-wrap">
-            <table className="table adm-cats__table">
+          <div className="table-wrap" role="region" aria-label="Equipment categories table" tabIndex={0}>
+            <table role="table" className="table adm-cats__table hb-record-table">
               <thead>
                 <tr>
                   <th>Category</th>
@@ -125,21 +125,21 @@ export default function Categories() {
                   <th className="is-num">Action</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {cats.slice(first, first + CATEGORY_PAGE_SIZE).map((c) => (
-                  <tr key={c.id}>
-                    <td className={c.parent_id ? 'adm-cats__name-child' : undefined}>
+                  <tr role="row" key={c.id}>
+                    <td role="cell" className={c.parent_id ? 'adm-cats__name-child' : undefined}>
                       {c.parent_id ? <span className="muted">↳ </span> : null}
                       <strong>{c.name}</strong>
                       {c.parent_name && <div className="muted small">Group: {c.parent_name}</div>}
                     </td>
-                    <td className="is-num">{c.product_count ?? '—'}</td>
-                    <td>
+                    <td role="cell" className="is-num"><span className="hb-record-label">Listings</span>{c.product_count ?? '—'}</td>
+                    <td role="cell">
                       <span className={`badge adm-cats__badge ${c.is_active ? 'badge--ok' : 'badge--bad'}`}>
                         {c.is_active ? 'Active' : 'Inactive'}
                       </span>
                     </td>
-                    <td className="is-num">
+                    <td role="cell" className="is-num hb-record-action">
                       <button type="button" className="btn btn--quiet btn--small" onClick={() => openEdit(c)}>
                         <Pencil size={14} aria-hidden /> Edit
                       </button>

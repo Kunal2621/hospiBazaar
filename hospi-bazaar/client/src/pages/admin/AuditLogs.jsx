@@ -56,7 +56,7 @@ export default function AuditLogs() {
     <div className="audit-logs">
       <details className="audit-logs__card audit-logs__filters" open={Boolean(q || action || entityType || batchId || from || to) || undefined}>
         <summary>Audit log filters</summary>
-        <div className="toolbar audit-logs__toolbar">
+        <div className="audit-logs__toolbar">
           <div className="usearch audit-logs__search">
             <Search size={18} aria-hidden />
             <input
@@ -76,9 +76,7 @@ export default function AuditLogs() {
             <option value="">All entities</option>
             {(data?.filters?.entity_types || []).map((t) => <option key={t} value={t}>{t}</option>)}
           </SelectField>
-        </div>
 
-        <div className="toolbar audit-logs__toolbar">
           <TextField
             label="From (UTC)"
             type="date"
@@ -118,8 +116,8 @@ export default function AuditLogs() {
             <span className="audit-logs__count">{data.total} {data.total === 1 ? 'event' : 'events'}</span>
           </div>
 
-          <div className="table-wrap">
-            <table className="table audit-logs__table">
+          <div className="table-wrap" role="region" aria-label="Audit log records" tabIndex={0}>
+            <table role="table" className="table audit-logs__table hb-record-table">
               <thead>
                 <tr>
                   <th className="audit-logs__col-expand" aria-label="Expand" />
@@ -130,14 +128,14 @@ export default function AuditLogs() {
                   <th className="audit-logs__col-end">IP</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {data.logs.map((row) => {
                   const isOpen = expanded === row.id;
                   const hasDetail = row.old_values !== null || row.new_values !== null;
                   return (
                     <Fragment key={row.id}>
-                      <tr className={isOpen ? 'audit-logs__row audit-logs__row--open' : 'audit-logs__row'}>
-                        <td className="audit-logs__col-expand">
+                      <tr role="row" className={isOpen ? 'audit-logs__row audit-logs__row--open' : 'audit-logs__row'}>
+                        <td role="cell" className="audit-logs__col-expand">
                           {hasDetail && (
                             <button
                               type="button"
@@ -150,25 +148,25 @@ export default function AuditLogs() {
                             </button>
                           )}
                         </td>
-                        <td className="small audit-logs__time">{row.created_at && auditTimestamp.format(new Date(row.created_at))}</td>
-                        <td>
+                        <td role="cell" className="small audit-logs__time">{row.created_at && auditTimestamp.format(new Date(row.created_at))}</td>
+                        <td role="cell">
                           <span className="audit-logs__actor">{row.actor_name || 'System'}</span>
                           {row.actor_email && <div className="muted small">{row.actor_email}</div>}
                         </td>
-                        <td>
+                        <td role="cell">
                           <code className="audit-logs__action-code">{row.action}</code>
                           {row.new_values?.bulk && <span className="badge audit-logs__bulk-badge">Bulk</span>}
                         </td>
-                        <td className="small audit-logs__entity">
+                        <td role="cell" className="small audit-logs__entity"><span className="hb-record-label">Target</span>
                           {row.entity_type}{row.entity_id !== null ? ` #${row.entity_id}` : ''}
                         </td>
-                        <td className="muted small audit-logs__col-end audit-logs__ip">
+                        <td role="cell" className="muted small audit-logs__col-end audit-logs__ip"><span className="hb-record-label">IP</span>
                           {row.ip_address || '—'}
                         </td>
                       </tr>
                       {isOpen && hasDetail && (
-                        <tr className="audit-logs__detail-row">
-                          <td colSpan={6} className="audit-logs__detail-cell">
+                        <tr role="row" className="audit-logs__detail-row">
+                          <td role="cell" colSpan={6} className="audit-logs__detail-cell">
                             <div className="rgrid">
                               {row.old_values !== null && (
                                 <div>

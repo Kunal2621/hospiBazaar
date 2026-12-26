@@ -1,4 +1,4 @@
-import { useTableSort, SortHeader, PageSortNote, numericCell } from "../../components/TableSort.jsx";
+import { useTableSort, SortHeader, PageSortNote, PageSortSelect, numericCell } from "../../components/TableSort.jsx";
 import '../../styles/shared-negotiations.css';
 import VerifiedSupplierBadge from '../../components/VerifiedSupplierBadge.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
@@ -11,6 +11,11 @@ import { withPageParams } from '../../query.js';
 import { Alert, AreaField, Loading, TextField, useToast } from '../../components/ui.jsx';
 import { Empty, PageHead, Pagination, StateBadge } from '../../components/common.jsx';
 
+const NEGOTIATION_SORT_COLUMNS = [
+  ['product', 'Product'], ['supplier', 'Supplier'], ['listed', 'Listed price'],
+  ['offer', 'Latest offer'], ['status', 'Status'],
+];
+
 export function NegotiationsList({ base, party }) {
   const [page, setPage] = useState(1);
   const { data, error, failure, reload, isPlaceholderData, isFetching } = useLoad(
@@ -19,8 +24,9 @@ export function NegotiationsList({ base, party }) {
   );
   usePageClamp(data, page, setPage, isPlaceholderData);
   const sort = useTableSort({ product: n => n.product_name, supplier: n => n.counterparty, listed: n => numericCell(n.listed_price), offer: n => numericCell(n.latest_offer || null), status: n => n.status }, { enabled: party === 'hospital', busy: isPlaceholderData });
+  const hospital = party === "hospital";
   return (
-    <div className="neg-page">
+    <div className="neg-page neg-page--compact">
       <h1 className="sr-only">Negotiations</h1>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -33,17 +39,15 @@ export function NegotiationsList({ base, party }) {
       )}
       {data && data.negotiations.length > 0 && (
         <section className="neg-card">
-          <div className="neg-card__header">
-            <h2 className="neg-card__title">
-              {party === 'hospital' ? 'Active Price Negotiations' : 'Hospital Negotiations'}
-            </h2>
-            <Link to={base} className="neg-btn-outline">Back</Link>
-          </div>
-          {party === 'hospital' && <PageSortNote />}
-          <div className="neg-table-wrap table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Negotiations table" } : {})}>
-            <table className={"neg-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
-              <thead>
-                <tr>
+          {hospital && <div className="neg-card__header">
+            <h2 className="neg-card__title">Active Price Negotiations</h2>
+            <PageSortNote />
+            <PageSortSelect className="neg-phone-sort" sort={sort} columns={NEGOTIATION_SORT_COLUMNS} />
+          </div>}
+          <div className="neg-table-wrap table-wrap" tabIndex={0} role="region" aria-label="Negotiations table">
+            <table role="table" className={"neg-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
+              <thead role="rowgroup">
+                <tr role="row">
                   <SortHeader sort={sort} column="product" className="neg-th neg-th--pad-left">Product</SortHeader>
                   <SortHeader sort={sort} column="supplier" className="neg-th">{party === 'hospital' ? 'Supplier' : 'Hospital'}</SortHeader>
                   <SortHeader sort={sort} column="listed" className="neg-th">Listed Price</SortHeader>
@@ -52,31 +56,34 @@ export function NegotiationsList({ base, party }) {
                   <th scope="col" className="neg-th neg-th--right">Action</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {sort.rows(data.negotiations).map((n) => (
-                  <tr key={n.id} className="neg-tr">
-                    <td className="neg-td neg-td--pad-left">
+                  <tr role="row" key={n.id} className="neg-tr">
+                    <td role="cell" className="neg-td neg-td--pad-left">
                       <div className="neg-product-name">{n.product_name}</div>
                       <div className="neg-cell-meta">#{n.id} · {n.quantity} units</div>
                     </td>
-                    <td className="neg-td">
+                    <td role="cell" className="neg-td">
+                      <span className="neg-phone-label">{hospital ? 'Supplier' : 'Hospital'}</span>
                       <span className="neg-counterparty">
                         <span>{n.counterparty}</span>
                         {party === 'hospital' && Boolean(n.supplier_verified) && <VerifiedSupplierBadge />}
                       </span>
                     </td>
-                    <td className="neg-td neg-num">
+                    <td role="cell" className="neg-td neg-num">
+                      <span className="neg-phone-label">Listed price</span>
                       <span>{inr(n.listed_price)}</span>
                       <span className="neg-unit"> / unit</span>
                     </td>
-                    <td className="neg-td neg-num">
+                    <td role="cell" className="neg-td neg-num">
+                      <span className="neg-phone-label">Latest offer</span>
                       {n.latest_offer ? (
                         <span className="neg-offer-value">{inr(n.latest_offer)}</span>
                       ) : (
                         <span className="neg-muted">—</span>
                       )}
                     </td>
-                    <td className="neg-td">
+                    <td role="cell" className="neg-td">
                       <div className="neg-status-stack">
                         <div className="neg-status-pills">
                           <StateBadge status={n.status} />
@@ -87,7 +94,7 @@ export function NegotiationsList({ base, party }) {
                         )}
                       </div>
                     </td>
-                    <td className="neg-td neg-td--right">
+                    <td role="cell" className="neg-td neg-td--right">
                       <Link to={`${base}/negotiations/${n.id}`} className="neg-action-link">
                         {n.awaiting_me ? 'Respond' : 'Open Thread'}
                       </Link>
@@ -153,14 +160,14 @@ export function NegotiationDetail({ base }) {
           <>
             {n.side === 'buyer' ? n.product.company_name : n.product.hospital_name}{' '}
             {n.side === 'buyer' && Boolean(n.product.supplier_verified) && <VerifiedSupplierBadge />}
-            {' '}· {n.quantity} units · listed {inr(n.listed_price)} per unit
+            {' '}· #{id} · {n.quantity} units · listed {inr(n.listed_price)} per unit
           </>
         }
       >
         <StateBadge status={n.status} />
       </PageHead>
 
-      <div className={base === '/admin' ? 'neg-detail-stack' : 'neg-detail-stack hospital-negotiation-layout'}>
+      <div className={`neg-detail-stack${open ? ' neg-detail-stack--reply' : ''}`}>
         <Alert>{problem}</Alert>
         {open && (
           <Alert kind="info">
@@ -188,18 +195,6 @@ export function NegotiationDetail({ base }) {
         )}
 
         <section className="neg-card neg-detail-card">
-          <div className="neg-detail-card__header">
-            <div className="neg-detail-card__heading">
-              <h2 className="neg-card__title">
-                #{id} · {n.side === 'buyer' ? n.product.company_name : n.product.hospital_name}
-              </h2>
-              <p className="neg-detail-card__sub">
-                {n.quantity} × {n.product.name} ({inr(n.listed_price)} each)
-              </p>
-            </div>
-            <Link to={`${base}/negotiations`} className="neg-btn-outline">Back to negotiations</Link>
-          </div>
-
           {latestOfferMsg && (
             <div className="neg-summary-box">
               <p className="neg-summary-box__title">
@@ -217,6 +212,7 @@ export function NegotiationDetail({ base }) {
           )}
 
           <section className="panel chat neg-chat" aria-label="Conversation">
+            <h2 className="sr-only">Conversation</h2>
             {data.messages.map((m) => (
               <div
                 key={m.id}

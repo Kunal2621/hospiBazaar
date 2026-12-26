@@ -623,3 +623,45 @@
     text-align: center;
   }
 }
+
+.hrfq-page--new .hrfq-form { gap: var(--hb-space-12); }
+.hrfq-page--new :is(.hrfq-form-card, .hrfq-item-card) {
+  padding: var(--hb-space-12);
+  gap: var(--hb-space-8);
+}
+.hrfq-page--new :is(.hrfq-item-grid, .hrfq-delivery-grid) { gap: var(--hb-space-8); }
+.hrfq-page--new .hrfq-items-section { margin-top: var(--hb-space-8); }
+.hrfq-page--detail { gap: var(--hb-space-12); }
+.hrfq-page--detail .hrfq-alerts:empty { display: none; }
+.hrfq-page--detail .hrfq-summary-card { padding: var(--hb-space-12); gap: var(--hb-space-12); }
+.hrfq-page--detail :is(.hrfq-card__head, .hospital-quotation-table th, .hospital-quotation-table td) {
+  padding: var(--hb-space-8) var(--hb-space-12);
+}
+.hrfq-page--detail .hospital-quotation-table {
+  font-size: var(--hb-cell-size);
+  line-height: var(--hb-cell-line);
+}
+.hrfq-page--detail .hospital-quotation-table thead { background: var(--hb-subtle); }
+.hrfq-page--detail .hospital-quotation-table td small { font-size: var(--hb-meta-size); }
+.hrfq-page--detail .hrfq-detail-summary {
+  display: grid;
+  gap: var(--hb-space-12);
+  align-items: start;
+}
+.hrfq-page--detail .hrfq-detail-summary > * { min-width: 0; }
+.hrfq-page--detail .hrfq-detail-summary .facts { margin: 0; }
+.hrfq-page--detail .hrfq-compare-wrap { max-width: 100%; overflow-x: auto; }
+.hrfq-page--detail .hrfq-req-title { overflow-wrap: anywhere; }
+@media (min-width: 361px) {
+  .hrfq-page--new .hrfq-item-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .hrfq-page--new .hrfq-item-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, 1.4fr) minmax(5rem, 0.55fr); }
+  .hrfq-page--new :is(input, select).input { min-height: var(--hb-control-min); padding-block: var(--hb-space-4); }
+  .hrfq-page--detail .hrfq-detail-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); }
+}
+@media (max-width: 720px) {
+  .hrfq-page--new :is(.btn, .input, .hrfq-remove-btn),
+  .hrfq-page--detail .btn { min-height: var(--hb-touch-min); }
+  .hrfq-page--detail .hrfq-compare-wrap table { min-width: 42rem; }
+}

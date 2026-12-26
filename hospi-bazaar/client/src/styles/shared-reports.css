@@ -279,6 +279,35 @@
   }
   .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) > .stack > :is(p, .stats) { grid-column: 1 / -1; }
   .shell--admin-panel :is(.hb-rpt-charts, .admin-analytics__charts) .rgrid { display: contents; }
+
+  .shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts > .stack {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .rgrid { display: contents; }
+  .shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .rgrid > .report-breakdown:not(.report-status) {
+    grid-column: 1 / -1;
+  }
+}
+
+.shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status :is(th, td) {
+  padding-inline: var(--hb-space-8);
+  overflow-wrap: normal;
+}
+.shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status .is-num {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status .badge {
+  white-space: normal;
+  overflow-wrap: normal;
+}
+
+@media (max-width: 639px) {
+  .shell[data-ui="portal"].shell--admin-panel .hb-reports .hb-rpt-charts .report-status :is(th, td) {
+    padding-inline: var(--hb-space-4);
+    vertical-align: middle;
+  }
 }
 
 .hb-reports .report-filters { display: flex; flex: 1 1 34rem; flex-wrap: wrap; gap: .75rem; align-items: start; margin: 0; }
@@ -297,25 +326,25 @@
 }
 
 
-.hb-reports .hb-rpt-filter-card--dropdown {
+:is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: start;
   gap: 0.75rem 1rem;
 }
 
-.hb-reports .report-filters--dropdown {
+:is(.hb-reports, .admin-analytics) .report-filters--dropdown {
   display: contents;
 }
 
-.hb-reports .hb-rpt-filter-card--dropdown .report-filters__period {
+:is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown .report-filters__period {
   grid-column: 1;
   grid-row: 1;
   width: min(100%, 16rem);
   min-width: 0;
 }
 
-.hb-reports .hb-rpt-filter-card--dropdown > .btn {
+:is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown > :is(.btn, .admin-analytics__filter-actions) {
   grid-column: 2;
   grid-row: 1;
   justify-self: end;
@@ -323,7 +352,7 @@
   margin-inline-start: 0;
 }
 
-.hb-reports .hb-rpt-filter-card--dropdown .report-filters__dates {
+:is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown .report-filters__dates {
   grid-column: 1 / -1;
   grid-row: 2;
   display: grid;
@@ -333,34 +362,38 @@
   min-width: 0;
 }
 
-.hb-reports .hb-rpt-filter-card--dropdown :is(select, input[type='date']) {
+:is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown :is(select, input[type='date']) {
   min-height: 2.25rem;
   font-size: 0.875rem;
   padding: 0 0.625rem;
 }
 
 @media (max-width: 560px) {
-  .hb-reports .hb-rpt-filter-card--dropdown {
+  :is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .hb-reports .hb-rpt-filter-card--dropdown .report-filters__period {
+  :is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown .report-filters__period {
     grid-column: 1;
     grid-row: auto;
     width: 100%;
   }
 
-  .hb-reports .hb-rpt-filter-card--dropdown .report-filters__dates {
+  :is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown .report-filters__dates {
     grid-column: 1;
     grid-row: auto;
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .hb-reports .hb-rpt-filter-card--dropdown > .btn {
+  :is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown > :is(.btn, .admin-analytics__filter-actions) {
     grid-column: 1;
     grid-row: auto;
     width: 100%;
     justify-self: stretch;
+  }
+
+  .shell[data-ui="portal"]:is(.shell--supplier-panel, .shell--admin-panel) :is(.hb-reports, .admin-analytics) .hb-rpt-filter-card--dropdown :is(select, input[type='date'], .btn) {
+    min-height: var(--hb-touch-min);
   }
 }
 
@@ -440,8 +473,8 @@
 @media (max-width: 560px) {
   .hb-reports--hospital .hb-rpt-filter-card { padding: .625rem; }
   .hb-reports--hospital .hb-rpt-filter-card .report-filters__period { width: 100%; }
-  .hb-reports--hospital .hb-rpt-filter-card .report-filters__dates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: .5rem; }
-  .hb-reports--hospital .hb-rpt-filter-card--dropdown :is(input[type='date'], select, .btn),
+  .hb-reports--hospital .hb-rpt-filter-card .report-filters__dates { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: var(--hb-space-8); }
+  .hb-reports--hospital .hb-rpt-filter-card--dropdown :is(input[type='date'], select, .btn) { min-height: var(--hb-touch-min); }
   .hb-reports--hospital .report-trend select { min-height: 2.75rem; }
   .hb-reports--hospital .stats { gap: .5rem; }
   .hb-reports--hospital .stat { padding: .5rem; }

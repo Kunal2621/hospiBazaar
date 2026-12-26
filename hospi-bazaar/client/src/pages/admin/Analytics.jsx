@@ -39,10 +39,11 @@ export default function Analytics() {
 
   return (
     <div className="admin-analytics">
-      <section className="admin-analytics__filters" aria-label="Analytics filters">
-        <ReportFilters filter={filter} displayedRange={data?.range} older={['30d', '90d', 'fy', '12m']} />
-        <div className="row">
+      <section className="admin-analytics__filters hb-rpt-filter-card--dropdown" aria-label="Analytics filters">
+        <ReportFilters filter={filter} displayedRange={data?.range} older={['30d', '90d', 'fy', '12m']} dropdown />
+        <div className="row admin-analytics__filter-actions">
           <ReportDownload filter={filter} data={data} />
+          <Link to="/admin/reports" className="btn btn--quiet btn--small">Reports (IST)</Link>
           <Link to="/admin/supplier-performance" className="btn btn--quiet btn--small">Supplier performance</Link>
         </div>
       </section>

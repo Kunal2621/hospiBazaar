@@ -69,7 +69,6 @@ export function RfqList() {
           ])}
         </select>
         <div className="hrfq-list__actions">
-          <Link className="btn btn--quiet btn--small" to="/hospital">Back</Link>
           {HOSPITAL_BUYERS.includes(user?.hospitalRole) &&
             <Link className="btn btn--small hrfq-btn-primary" to="/hospital/rfqs/new"><Plus size={16} aria-hidden /> New RFQ</Link>}
         </div>
@@ -151,14 +150,13 @@ export function RfqNew() {
   }
 
   return (
-    <div className="hrfq-page hrfq-page--narrow">
+    <div className="hrfq-page hrfq-page--narrow hrfq-page--new">
       <ValidatedForm serverErrors={errs} className="hrfq-form" onSubmit={submit} noValidate>
         <Alert>{errs.form}</Alert>
         <section className="panel hrfq-card hrfq-form-card">
           <div className="hrfq-items-head">
             <div><h1 className="hrfq-section-title">Create Request for Quotation</h1>
               <p className="hrfq-section-sub">Broadcast to verified suppliers matching each item category.</p></div>
-            <Link className="btn btn--quiet btn--small" to="/hospital/rfqs">Cancel</Link>
           </div>
           <TextField rule="title" field="title" label="Title" value={f.title} onChange={set('title')} error={errs.title} placeholder="ICU beds for the new wing" />
           <div className="hrfq-items-section">
@@ -266,11 +264,11 @@ export function RfqDetail() {
   const colClass = (q) => [q.status === 'accepted' && 'hrfq-col--accepted', q.expired && 'hrfq-col--expired'].filter(Boolean).join(' ');
 
   return (
-    <div className="hrfq-page">
+    <div className="hrfq-page hrfq-page--detail">
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
       <PageHead title={rfq.rfq_number} sub={rfq.title}>
-        <Link to="/hospital/rfqs" className="btn btn--quiet btn--small hrfq-back-link">Back to RFQs</Link>
         <StateBadge status={rfq.status} />
+        <span className="hrfq-deadline">Quotes due: {dateText(rfq.quotes_due_by)}</span>
       </PageHead>
       <div className="hrfq-alerts">
         <Alert>{problem}</Alert>
@@ -281,8 +279,9 @@ export function RfqDetail() {
       </div>
 
       <details className="panel hrfq-card hrfq-summary-card">
-        <summary>Delivery requirements and requested items</summary>
-        <Facts rows={[['Sent to', `${recipients.sent} ${recipients.sent === 1 ? 'supplier' : 'suppliers'} (${recipients.viewed} viewed, ${recipients.quoted} quoted, ${recipients.declined} declined)`], ['Quotes due', dateText(rfq.quotes_due_by)], ['Deliver to', `${rfq.delivery_address || ''}, ${rfq.delivery_city}, ${rfq.delivery_state} ${rfq.delivery_pincode}`],
+        <summary>Delivery requirements and requested items <span className="muted small">· {recipients.sent} {recipients.sent === 1 ? 'recipient' : 'recipients'}</span></summary>
+        <div className="hrfq-detail-summary">
+        <Facts rows={[['Sent to', `${recipients.sent} ${recipients.sent === 1 ? 'supplier' : 'suppliers'} (${recipients.viewed} viewed, ${recipients.quoted} quoted, ${recipients.declined} declined)`], ['Deliver to', `${rfq.delivery_address || ''}, ${rfq.delivery_city}, ${rfq.delivery_state} ${rfq.delivery_pincode}`],
           ['Needed within', rfq.required_within_days ? `${rfq.required_within_days} days` : ''], ['Warranty', rfq.warranty_years_required ? `${rfq.warranty_years_required} years` : ''], ['Installation', rfq.installation_required ? 'Needed' : 'Not needed'], ['Notes', rfq.notes]]} />
         <div className="hrfq-subtable-wrap">
           <h3 className="hrfq-subtable-title">Requested items</h3>
@@ -310,19 +309,17 @@ export function RfqDetail() {
             </table>
           </div>
         </div>
+        </div>
       </details>
 
       <section className="hrfq-card">
         <div className="hrfq-card__head hrfq-card__head--split">
-          <h2 className="hrfq-section-title">Supplier Quotations Comparison</h2>
-          {quotations.length > 0 && (
-            <span className="hrfq-deadline">Quotes due: {dateText(rfq.quotes_due_by)}</span>
-          )}
+          <h2 id="rfq-quotations-heading" className="hrfq-section-title">Supplier Quotations Comparison</h2>
         </div>
         {quotations.length === 0 ? (
           <Empty title="No quotations yet">Suppliers have until {dateText(rfq.quotes_due_by)} to respond. You will be notified for each one.</Empty>
         ) : (
-          <div className="hrfq-compare-wrap">
+          <div className="hrfq-compare-wrap" role="region" aria-labelledby="rfq-quotations-heading" tabIndex={0}>
             <table className="hrfq-table hospital-quotation-table">
               <thead>
                 <tr>

@@ -52,7 +52,6 @@ try {
   await buyer.goto('/hospital');
   await buyer.getByLabel('Evidence type').selectOption('government_order');
   await buyer.getByLabel('Issuing authority').fill('District Authority');
-  await buyer.getByLabel('ABDM Facility ID (optional)').fill('123456789012');
   await buyer.getByLabel('Facility certificate').setInputFiles({ name: 'proof.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
   await buyer.getByRole('button', { name: 'Submit for verification' }).click();
   await buyer.getByText(/Our team is reviewing/).waitFor();

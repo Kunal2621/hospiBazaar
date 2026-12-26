@@ -15,6 +15,7 @@ import { Alert, Dialog, Loading, SelectField, TextField, Timeline, useToast } fr
 import { Empty, Facts, FileField,FileLink, PageHead, Pagination, ReasonDialog, StateBadge } from '../../components/common.jsx';
 
 const FILTERS = [['', 'All'], ['pending_supplier_confirmation', 'Waiting for supplier'], ['payment_pending', 'Payment due'], ['paid', 'Paid'], ['dispatched', 'Dispatched'], ['delivered', 'Delivered'], ['completed', 'Completed'], ['cancelled', 'Cancelled']];
+const SORT_COLUMNS = [['id', 'Order ID'], ['supplier', 'Supplier'], ['amount', 'Amount'], ['status', 'Status']];
 
 export function OrdersList({ base, party }) {
   const [params, setParams] = useSearchParams();
@@ -57,7 +58,7 @@ export function OrdersList({ base, party }) {
       {party === 'supplier' && <h1 className="sr-only">Orders &amp; Dispatch</h1>}
       {party === 'hospital' && <h1 className="sr-only">Orders</h1>}
       <ReadError compact failure={failure} reload={reload} />
-      <div className="ol-card">
+      <div className={admin ? "ol-card ol-card--admin" : "ol-card"}>
         <div className="toolbar ol-toolbar">
           {party !== "hospital" && statusFilter}
           <div className="usearch ol-search">
@@ -65,13 +66,30 @@ export function OrdersList({ base, party }) {
             <input className="input" type="search" aria-label="Search orders" placeholder={party === "hospital" ? "Search orders" : "Search order no., hospital or supplier"} value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
           {party === "hospital" && statusFilter}
+          {party === "hospital" && (
+            <select
+              className="input ol-list-sort"
+              aria-label="Sort this page"
+              disabled={isPlaceholderData}
+              value={sort.order ? `${sort.order.key}-${sort.order.descending ? 'desc' : 'asc'}` : ''}
+              onChange={(e) => {
+                const [key, direction] = e.target.value.split('-');
+                sort.setOrder(key ? { key, descending: direction === 'desc' } : null);
+              }}
+            >
+              <option value="">Sort this page</option>
+              {SORT_COLUMNS.flatMap(([key, name]) => [
+                <option key={`${key}-asc`} value={`${key}-asc`}>{name} ↑</option>,
+                <option key={`${key}-desc`} value={`${key}-desc`}>{name} ↓</option>,
+              ])}
+            </select>
+          )}
           {sort.enabled && data?.orders.length > 0 && <PageSortNote />}
           {admin && (supplierId || hospitalId) && (
             <button type="button" className="btn btn--quiet btn--small" onClick={() => { setParams({}); setPage(1); }}>
               Clear {supplierId ? 'supplier' : 'hospital'} filter
             </button>
           )}
-          {!admin && <Link className="btn btn--quiet btn--small hospital-order-back" to={base}>Back</Link>}
         </div>
         {!data && !error && <div className="ol-state"><Loading /></div>}
         {data && data.orders.length === 0 && (
@@ -84,9 +102,9 @@ export function OrdersList({ base, party }) {
         {data && data.orders.length > 0 && (
           <>
             <div className="ol-table-wrap table-wrap" {...(sort.enabled ? { tabIndex: 0, role: "region", "aria-label": "Orders table" } : {})}>
-              <table className={"ol-table" + (party === "hospital" ? " table hospital-data-table" : "")}>
-                <thead>
-                  <tr>
+              <table className={"ol-table" + (party === "hospital" ? " table hospital-data-table" : "")} role="table">
+                <thead role="rowgroup">
+                  <tr role="row">
                     <SortHeader sort={sort} column="id">Order ID</SortHeader>
                     {!admin && <th>Equipment</th>}
                     <SortHeader sort={sort} column="supplier">{partyLabel}</SortHeader>
@@ -96,30 +114,35 @@ export function OrdersList({ base, party }) {
                     <th className="ol-th-right">Action</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody role="rowgroup">
                   {sort.rows(data.orders).map((o) => (
-                    <tr key={o.id}>
-                      <td className="ol-cell-id">
+                    <tr key={o.id} role="row">
+                      <td className="ol-cell-id" role="cell">
                         <Link to={`${base}/orders/${o.id}`} className="ol-id">{o.order_number}</Link>
                       </td>
-                      {!admin && <td>
+                      {!admin && <td className="ol-cell-equip" role="cell">
                         <div className="ol-equip">{o.first_item}{o.item_count > 1 ? ` and ${o.item_count - 1} more` : ''}</div>
                         <div className="ol-meta">{dateText(o.created_at)}{o.created_via === 'manual_admin' ? ' · Arranged by our team' : ''}</div>
                       </td>}
-                      <td>
+                      <td className="ol-cell-supplier" role="cell">
+                        <span className="ol-phone-label">{partyLabel}</span>
                         <div className="ol-party">
                           <span>{party === 'hospital' ? o.company_name : o.hospital_name}</span>
                           {party === 'hospital' && Boolean(o.supplier_verified) && <VerifiedSupplierBadge />}
                         </div>
                       </td>
-                      {admin && <td><div className="ol-party">{o.company_name}{Boolean(o.supplier_verified) && <VerifiedSupplierBadge />}</div></td>}
-                      <td className="ol-cell-amount">
+                      {admin && <td className="ol-cell-counterparty" role="cell">
+                        <span className="ol-phone-label">Supplier</span>
+                        <div className="ol-party">{o.company_name}{Boolean(o.supplier_verified) && <VerifiedSupplierBadge />}</div>
+                      </td>}
+                      <td className="ol-cell-amount" role="cell">
+                        <span className="ol-phone-label">Amount</span>
                         <strong className="num ol-amount">{admin && o.total_amount == null ? '—' : inr(o.total_amount)}</strong>
                       </td>
-                      <td className="ol-cell-status">
+                      <td className="ol-cell-status" role="cell">
                         <StateBadge status={o.status} />
                       </td>
-                      <td className="ol-cell-action">
+                      <td className="ol-cell-action" role="cell">
                         <Link to={`${base}/orders/${o.id}`} className="ol-action">View Detail</Link>
                       </td>
                     </tr>
@@ -273,7 +296,7 @@ function OrderView({ base, id }) {
   const showActions = !checkout.review && !outcome.held && (actions.length > 0 || (side === 'admin' && ['pending_supplier_confirmation', 'payment_pending'].includes(o.status)));
 
   return (
-    <div className="od-page">
+    <div className={base === "/hospital" ? "od-page" : "od-page od-page--compact"}>
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
 
       <header className="od-card od-header">
@@ -294,7 +317,6 @@ function OrderView({ base, id }) {
         >
           <StateBadge status={o.status} />
           {o.created_via === 'manual_admin' && <span className="badge">Arranged by our team</span>}
-          <Link to={`${base}/orders`} className="btn btn--quiet small od-back">Back to orders</Link>
         </PageHead>
       </header>
 
@@ -420,11 +442,22 @@ function OrderView({ base, id }) {
         <div className="od-card__head">
           <h2 className="od-title">{side === 'hospital' ? 'Line Items' : 'Items'}</h2>
         </div>
-        <div className="table-wrap od-table-wrap"><table className="table od-table">
+        <div className="table-wrap od-table-wrap" role="region" aria-label="Order line items" tabIndex={0}><table role="table" className="table od-table hb-record-table">
           <thead><tr><th>Item</th><th className="is-num">Quantity</th><th className="is-num">Unit price</th><th className="is-num">GST</th><th className="is-num">{side === 'hospital' ? 'Goods total' : 'Amount'}</th></tr></thead>
-          <tbody>{items.map((i) => (
-            <tr key={i.id}><td><span className="od-item-name">{i.item_name}</span>{i.model_number && <span className="muted small"><br />Model {i.model_number}</span>}</td><td className="is-num">{i.quantity}</td><td className="is-num">{inr(i.unit_price)}</td><td className="is-num">{i.gst_rate}%</td><td className="is-num od-strong">{side === 'hospital' ? inr(i.line_subtotal) :
-              inr(i.line_subtotal + i.line_gst)}</td></tr>
+          <tbody role="rowgroup">{items.map((i) => (
+            <tr role="row" key={i.id}>
+              <td role="cell" className="hb-record-wide">
+                <span className="od-item-name">{i.item_name}</span>
+                {i.model_number && <span className="muted small"><br />Model {i.model_number}</span>}
+              </td>
+              <td role="cell" className="is-num"><span className="hb-record-label">Quantity</span>{i.quantity}</td>
+              <td role="cell" className="is-num"><span className="hb-record-label">Unit price</span>{inr(i.unit_price)}</td>
+              <td role="cell" className="is-num"><span className="hb-record-label">GST</span>{i.gst_rate}%</td>
+              <td role="cell" className="is-num od-strong">
+                <span className="hb-record-label">{side === 'hospital' ? 'Goods total' : 'Amount'}</span>
+                {inr(side === 'hospital' ? i.line_subtotal : i.line_subtotal + i.line_gst)}
+              </td>
+            </tr>
           ))}</tbody>
         </table></div>
         <div className="od-totals-wrap">

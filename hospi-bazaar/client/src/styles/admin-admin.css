@@ -737,3 +737,52 @@
 @media (max-width: 600px) {
   .admin-home__panel-head { align-items: start; }
 }
+
+.admin-home { gap: var(--hb-space-12); }
+.admin-home .admin-home__stats { gap: var(--hb-space-12); }
+.admin-home .admin-home__metric { min-height: 0; padding: var(--hb-space-8) var(--hb-space-12); overflow-wrap: anywhere; }
+.admin-home .admin-home__panel-head { padding: var(--hb-space-8) var(--hb-space-12); }
+.admin-home .admin-home__metric strong { font-size: var(--hb-value-size); }
+
+.shell[data-ui="portal"] :is(.pa-shell, .mo-page, .payouts-page, .disputes-page, .ps-page) { gap: var(--hb-space-12); min-width: 0; }
+.shell[data-ui="portal"] :is(.pa-toolbar, .pa-review__head, .pa-review__body, .pa-review__actions,
+  .mo-toolbar, .payouts-page .payouts-queue__head, .disputes-card__head, .ps-item, .ps-card__head) {
+  padding: var(--hb-space-8) var(--hb-space-12);
+}
+.pa-toolbar__row { flex-wrap: wrap; align-items: center; gap: var(--hb-space-8); }
+.pa-toolbar .bulkbar { padding: var(--hb-space-4) var(--hb-space-8); }
+.pa-card__count { white-space: nowrap; }
+.pa-review-pane { display: grid; gap: var(--hb-space-8); min-width: 0; overflow-wrap: anywhere; }
+.pa-review-pane > .btn { justify-self: start; }
+.pa-review { position: static; }
+.mo-toolbar { justify-content: space-between; flex-wrap: wrap; }
+.disputes-page .disputes-details { overflow-wrap: anywhere; }
+.disputes-page :is(.disputes-reason, .disputes-decision) { margin-block: var(--hb-space-4); }
+.disputes-page > .alert { margin: 0; }
+.ps-item { grid-template-columns: minmax(0, 1fr) minmax(10rem, 16rem) auto; align-items: start; }
+.ps-item .ps-save { margin-block-start: calc(var(--hb-control-line) + var(--hb-space-4)); }
+.ps-item__meta { overflow-wrap: anywhere; }
+@media (min-width: 1150px) {
+  .pa-toolbar:has(.bulkbar):not(:has(.bulkbar button)) { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+  .pa-shell--reviewing .pa-toolbar:has(.bulkbar) { grid-template-columns: minmax(0, 1fr); }
+  .pa-shell--reviewing { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); align-items: start; }
+  .pa-shell--reviewing .pa-table { min-width: 27rem; }
+}
+@media (max-width: 1149px) {
+  .pa-shell--reviewing > .pa-card { display: none; }
+}
+@media (max-width: 760px) {
+  .shell[data-ui="portal"] :is(.pa-shell, .mo-page, .payouts-page, .disputes-page, .ps-page)
+    :is(.btn, .input, .segmented__item, .mo-filter-btn) { min-height: var(--hb-touch-min); }
+  .pa-table .pa-col-check { grid-area: 1 / 1; width: auto; }
+  .pa-table .hb-record-status .badge { white-space: normal; }
+  .pa-table .pa-product-btn { width: 100%; text-align: left; }
+  .pa-table .pa-check { width: 1.5rem; height: 1.5rem; }
+  .pa-table td:has(.pa-product-btn) { grid-column: 1 / -1; }
+  .payouts-queue__table tbody td:nth-child(4) { grid-area: 1 / 2; }
+  .disputes-table tbody td:nth-child(2), .disputes-table tbody td:nth-child(3) { grid-column: 1 / -1; }
+  .disputes-table tbody td:nth-child(4) { grid-area: 1 / 2; }
+  .mo-actions, .disputes-actions { justify-content: flex-start; flex-wrap: wrap; }
+  .ps-item { grid-template-columns: minmax(0, 1fr); gap: var(--hb-space-8); }
+  .ps-item .ps-save { margin: 0; justify-self: start; }
+}

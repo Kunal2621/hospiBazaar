@@ -16,6 +16,7 @@ import './styles/validation.css';
 import ErrorBoundary from './components/errors/ErrorBoundary.jsx';
 import ConnectionStatus from './components/errors/ConnectionStatus.jsx';
 import App from './App.jsx';
+import './styles/portal.css';
 import { AuthProvider } from './auth.jsx';
 import { ToastProvider } from './components/ui.jsx';
 import { queryClient } from './query.js';

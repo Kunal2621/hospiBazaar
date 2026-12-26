@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { buildQueryKey, scopeKeyFor } from '../query.js';
 import { Cross } from 'lucide-react';
-import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, matchPath, useLocation, useNavigate } from 'react-router-dom';
 import {
- Activity, BarChart3, Building2, ClipboardList, FileText, FolderTree, Heart, History, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, UserPlus, Users, Wallet, Wrench, X,
+ Activity, ArrowLeft, BarChart3, Building2, ClipboardList, FileText, FolderTree, Heart, History, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, UserPlus, Users, Wallet, Wrench, X,
 } from 'lucide-react';
 import { useAuth, homeFor } from '../auth.jsx';
 import { Alert, Loading, useToast } from './ui.jsx';
@@ -265,13 +265,7 @@ function hospitalPageTitle(pathname) {
 function hospitalHeaderAction(pathname, role) {
   const [, , section, record] = pathname.split('/');
   const buyer = HOSPITAL_BUYERS.includes(role);
-  if (section === 'compare') return ['/marketplace', 'Back to Marketplace'];
-  if (section === 'cart' || section === 'team') return ['/hospital', 'Back to Overview'];
-  if (section === 'rfqs' && record) return ['/hospital/rfqs', 'Back to RFQs'];
   if (section === 'negotiations' && !record) return ['/hospital/rfqs', 'View RFQs'];
-  if (section === 'service' && record) return ['/hospital/service', 'Back to Service'];
-  if (section === 'service' || section === 'warranty') return ['/hospital/service/new', 'New Service Ticket'];
-  if (buyer && section === 'favorites') return ['/hospital/rfqs/new', 'New RFQ'];
   if (buyer && section === 'orders' && !record) return ['/hospital/cart', 'Cart'];
   return null;
 }
@@ -283,7 +277,7 @@ function supplierPageTitle(pathname) {
     rfqs: record ? 'RFQ Detail' : 'Incoming RFQs', negotiations: record ? 'Negotiation Detail' : 'Negotiations',
     transport: record ? 'Transport Conversation' : 'Transport Conversations',
     orders: record ? 'Order Detail' : 'Orders & Dispatch', warranty: 'Warranty Claims',
-    service: record ? 'Service Detail' : 'Service Tickets', reports: 'Reports (IST)',
+    service: record ? 'Service Detail' : 'Service Tickets', reports: 'Reports (IST)', wallet: 'Supplier Wallet',
   }[section] || 'Supplier Overview';
 }
 
@@ -426,6 +420,7 @@ const ADMIN_PAGE_TITLES = {
   '/admin/manual': 'Manual Orders',
   '/admin/payouts': 'Supplier Payouts',
   '/admin/service': 'External Equipment Service',
+  '/admin/wallet': 'Wallet Operations',
   '/admin/disputes': 'Disputes & Escalations',
   '/admin/analytics': 'Platform Analytics',
   '/admin/supplier-performance': 'Supplier Performance',
@@ -441,7 +436,6 @@ const ADMIN_PAGE_LINKS = {
   '/admin/orders': ['/admin/manual', '+ Manual Order'],
   '/admin/manual': ['/admin/orders', 'All Orders'],
   '/admin/payouts': ['/admin/orders', 'Orders'],
-  '/admin/analytics': ['/admin/reports', 'Reports (IST)'],
   '/admin/products': ['/admin', 'Overview'],
   '/admin/categories': ['/admin', 'Overview'],
   '/admin/disputes': ['/admin', 'Overview'],
@@ -450,6 +444,15 @@ const ADMIN_PAGE_LINKS = {
   '/admin/audit-logs': ['/admin', 'Overview'],
   '/admin/settings': ['/admin', 'Overview'],
 };
+
+function PanelBackLink({ to, label }) {
+  return (
+    <Link to={to} className="btn btn--quiet btn--small hb-panel-back" aria-label={`Back to ${label}`}>
+      <ArrowLeft size={16} aria-hidden />
+      <span className="hb-panel-back__label">{label}</span>
+    </Link>
+  );
+}
 
 function AppShell() {
   const { user, signOut } = useAuth();
@@ -498,7 +501,8 @@ function AppShell() {
   const supplierPanel = user.type === 'supplier_user' && /^\/supplier(?:\/|$)/.test(pathname);
   const adminPanel = user.type === 'admin' && /^\/admin(?:\/|$)/.test(pathname);
   const adminPath = pathname.replace(/\/$/, '');
-  const adminTitle = ADMIN_PAGE_TITLES[adminPath] || (adminPath.startsWith('/admin/orders/') ? 'Order Detail' : '');
+  const adminTitle = ADMIN_PAGE_TITLES[adminPath] ||
+    (adminPath.startsWith('/admin/orders/') ? 'Order Detail' : adminPath.startsWith('/admin/service/') ? 'Service Detail' : '');
   const adminQueuePath = nav.items.find((item) =>
     ['/admin/suppliers', '/admin/hospitals', '/admin/products'].includes(item.to) && canAccessItem(user, item)
   )?.to;
@@ -508,10 +512,60 @@ function AppShell() {
   const supplierCompany = supplierProfile.data?.supplier;
   const allowSupplierPath = pathname.replace(/\/$/, '') === '/supplier/verification';
   const supplierCanAdd = supplierPanel && !supplierLocked;
+  const matches = (path) => Boolean(matchPath({ path, end: true }, pathname));
+  const canBuy = HOSPITAL_BUYERS.includes(role);
+  const canManageService = adminPanel && ['super_admin', 'support'].includes(role);
+  const isAdminOrderDetail = adminPanel && matches('/admin/orders/:id');
+  const adminOverviewBack = visibleAdminLink && adminLink[0] === '/admin' &&
+    nav.items.some(item => item.to === adminPath && canAccessItem(user, item));
+  const transportDetail = (base) => matches(`${base}/transport/:id`) && !matches(`${base}/transport/new`);
+  let panelBack = null;
+  if (hospitalPanel) {
+    if (matches('/hospital/rfqs') || matches('/hospital/orders') || matches('/hospital/service') || matches('/hospital/favorites') ||
+        (canBuy && (matches('/hospital/negotiations') || matches('/hospital/cart'))) ||
+        (role === 'hospital_admin' && matches('/hospital/team'))) {
+      panelBack = { to: '/hospital', label: 'Overview' };
+    } else if (matches('/hospital/rfqs/:id') && (!matches('/hospital/rfqs/new') || canBuy)) {
+      panelBack = { to: '/hospital/rfqs', label: 'RFQs' };
+    } else if (matches('/hospital/compare')) {
+      panelBack = { to: '/marketplace', label: 'Marketplace' };
+    } else if (matches('/hospital/orders/:id')) {
+      panelBack = { to: '/hospital/orders', label: 'Orders' };
+    } else if (transportDetail('/hospital')) {
+      panelBack = { to: '/hospital/transport', label: 'Transport' };
+    } else if (matches('/hospital/negotiations/:id') && HOSPITAL_BUYERS.includes(role)) {
+      panelBack = { to: '/hospital/negotiations', label: 'Negotiations' };
+    } else if (matches('/hospital/service/:id')) {
+      panelBack = { to: '/hospital/service', label: 'Service' };
+    }
+  } else if (supplierPanel && !supplierLocked) {
+    if (matches('/supplier/orders') || matches('/supplier/negotiations') || matches('/supplier/service') || matches('/supplier/products') || matches('/supplier/rfqs')) {
+      panelBack = { to: '/supplier', label: 'Overview' };
+    } else if (matches('/supplier/products/:id')) {
+      panelBack = { to: '/supplier/products', label: 'Products' };
+    } else if (matches('/supplier/rfqs/:id')) {
+      panelBack = { to: '/supplier/rfqs', label: 'RFQs' };
+    } else if (matches('/supplier/orders/:id')) {
+      panelBack = { to: '/supplier/orders', label: 'Orders' };
+    } else if (transportDetail('/supplier')) {
+      panelBack = { to: '/supplier/transport', label: 'Transport' };
+    } else if (matches('/supplier/negotiations/:id')) {
+      panelBack = { to: '/supplier/negotiations', label: 'Negotiations' };
+    } else if (matches('/supplier/service/:id')) {
+      panelBack = { to: '/supplier/service', label: 'Service' };
+    }
+  } else if (adminOverviewBack) {
+    panelBack = { to: '/admin', label: 'Overview' };
+  } else if (isAdminOrderDetail && visibleAdminLink) {
+    panelBack = { to: '/admin/orders', label: 'Orders' };
+  } else if (canManageService && matches('/admin/service')) {
+    panelBack = { to: '/admin', label: 'Overview' };
+  } else if (canManageService && matches('/admin/service/:id')) {
+    panelBack = { to: '/admin/service', label: 'Service' };
+  }
   const hospitalAction = hospitalPanel ? hospitalHeaderAction(pathname, role) : null;
-
   return (
-    <div className={hospitalPanel ? "shell shell--hospital-panel" : supplierPanel ? "shell shell--supplier-panel" : adminPanel ? "shell shell--admin-panel" : "shell"}>
+    <div data-ui="portal" className={hospitalPanel ? "shell shell--hospital-panel" : supplierPanel ? "shell shell--supplier-panel" : adminPanel ? "shell shell--admin-panel" : "shell"}>
       <a className="skip-link" href="#main-content">Skip to main content</a>
       <div className={`shell__scrim${open ? ' is-open' : ''}`} onClick={() => setOpen(false)} aria-hidden />
       <aside id="app-sidebar" ref={sideRef} className={`shell__side${open ? ' is-open' : ''}`} aria-label="Sidebar" aria-hidden={isMobile && !open ? 'true' : undefined}>
@@ -567,7 +621,12 @@ function AppShell() {
       </aside>
       <div className="shell__main">
         {!adminPanel && <div className="shell__bar">
-          {panelTitle ? <strong>{panelTitle}</strong> : <Brand to={homeFor(user)} />}
+          {panelBack && isMobile ? (
+            <div className="hb-mobile-title-with-back">
+              <PanelBackLink to={panelBack.to} label={panelBack.label} />
+              <strong>{panelTitle}</strong>
+            </div>
+          ) : panelTitle ? <strong>{panelTitle}</strong> : <Brand to={homeFor(user)} />}
           <div className="shell__bar-actions">
             <NotificationBell homePath={homeFor(user)} />
             <button ref={menuToggleRef} type="button" className="icon-button" onClick={() => setOpen((o) => !o)} aria-label={open ? 'Close menu' : 'Open menu'} aria-expanded={open} aria-controls="app-sidebar">
@@ -577,20 +636,21 @@ function AppShell() {
         </div>}
         <header className="topline">
           {adminPanel && <div className="overview-toolbar-title">
+            {panelBack && <PanelBackLink to={panelBack.to} label={panelBack.label} />}
             {isMobile && <button ref={menuToggleRef} className="icon-button" type="button"
               aria-label="Open navigation" aria-expanded={open} aria-controls="app-sidebar"
               onClick={() => setOpen(true)}><Menu size={18} aria-hidden /></button>}
             <h1>{adminTitle}</h1>
             <span className="overview-chip">{ROLE_TEXT[role]}</span>
           </div>}
-          {panelTitle && <div className="overview-toolbar-title"><strong>{panelTitle}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
+          {panelTitle && <div className="overview-toolbar-title">{panelBack && !isMobile && <PanelBackLink to={panelBack.to} label={panelBack.label} />}<strong>{panelTitle}</strong><span className="overview-chip">{ROLE_TEXT[role]}</span></div>}
           <NotificationBell homePath={homeFor(user)} />
           {supplierPanel && pathname.replace(/\/$/, '') === '/supplier' && <div id="supplier-overview-search" />}
           {supplierCanAdd && pathname.replace(/\/$/, '') === '/supplier' && <Link className="btn btn--small" to="/supplier/products/new">Add Product</Link>}
           {hospitalAction && <Link className="btn btn--small" to={hospitalAction[0]}>{hospitalAction[1]}</Link>}
           {hospitalOverview && <div id="hospital-cart-action" />}
           {adminPanel && adminPath === '/admin' && adminQueuePath && <Link className="btn btn--small" to={adminQueuePath}>Review Queues</Link>}
-          {visibleAdminLink && <Link className={`btn btn--small${adminPath === '/admin/orders' ? '' : ' btn--quiet'}`} to={adminLink[0]}>{adminLink[1]}</Link>}
+          {visibleAdminLink && !isAdminOrderDetail && adminLink[0] !== '/admin' && <Link className={`btn btn--small${adminPath === '/admin/orders' ? '' : ' btn--quiet'}`} to={adminLink[0]}>{adminLink[1]}</Link>}
         </header>
         <div className="shell__content" id="main-content" tabIndex={-1}>
           <VerifyEmailBanner />

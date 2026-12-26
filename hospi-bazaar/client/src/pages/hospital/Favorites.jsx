@@ -1,15 +1,17 @@
-import { useTableSort, SortHeader, PageSortNote } from "../../components/TableSort.jsx";
+import { useTableSort, SortHeader, PageSortNote, PageSortSelect } from "../../components/TableSort.jsx";
 import '../../styles/hospital-favorites.css';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../../api.js';
 import FavoriteButton from '../../components/FavoriteButton.jsx';
 import { useAuth } from '../../auth.jsx';
-import { Empty, PageHead, Pagination } from '../../components/common.jsx';
+import { Empty, Pagination } from '../../components/common.jsx';
 import { HOSPITAL_BUYERS } from '../../components/layouts.jsx';
 import { ReadError } from '../../components/errors/ReadError.jsx';
 import { Alert, Dialog, Loading } from '../../components/ui.jsx';
 import { useLoad, usePageClamp } from '../../lib.js';
+
+const FAVORITES_SORT_COLUMNS = [['product', 'Product'], ['availability', 'Availability']];
 
 export default function Favorites() {
   const { user } = useAuth();
@@ -44,7 +46,7 @@ export default function Favorites() {
   const sort = useTableSort({ product: p => p.name, availability: p => p.slug ? "Listed" : "Unavailable" }, { enabled: true, busy: query.isPlaceholderData });
   return (
     <div className="hf-page">
-      {!data?.favorites?.length && <PageHead title="Favorites" />}
+      <h1 id="hf-card-heading" className="sr-only">Saved Equipment Favorites</h1>
       <ReadError compact {...query} />
       {feedback && (
         <div className="hf-feedback" role="status" aria-live="polite">
@@ -62,23 +64,29 @@ export default function Favorites() {
       {data?.total === 0 && (
         <Empty
           title="No favorites yet"
-          action={<Link className="btn" to="/marketplace">Browse marketplace</Link>}
+          action={<div className="hf-header-actions">
+            <Link className="btn" to="/marketplace">Browse marketplace</Link>
+            {canViewCart && <Link className="btn btn--quiet" to="/hospital/rfqs/new">New RFQ</Link>}
+          </div>}
         />
       )}
       {data?.favorites?.length > 0 && (
         <section className="hf-card" aria-labelledby="hf-card-heading">
           <div className="hf-card-header">
             <div className="hf-card-heading-group">
-              <h1 id="hf-card-heading" className="hf-card-title">Saved Equipment Favorites</h1>
+              {typeof data.total === 'number' && <span className="hf-saved-count">{data.total} saved</span>}
               <PageSortNote />
+              <PageSortSelect sort={sort} columns={FAVORITES_SORT_COLUMNS} className="hf-phone-sort" />
             </div>
             <div className="hf-header-actions">
-              <Link className="btn btn--quiet btn--small" to="/hospital">Back to Overview</Link>
-              {canViewCart && <Link className="btn btn--small" to="/hospital/cart">View Cart</Link>}
+              {canViewCart && <>
+                <Link className="btn btn--quiet btn--small" to="/hospital/cart">View Cart</Link>
+                <Link className="btn btn--small" to="/hospital/rfqs/new">New RFQ</Link>
+              </>}
             </div>
           </div>
           <div className="hf-table-wrap table-wrap" tabIndex={0} role="region" aria-label="Favorites table">
-            <table className="hf-table table hospital-data-table">
+            <table role="table" className="hf-table table hospital-data-table">
               <thead>
                 <tr>
                   <SortHeader sort={sort} column="product" className="hf-th hf-th--product">Product</SortHeader>
@@ -86,32 +94,33 @@ export default function Favorites() {
                   <th scope="col" className="hf-th hf-th--actions">Actions</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {sort.rows(data?.favorites || []).map(p => (
                   <tr
+                    role="row"
                     className={p.slug ? 'hf-row' : 'hf-row hf-row--unavailable'}
                     key={p.id}
                     hidden={Boolean(removing[p.id])}
                   >
-                    <td className="hf-td hf-td--product">
+                    <td role="cell" className="hf-td hf-td--product">
                       {p.slug ? (
                         <Link className="hf-product-link" to={'/products/' + p.slug}>
                           {p.name}
                         </Link>
                       ) : (
                         <span className="hf-product-unavailable">
-                          {p.name || 'Saved product'} · Unavailable
+                          {p.name || 'Saved product'}
                         </span>
                       )}
                     </td>
-                    <td className="hf-td">
+                    <td role="cell" className="hf-td">
                       {p.slug ? (
                         <span className="hf-badge hf-badge--active">Listed</span>
                       ) : (
                         <span className="hf-badge hf-badge--unavailable">Unavailable</span>
                       )}
                     </td>
-                    <td className="hf-td hf-td--actions">
+                    <td role="cell" className="hf-td hf-td--actions">
                       <div className="hf-actions">
                         {canViewCart && p.slug && <>
                           <button type="button" className="hf-add" onClick={() => {

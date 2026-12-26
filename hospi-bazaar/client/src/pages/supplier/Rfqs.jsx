@@ -21,7 +21,7 @@ export function SupplierRfqList() {
   usePageClamp(data, page, setPage, isPlaceholderData);
 
   return (
-    <div className="srfq-page">
+    <div className="srfq-page srfq-list">
       <h1 className="sr-only">Incoming Hospital RFQs</h1>
       <ReadError compact failure={failure} reload={reload} />
       {!data && !error && <Loading />}
@@ -31,14 +31,12 @@ export function SupplierRfqList() {
       {data && data.rfqs.length > 0 && (
         <section className="srfq-card srfq-card--flush">
           <div className="srfq-card__head">
-            <h2 className="srfq-card__title">Incoming Hospital RFQs</h2>
             <span className="srfq-card__count num">
               {data.total} {data.total === 1 ? 'RFQ' : 'RFQs'}
             </span>
-            <Link to="/supplier" className="btn btn--quiet btn--small">Back</Link>
           </div>
-          <div className="srfq-table-wrap">
-            <table className="srfq-table">
+          <div className="srfq-table-wrap" role="region" aria-label="Incoming RFQs table" tabIndex={0}>
+            <table role="table" className="srfq-table hb-record-table">
               <thead>
                 <tr>
                   <th>RFQ No.</th>
@@ -49,7 +47,7 @@ export function SupplierRfqList() {
                   <th className="srfq-action-col">Action</th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {data.rfqs.map((r) => {
                   const open = isRfqOpen(r);
                   const canEditQuote = open && r.my_status !== 'declined' && (!r.quotation_id || r.quotation_status === 'submitted' || r.quotation_status === 'withdrawn');
@@ -67,32 +65,33 @@ export function SupplierRfqList() {
                     : (canEditQuote ? 'Submit Quote' : 'View RFQ');
 
                   return (
-                    <tr key={r.id}>
-                      <td>
+                    <tr role="row" key={r.id}>
+                      <td role="cell">
                         <Link to={`/supplier/rfqs/${r.id}`} className="srfq-rfq-no">
                           {r.rfq_number}
                         </Link>
                       </td>
-                      <td>
+                      <td role="cell">
                         <div className="srfq-cell-primary">{r.hospital_name}</div>
                         <div className="srfq-cell-meta">Deliver to {r.delivery_city}</div>
                       </td>
-                      <td>
+                      <td role="cell">
                         <div className="srfq-cell-primary">{r.title}</div>
                         <div className="srfq-cell-meta">
                           {r.item_count} {r.item_count === 1 ? 'item' : 'items'}
                           {r.quotes_due_by ? ` · quotes due ${dateText(r.quotes_due_by)}` : ''}
                         </div>
                       </td>
-                      <td className="srfq-num-col">
+                      <td role="cell" className="srfq-num-col">
+                        <span className="hb-record-label">Quoted total</span>
                         {r.quotation_id
                           ? <span className="num srfq-amount">{inr(r.total_amount)}</span>
                           : <span className="srfq-dash">—</span>}
                       </td>
-                      <td>
+                      <td role="cell">
                         <StateBadge status={statusValue} />
                       </td>
-                      <td className="srfq-action-col">
+                      <td role="cell" className="srfq-action-col hb-record-action">
                         <Link
                           to={`/supplier/rfqs/${r.id}`}
                           className={`srfq-action-link${r.quotation_id ? ' srfq-action-link--strong' : ''}`}
@@ -134,7 +133,8 @@ export function SupplierRfqDetail() {
   return (
     <div className="srfq-page srfq-detail">
       {failure && <ReadError compact failure={failure} reload={reload} detail />}
-      <PageHead title={rfq.rfq_number} sub={rfq.title}>
+      <PageHead title={rfq.rfq_number} sub={`${rfq.hospital_name} · ${rfq.title}`}>
+        <span className="srfq-cell-meta">Quotes due {dateText(rfq.quotes_due_by)}</span>
         <StateBadge status={rfq.status} />
       </PageHead>
       {!open && (
@@ -149,23 +149,10 @@ export function SupplierRfqDetail() {
         <Alert kind="warn">The hospital chose another supplier.</Alert>
       )}
       <section className="srfq-card srfq-detail-card">
-        <div className="srfq-detail-card__head">
-          <div className="srfq-detail-card__heading">
-            <h2 className="srfq-card__title">
-              {rfq.rfq_number} · {rfq.hospital_name}{rfq.delivery_city ? ` (${rfq.delivery_city})` : ''}
-            </h2>
-            <p className="srfq-card__sub">
-              {rfq.title}{items.length > 0 ? ` · ${items.length} ${items.length === 1 ? 'item' : 'items'}` : ''}
-            </p>
-          </div>
-          <Link to="/supplier/rfqs" className="srfq-btn-outline">Back to RFQs</Link>
-        </div>
         <div className="srfq-detail-card__facts">
           <Facts
             rows={[
-              ['Hospital', `${rfq.hospital_name}`],
               ['Deliver to', `${rfq.delivery_address || ''}, ${rfq.delivery_city}, ${rfq.delivery_state} ${rfq.delivery_pincode}`],
-              ['Quotes due', dateText(rfq.quotes_due_by)],
               ['Needed within', rfq.required_within_days ? `${rfq.required_within_days} days` : ''],
               ['Warranty wanted', rfq.warranty_years_required ? `${rfq.warranty_years_required} years` : ''],
               ['Installation', rfq.installation_required ? 'Needed' : 'Not needed'],

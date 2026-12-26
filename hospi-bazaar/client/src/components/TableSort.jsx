@@ -24,7 +24,7 @@ export function useTableSort(columns, { enabled = true, busy = false } = {}) {
 }
 
 export function SortHeader({ sort, column, children, className, filter }) {
-  const active = sort.enabled && sort.order?.key === column;
+  const active = sort.enabled && Boolean(column) && sort.order?.key === column;
   const direction = active ? (sort.order.descending ? 'descending' : 'ascending') : undefined;
   const Icon = active ? (sort.order.descending ? ArrowDown : ArrowUp) : ArrowUpDown;
   return <th scope="col" className={className} aria-sort={direction}>
@@ -36,6 +36,21 @@ export function SortHeader({ sort, column, children, className, filter }) {
 
 export function PageSortNote() {
   return <p className="table-sort-note muted small">Sort this page</p>;
+}
+
+export function PageSortSelect({ sort, columns, className }) {
+  return <select className={`input ${className}`} aria-label="Sort this page" disabled={sort.busy}
+    value={sort.order ? `${sort.order.key}-${sort.order.descending ? 'desc' : 'asc'}` : ''}
+    onChange={event => {
+      const [key, direction] = event.target.value.split('-');
+      sort.setOrder(key ? { key, descending: direction === 'desc' } : null);
+    }}>
+    <option value="">Sort this page</option>
+    {columns.flatMap(([key, label]) => [
+      <option key={`${key}-asc`} value={`${key}-asc`}>{label} ↑</option>,
+      <option key={`${key}-desc`} value={`${key}-desc`}>{label} ↓</option>,
+    ])}
+  </select>;
 }
 
 export const numericCell = value => value == null || value === '' ? null : Number(value);

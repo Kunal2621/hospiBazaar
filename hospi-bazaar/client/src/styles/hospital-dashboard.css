@@ -115,3 +115,32 @@
 .hospital-order-back { margin-left: auto; }
 .hospital-service-thread { display: grid; gap: 1rem; min-width: 0; }
 .service-detail-thread { display: contents; }
+
+.shell[data-ui="portal"] .hospital-overview {
+  gap: var(--hb-space-12);
+}
+.hospital-overview :is(.overview-metrics, .overview-columns, .overview-side) { gap: var(--hb-space-12); }
+.hospital-overview .overview-metrics > a {
+  min-height: 0;
+  padding: var(--hb-space-8) var(--hb-space-12);
+  line-height: var(--hb-body-line);
+}
+.hospital-overview .overview-metrics strong { font-size: var(--hb-value-size); line-height: var(--hb-value-line); }
+.hospital-overview .overview-panel > header { padding: var(--hb-space-8) var(--hb-space-12); }
+.hospital-overview .overview-box > header { padding: 0; }
+.hospital-overview :is(.overview-box, .overview-evidence) { padding: var(--hb-space-12); }
+.hospital-overview .overview-panel h2 { margin: 0; }
+.hospital-overview .overview-links a { padding: var(--hb-space-4) var(--hb-space-8); }
+.hospital-overview .overview-table :is(th, td) {
+  padding: var(--hb-space-4) var(--hb-space-12);
+  overflow-wrap: anywhere;
+}
+.hospital-overview .overview-table td:nth-child(2) { font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .hospital-overview :is(.overview-links a, .overview-table a) {
+    display: flex;
+    align-items: center;
+    min-height: var(--hb-touch-min);
+  }
+  .hospital-overview .overview-table :is(th, td) { padding-inline: var(--hb-space-8); }
+}
