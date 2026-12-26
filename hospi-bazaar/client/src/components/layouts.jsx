@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { buildQueryKey, scopeKeyFor } from '../query.js';
 import { Cross } from 'lucide-react';
-import { Link, NavLink, Navigate, Outlet, matchPath, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, matchPath, useLocation } from 'react-router-dom';
 import {
  Activity, ArrowLeft, BarChart3, Building2, ClipboardList, FileText, FolderTree, Heart, History, LayoutDashboard, LogOut, Menu, MessagesSquare, Package, ReceiptText, Scale, Settings, ShieldCheck, ShoppingCart, Store, UserCog, UserPlus, Users, Wallet, Wrench, X,
 } from 'lucide-react';
@@ -456,7 +456,6 @@ function PanelBackLink({ to, label }) {
 
 function AppShell() {
   const { user, signOut } = useAuth();
-  const navigate = useNavigate();
   const { pathname } = useLocation();
   const supplierProfile = useLoad(user.type === 'supplier_user' ? '/suppliers/me' : null);
   const supplierLocked = user.type === 'supplier_user' &&
@@ -614,7 +613,7 @@ function AppShell() {
                     <NavLink to="/account" className={({ isActive }) => `shell__link${isActive ? ' is-active' : ''}`}>
             <UserCog size={18} aria-hidden /> Account
           </NavLink>
-          <button className="btn btn--quiet btn--small" onClick={() => { signOut(); navigate('/'); }}>
+          <button className="btn btn--quiet btn--small" onClick={signOut}>
             <LogOut size={16} aria-hidden /> Sign out
           </button>
         </div>

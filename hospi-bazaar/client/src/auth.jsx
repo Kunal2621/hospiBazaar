@@ -30,6 +30,11 @@ export function AuthProvider({ children }) {
     setLost(false);
   }, []);
 
+  const signOutToHome = useCallback(() => {
+    signOut();
+    window.location.replace('/');
+  }, [signOut]);
+
   const verify = useCallback(async () => {
     current.current?.abort();
     const controller = new AbortController();
@@ -152,10 +157,10 @@ export function AuthProvider({ children }) {
   if (failure) return <ErrorState fullPage statusCode={failure.status >= 400 ? failure.status : undefined}
     title="We couldn’t verify your session" description={failure.message}
     readOnly onRetry={verify} retryAt={failure.retryAt} referenceId={failure.referenceId}
-    primaryAction={{ label: 'Sign out', onClick: signOut }} />;
+    primaryAction={{ label: 'Sign out', onClick: signOutToHome }} />;
   if (lost && location.pathname !== '/login') return <SessionExpired returnTo={location.pathname} />;
 
-  return <AuthContext.Provider value={{ user, loading, signIn, signOut, refresh }}>{children}</AuthContext.Provider>;
+  return <AuthContext.Provider value={{ user, loading, signIn, signOut: signOutToHome, refresh }}>{children}</AuthContext.Provider>;
 }
 
 /** Where each kind of user lands after signing in. */
