@@ -126,7 +126,8 @@ router.post('/:id/quotes', asyncHandler(async (req, res) => {
   const out = await withTransaction(async (conn) => {
     const { thread, party } = await loadThread(conn, req, true);
     if (!party.supplier) throw new ApiError(403, 'Only the supplier can quote freight');
-    const latest = await currentQuote(conn, thread.id, { lock: true });
+    // The thread lock serializes version creation before this transaction's first consistent read.
+    const latest = await currentQuote(conn, thread.id);
     const amountPaise = toPaise(amount);
     if (latest && Number(latest.amount_paise) === amountPaise) return { id: latest.id };
     const [result] = await conn.query(
