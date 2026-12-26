@@ -4,7 +4,10 @@ const { ApiError } = require('../utils/errors');
 const { toPaise } = require('./money');
 
 async function lockWallet(conn, supplierId) {
-  await conn.query('INSERT IGNORE INTO supplier_wallets (supplier_id) VALUES (?)', [supplierId]);
+  // Acquire the exclusive lock directly when the wallet already exists.
+  await conn.query(
+    'INSERT INTO supplier_wallets (supplier_id) VALUES (?) ON DUPLICATE KEY UPDATE supplier_id = supplier_wallets.supplier_id',
+    [supplierId]);
   const [[account]] = await conn.query('SELECT * FROM supplier_wallets WHERE supplier_id = ? FOR UPDATE', [supplierId]);
   return account;
 }
